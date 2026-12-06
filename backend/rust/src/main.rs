@@ -1,3 +1,4 @@
+use axum::response::IntoResponse;
 use gdownloader_backend::{create_cnl_router, create_router_with_state, create_state};
 use tracing_subscriber::{
     filter::LevelFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Layer,
@@ -142,10 +143,47 @@ async fn async_main() -> anyhow::Result<()> {
         }
     });
 
-    let app = create_router_with_state(state);
+    let mut app = create_router_with_state(state);
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    // Acesso como API externa (opcional, via variáveis de ambiente):
+    //   GDL_API_HOST  (padrão 127.0.0.1)  — use 0.0.0.0 para aceitar a rede local
+    //   GDL_API_PORT  (padrão 0 = aleatória) — porta fixa para scripts/agentes
+    //   GDL_API_TOKEN — se definido, exige `Authorization: Bearer <token>` (ou ?token=)
+    // Sem nenhuma variável, o comportamento é idêntico ao anterior.
+    let api_host = std::env::var("GDL_API_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+    let api_port = std::env::var("GDL_API_PORT").unwrap_or_else(|_| "0".to_string());
+    if let Ok(token) = std::env::var("GDL_API_TOKEN") {
+        if !token.is_empty() {
+            app = app.layer(axum::middleware::from_fn(
+                move |req: axum::extract::Request, next: axum::middleware::Next| {
+                    let token = token.clone();
+                    async move {
+                        let header_ok = req
+                            .headers()
+                            .get(axum::http::header::AUTHORIZATION)
+                            .and_then(|v| v.to_str().ok())
+                            .map(|v| v.strip_prefix("Bearer ").unwrap_or(v) == token)
+                            .unwrap_or(false);
+                        let query_ok = req
+                            .uri()
+                            .query()
+                            .map(|q| q.split('&').any(|kv| kv == format!("token={token}")))
+                            .unwrap_or(false);
+                        if req.method() == axum::http::Method::OPTIONS || header_ok || query_ok {
+                            next.run(req).await
+                        } else {
+                            axum::http::StatusCode::UNAUTHORIZED.into_response()
+                        }
+                    }
+                },
+            ));
+        }
+    }
+
+    let listener = tokio::net::TcpListener::bind(format!("{api_host}:{api_port}")).await?;
     let port = listener.local_addr()?.port();
+    // Descoberta para scripts: grava a porta ao lado do banco.
+    std::fs::write(db_parent.join("api-port"), port.to_string()).ok();
 
     println!(
         "READY:{}",
