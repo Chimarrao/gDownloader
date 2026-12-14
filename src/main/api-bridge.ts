@@ -12,7 +12,8 @@ import { logMain } from './debug-log'
  * então nada fora do Electron consegue usá-lo. Esta ponte abre uma porta fixa
  * (padrão 9788) protegida por token e repassa as requisições para o backend.
  * Também registra os IDs de downloads criados por ela (POST /downloads), para a
- * interface poder destacar o que veio do Claude/API.
+ * interface poder destacar o que veio do Claude/API. Quem chama informa o "via"
+ * (?via=claude | grok | chatgpt… ou header X-Via) e a lista mostra só uma tag com esse nome.
  *
  * Variáveis de ambiente (opcionais):
  *   GDL_API_HOST (padrão 0.0.0.0)  GDL_API_PORT (padrão 9788)  GDL_API_DISABLE=1 desliga
@@ -23,7 +24,7 @@ import { logMain } from './debug-log'
 export interface ApiBridgeOptions {
   dataDir: string
   getBackendPort: () => number | null
-  onIdsChanged?: (ids: string[]) => void
+  onIdsChanged?: (ids: Record<string, string>) => void
 }
 
 export interface ApiBridgeInfo {
@@ -44,12 +45,16 @@ export function createApiBridge(options: ApiBridgeOptions) {
   const idsPath = join(options.dataDir, 'api-downloads.json')
   let server: Server | null = null
   let info: ApiBridgeInfo | null = null
-  const ids = new Set<string>()
+  const ids = new Map<string, string>() // id do download -> "via" (claude, grok, ...)
 
   try {
     if (existsSync(idsPath)) {
       const parsed = JSON.parse(readFileSync(idsPath, 'utf8')) as unknown
-      if (Array.isArray(parsed)) for (const id of parsed) if (typeof id === 'string') ids.add(id)
+      if (Array.isArray(parsed)) {
+        for (const id of parsed) if (typeof id === 'string') ids.set(id, 'claude')
+      } else if (parsed && typeof parsed === 'object') {
+        for (const [id, via] of Object.entries(parsed as Record<string, string>)) ids.set(id, String(via))
+      }
     }
   } catch {
     /* arquivo corrompido: recomeça vazio */
@@ -57,11 +62,11 @@ export function createApiBridge(options: ApiBridgeOptions) {
 
   function persistIds(): void {
     try {
-      writeFileSync(idsPath, JSON.stringify([...ids]))
+      writeFileSync(idsPath, JSON.stringify(Object.fromEntries(ids)))
     } catch {
       /* best effort */
     }
-    options.onIdsChanged?.([...ids])
+    options.onIdsChanged?.(Object.fromEntries(ids))
   }
 
   function loadOrCreateToken(): string {
@@ -88,7 +93,7 @@ export function createApiBridge(options: ApiBridgeOptions) {
   function stripToken(url: string): string {
     const [path, query] = url.split('?')
     if (!query) return url
-    const kept = query.split('&').filter((kv) => !kv.startsWith('token='))
+    const kept = query.split('&').filter((kv) => !kv.startsWith('token=') && !kv.startsWith('via='))
     return kept.length ? `${path}?${kept.join('&')}` : path
   }
 
@@ -111,9 +116,14 @@ export function createApiBridge(options: ApiBridgeOptions) {
         return
       }
       const url = stripToken(req.url ?? '/')
+      const viaRaw =
+        (req.url ?? '').split('?')[1]?.split('&').find((kv) => kv.startsWith('via='))?.slice(4) ??
+        String(req.headers['x-via'] ?? '')
+      const via = decodeURIComponent(viaRaw).toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 20) || 'api'
       const isCreate = req.method === 'POST' && url.split('?')[0] === '/downloads'
       const headers = { ...req.headers }
       delete headers.authorization
+      delete headers['x-via']
       delete headers.host
       const upstream = httpRequest(
         { host: '127.0.0.1', port: backendPort, method: req.method, path: url, headers },
@@ -134,7 +144,7 @@ export function createApiBridge(options: ApiBridgeOptions) {
               try {
                 const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { id?: string }
                 if (body.id && !ids.has(body.id)) {
-                  ids.add(body.id)
+                  ids.set(body.id, via)
                   persistIds()
                 }
               } catch {
@@ -180,6 +190,6 @@ export function createApiBridge(options: ApiBridgeOptions) {
     start,
     stop,
     getInfo: (): ApiBridgeInfo | null => info,
-    getIds: (): string[] => [...ids],
+    getIds: (): Record<string, string> => Object.fromEntries(ids),
   }
 }

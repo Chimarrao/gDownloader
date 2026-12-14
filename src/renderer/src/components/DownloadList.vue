@@ -470,9 +470,9 @@
                 <span
                   v-if="isApiDownload(item)"
                   class="api-indicator"
-                  title="Adicionado via API (Claude)"
+                  :title="`Adicionado via ${viaLabel(item)}`"
                 >
-                  <i class="pi pi-bolt"></i> API
+                  <i class="pi pi-sparkles"></i> {{ viaLabel(item) }}
                 </span>
                 <span
                   v-if="item.pinned"
@@ -1895,15 +1895,21 @@ function displayTotal(item: DownloadItem): number {
 }
 
 // IDs de downloads criados via API (Claude/agentes) — vem da ponte do processo main.
-const apiDownloadIds = ref<Set<string>>(new Set())
+const apiDownloadIds = ref<Record<string, string>>({})
 let offApiIds: (() => void) | null = null
 function isApiDownload(item: DownloadItem): boolean {
-  return apiDownloadIds.value.has(item.id)
+  return item.id in apiDownloadIds.value
+}
+// Nome da IA/origem que mandou o download (tag simples): claude, grok, chatgpt…
+function viaLabel(item: DownloadItem): string {
+  const via = apiDownloadIds.value[item.id] || 'api'
+  const known: Record<string, string> = { claude: 'Claude', grok: 'Grok', chatgpt: 'ChatGPT', gemini: 'Gemini', api: 'API' }
+  return known[via] ?? via.charAt(0).toUpperCase() + via.slice(1)
 }
 
 function itemTypeTag(item: DownloadItem): { id: string; label: string; color: string } {
   if (isApiDownload(item)) {
-    return { id: 'claude-api', label: 'Claude / API', color: '#d97757' }
+    return { id: 'claude-api', label: viaLabel(item), color: '#d97757' }
   }
   if (item.isFolder) {
     return { id: 'folders', label: 'Pastas', color: '#f59e0b' }
@@ -2491,8 +2497,8 @@ const bottomSpacerHeight = computed(() =>
 // ── Lifecycle ──────────────────────────────────────────────
 onMounted(async () => {
   isMounted = true
-  void window.api.apiBridge?.getIds().then((ids) => { apiDownloadIds.value = new Set(ids) }).catch(() => null)
-  offApiIds = window.api.apiBridge?.onIdsChanged((ids) => { apiDownloadIds.value = new Set(ids) }) ?? null
+  void window.api.apiBridge?.getIds().then((ids) => { apiDownloadIds.value = ids }).catch(() => null)
+  offApiIds = window.api.apiBridge?.onIdsChanged((ids) => { apiDownloadIds.value = ids }) ?? null
   window.addEventListener('click', closeContextMenu)
   window.addEventListener('blur', closeContextMenu)
   window.addEventListener('keydown', onQueuePanelHotkey)

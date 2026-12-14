@@ -1268,11 +1268,11 @@ const api = {
   },
 
   apiBridge: {
-    getIds: (): Promise<string[]> => ipcRenderer.invoke("api:getIds"),
+    getIds: (): Promise<Record<string, string>> => ipcRenderer.invoke("api:getIds"),
     getInfo: (): Promise<{ host: string; port: number } | null> =>
       ipcRenderer.invoke("api:getInfo"),
-    onIdsChanged: (cb: (ids: string[]) => void): (() => void) => {
-      const handler = (_e: unknown, ids: string[]): void => cb(ids);
+    onIdsChanged: (cb: (ids: Record<string, string>) => void): (() => void) => {
+      const handler = (_e: unknown, ids: Record<string, string>): void => cb(ids);
       ipcRenderer.on("api:ids-changed", handler);
       return () => ipcRenderer.removeListener("api:ids-changed", handler);
     },

@@ -437,9 +437,9 @@ interface RendererApi {
     ) => () => void;
   };
   apiBridge: {
-    getIds: () => Promise<string[]>;
+    getIds: () => Promise<Record<string, string>>;
     getInfo: () => Promise<{ host: string; port: number } | null>;
-    onIdsChanged: (cb: (ids: string[]) => void) => () => void;
+    onIdsChanged: (cb: (ids: Record<string, string>) => void) => () => void;
   };
   getBackendPort: () => Promise<number>;
   tray: {
