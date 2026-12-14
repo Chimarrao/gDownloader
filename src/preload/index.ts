@@ -1278,6 +1278,15 @@ const api = {
     },
   },
 
+  claudeActivity: {
+    get: (): Promise<unknown> => ipcRenderer.invoke("claude:getActivity"),
+    onChange: (cb: (data: unknown) => void): (() => void) => {
+      const handler = (_e: unknown, data: unknown): void => cb(data);
+      ipcRenderer.on("claude:activity", handler);
+      return () => ipcRenderer.removeListener("claude:activity", handler);
+    },
+  },
+
   // Compatibilidade com código antigo
   getBackendPort: (): Promise<number> => ipcRenderer.invoke("backend:getPort"),
 
