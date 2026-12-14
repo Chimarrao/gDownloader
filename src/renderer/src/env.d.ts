@@ -436,6 +436,11 @@ interface RendererApi {
       cb: (e: { bytesDownloaded: number; totalBytes: number }) => void,
     ) => () => void;
   };
+  apiBridge: {
+    getIds: () => Promise<string[]>;
+    getInfo: () => Promise<{ host: string; port: number } | null>;
+    onIdsChanged: (cb: (ids: string[]) => void) => () => void;
+  };
   getBackendPort: () => Promise<number>;
   tray: {
     updateStats: (data: { activeCount: number; speed: string }) => void;

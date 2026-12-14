@@ -55,6 +55,7 @@ import {
   type TeraboxStoredAccount,
 } from "./terabox-service";
 import { createYtdlpService } from "./ytdlp-service";
+import { createApiBridge } from "./api-bridge";
 import { createFfmpegService } from "./ffmpeg-service";
 import { createTurnstileService } from "./turnstile-service";
 import { randomBytes } from "crypto";
@@ -436,6 +437,17 @@ const storage = createAppStorage({
   fetchBackendConfig,
   postBackend,
   deleteBackend,
+});
+
+// Ponte de API (porta fixa + token) para agentes externos como o Claude.
+const apiBridge = createApiBridge({
+  dataDir: dirname(getDatabasePath()),
+  getBackendPort: () => rustPort,
+  onIdsChanged: (ids) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send("api:ids-changed", ids);
+    }
+  },
 });
 
 const remoteAccessServer = createRemoteAccessServer({
@@ -1884,6 +1896,11 @@ app.whenReady().then(async () => {
 
   // IPC: porta do backend Rust
   ipcMain.handle("backend:getPort", () => rustPort);
+  ipcMain.handle("api:getIds", () => apiBridge.getIds());
+  ipcMain.handle("api:getInfo", () => {
+    const i = apiBridge.getInfo();
+    return i ? { host: i.host, port: i.port } : null;
+  });
   ipcMain.handle("backend:getGoPort", () => goPort);
   ipcMain.handle("terabox:getProxyPort", () => teraboxProxyPort);
 
@@ -2663,6 +2680,7 @@ app.whenReady().then(async () => {
     await syncBackendConfig(settings.maxConcurrentDownloads);
     configureClipboardMonitor(settings.clipboardMonitorEnabled);
     await remoteAccessServer.configure(settings);
+    await apiBridge.start();
   } catch (err) {
     logMain("electron", "Backend não pôde ser iniciado", err);
   }
@@ -2705,6 +2723,7 @@ app.on("window-all-closed", () => {
   }
   backendRuntime.stop();
   void remoteAccessServer.stop();
+  apiBridge.stop();
   rustPort = null;
   if (process.platform !== "darwin") app.quit();
 });

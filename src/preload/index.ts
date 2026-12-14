@@ -1267,6 +1267,17 @@ const api = {
       ipcRenderer.invoke("torrents:pickFile"),
   },
 
+  apiBridge: {
+    getIds: (): Promise<string[]> => ipcRenderer.invoke("api:getIds"),
+    getInfo: (): Promise<{ host: string; port: number } | null> =>
+      ipcRenderer.invoke("api:getInfo"),
+    onIdsChanged: (cb: (ids: string[]) => void): (() => void) => {
+      const handler = (_e: unknown, ids: string[]): void => cb(ids);
+      ipcRenderer.on("api:ids-changed", handler);
+      return () => ipcRenderer.removeListener("api:ids-changed", handler);
+    },
+  },
+
   // Compatibilidade com código antigo
   getBackendPort: (): Promise<number> => ipcRenderer.invoke("backend:getPort"),
 

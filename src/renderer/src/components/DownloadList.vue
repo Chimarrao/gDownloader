@@ -468,6 +468,13 @@
                 >{{ item.title || item.url }}</span>
                 </template>
                 <span
+                  v-if="isApiDownload(item)"
+                  class="api-indicator"
+                  title="Adicionado via API (Claude)"
+                >
+                  <i class="pi pi-bolt"></i> API
+                </span>
+                <span
                   v-if="item.pinned"
                   class="pin-indicator"
                   title="Fixado no topo"
@@ -1887,7 +1894,17 @@ function displayTotal(item: DownloadItem): number {
   return effectiveSize(item.size, item.children, item.isFolder)
 }
 
+// IDs de downloads criados via API (Claude/agentes) — vem da ponte do processo main.
+const apiDownloadIds = ref<Set<string>>(new Set())
+let offApiIds: (() => void) | null = null
+function isApiDownload(item: DownloadItem): boolean {
+  return apiDownloadIds.value.has(item.id)
+}
+
 function itemTypeTag(item: DownloadItem): { id: string; label: string; color: string } {
+  if (isApiDownload(item)) {
+    return { id: 'claude-api', label: 'Claude / API', color: '#d97757' }
+  }
   if (item.isFolder) {
     return { id: 'folders', label: 'Pastas', color: '#f59e0b' }
   }
@@ -2474,6 +2491,8 @@ const bottomSpacerHeight = computed(() =>
 // ── Lifecycle ──────────────────────────────────────────────
 onMounted(async () => {
   isMounted = true
+  void window.api.apiBridge?.getIds().then((ids) => { apiDownloadIds.value = new Set(ids) }).catch(() => null)
+  offApiIds = window.api.apiBridge?.onIdsChanged((ids) => { apiDownloadIds.value = new Set(ids) }) ?? null
   window.addEventListener('click', closeContextMenu)
   window.addEventListener('blur', closeContextMenu)
   window.addEventListener('keydown', onQueuePanelHotkey)
@@ -2844,6 +2863,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   isMounted = false
+  offApiIds?.()
+  offApiIds = null
   if (retryTimer !== null) {
     window.clearInterval(retryTimer)
     retryTimer = null
@@ -7498,5 +7519,19 @@ button.meta-path {
   background: rgba(239, 68, 68, 0.18);
   color: #fca5a5;
   border-color: rgba(239, 68, 68, 0.35);
+}
+
+.api-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #d97757;
+  background: rgba(217, 119, 87, 0.15);
+  border: 1px solid rgba(217, 119, 87, 0.45);
 }
 </style>
