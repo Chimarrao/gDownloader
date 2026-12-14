@@ -56,7 +56,6 @@ import {
 } from "./terabox-service";
 import { createYtdlpService } from "./ytdlp-service";
 import { createApiBridge } from "./api-bridge";
-import { createClaudeActivityFeed } from "./claude-activity";
 import { createFfmpegService } from "./ffmpeg-service";
 import { createTurnstileService } from "./turnstile-service";
 import { randomBytes } from "crypto";
@@ -447,16 +446,6 @@ const apiBridge = createApiBridge({
   onIdsChanged: (ids) => {
     for (const win of BrowserWindow.getAllWindows()) {
       win.webContents.send("api:ids-changed", ids);
-    }
-  },
-});
-
-// Painel "Claude" (controle remoto): mostra em tela o que o Claude está fazendo (arquivo claude-activity.json).
-const claudeActivity = createClaudeActivityFeed({
-  dataDir: dirname(getDatabasePath()),
-  onChange: (data) => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      win.webContents.send("claude:activity", data);
     }
   },
 });
@@ -1908,7 +1897,6 @@ app.whenReady().then(async () => {
   // IPC: porta do backend Rust
   ipcMain.handle("backend:getPort", () => rustPort);
   ipcMain.handle("api:getIds", () => apiBridge.getIds());
-  ipcMain.handle("claude:getActivity", () => claudeActivity.get());
   ipcMain.handle("api:getInfo", () => {
     const i = apiBridge.getInfo();
     return i ? { host: i.host, port: i.port } : null;
@@ -2693,7 +2681,6 @@ app.whenReady().then(async () => {
     configureClipboardMonitor(settings.clipboardMonitorEnabled);
     await remoteAccessServer.configure(settings);
     await apiBridge.start();
-    claudeActivity.start();
   } catch (err) {
     logMain("electron", "Backend não pôde ser iniciado", err);
   }
@@ -2737,7 +2724,6 @@ app.on("window-all-closed", () => {
   backendRuntime.stop();
   void remoteAccessServer.stop();
   apiBridge.stop();
-  claudeActivity.stop();
   rustPort = null;
   if (process.platform !== "darwin") app.quit();
 });

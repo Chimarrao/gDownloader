@@ -40,4 +40,3 @@ melhorias.odt
 # Ponte de API (token local + ids de downloads via API)
 backend/database/api-bridge.json
 backend/database/api-downloads.json
-backend/database/claude-activity.json

@@ -441,10 +441,6 @@ interface RendererApi {
     getInfo: () => Promise<{ host: string; port: number } | null>;
     onIdsChanged: (cb: (ids: string[]) => void) => () => void;
   };
-  claudeActivity: {
-    get: () => Promise<unknown>;
-    onChange: (cb: (data: unknown) => void) => () => void;
-  };
   getBackendPort: () => Promise<number>;
   tray: {
     updateStats: (data: { activeCount: number; speed: string }) => void;

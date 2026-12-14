@@ -1,22 +1,5 @@
 <template>
   <div class="download-list" :class="[`density-${uiDensity}`, { 'queue-panel-collapsed': queuePanelCollapsed }]">
-    <!-- Painel Claude: o que o Claude está fazendo agora (controle remoto) -->
-    <section v-if="claudeActivity" class="claude-panel">
-      <div class="claude-head">
-        <span class="claude-dot" :class="claudeActivity.status"></span>
-        <strong>Claude</strong>
-        <span class="claude-task">{{ claudeActivity.task }}</span>
-        <span class="claude-time">{{ claudeUpdatedLabel }}</span>
-      </div>
-      <div v-for="it in claudeActivity.items || []" :key="it.id" class="claude-item">
-        <span class="claude-title" :title="it.title">{{ it.title }}</span>
-        <div class="claude-bar"><div class="claude-fill" :class="it.status" :style="{ width: (it.percent || 0) + '%' }"></div></div>
-        <span class="claude-meta">{{ it.status === 'done' ? 'concluído' : it.status === 'error' ? 'erro' : (it.percent || 0).toFixed(0) + '%' }}<template v-if="it.speed"> · {{ it.speed }}</template><template v-if="it.note"> · {{ it.note }}</template></span>
-      </div>
-      <div v-if="(claudeActivity.log || []).length" class="claude-log">
-        <div v-for="(l, i) in (claudeActivity.log || []).slice(-4)" :key="i">{{ l }}</div>
-      </div>
-    </section>
     <!-- Cartões de resumo (dashboard) -->
     <div class="stat-cards">
       <div class="stat-card">
@@ -1914,19 +1897,6 @@ function displayTotal(item: DownloadItem): number {
 // IDs de downloads criados via API (Claude/agentes) — vem da ponte do processo main.
 const apiDownloadIds = ref<Set<string>>(new Set())
 let offApiIds: (() => void) | null = null
-
-// Painel Claude (controle remoto): atividade ao vivo escrita pelo Claude em claude-activity.json
-interface ClaudeActivity { updatedAt?: string; task?: string; status?: string; items?: { id: string; title: string; status?: string; percent?: number; speed?: string; note?: string }[]; log?: string[] }
-const claudeActivity = ref<ClaudeActivity | null>(null)
-const claudeNow = ref(Date.now())
-let offClaude: (() => void) | null = null
-let claudeTick: ReturnType<typeof setInterval> | null = null
-const claudeUpdatedLabel = computed(() => {
-  const t = claudeActivity.value?.updatedAt ? Date.parse(claudeActivity.value.updatedAt) : NaN
-  if (Number.isNaN(t)) return ''
-  const s = Math.max(0, Math.round((claudeNow.value - t) / 1000))
-  return s < 5 ? 'agora' : s < 90 ? `há ${s}s` : `há ${Math.round(s / 60)} min`
-})
 function isApiDownload(item: DownloadItem): boolean {
   return apiDownloadIds.value.has(item.id)
 }
@@ -2523,9 +2493,6 @@ onMounted(async () => {
   isMounted = true
   void window.api.apiBridge?.getIds().then((ids) => { apiDownloadIds.value = new Set(ids) }).catch(() => null)
   offApiIds = window.api.apiBridge?.onIdsChanged((ids) => { apiDownloadIds.value = new Set(ids) }) ?? null
-  void window.api.claudeActivity?.get().then((d) => { claudeActivity.value = (d as ClaudeActivity) ?? null }).catch(() => null)
-  offClaude = window.api.claudeActivity?.onChange((d) => { claudeActivity.value = (d as ClaudeActivity) ?? null }) ?? null
-  claudeTick = setInterval(() => { claudeNow.value = Date.now() }, 5000)
   window.addEventListener('click', closeContextMenu)
   window.addEventListener('blur', closeContextMenu)
   window.addEventListener('keydown', onQueuePanelHotkey)
@@ -2895,8 +2862,6 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  offClaude?.()
-  if (claudeTick) clearInterval(claudeTick)
   isMounted = false
   offApiIds?.()
   offApiIds = null
@@ -7569,22 +7534,4 @@ button.meta-path {
   background: rgba(217, 119, 87, 0.15);
   border: 1px solid rgba(217, 119, 87, 0.45);
 }
-</style>
-
-<style>
-.claude-panel{margin:0 0 14px;padding:12px 14px;border-radius:12px;border:1px solid #d9775766;background:linear-gradient(135deg,#d977571a,#d9775708)}
-.claude-head{display:flex;align-items:center;gap:8px;font-size:13px}
-.claude-task{opacity:.85;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.claude-time{opacity:.6;font-size:12px}
-.claude-dot{width:9px;height:9px;border-radius:50%;background:#64748b}
-.claude-dot.working{background:#d97757;animation:claude-pulse 1.2s infinite}
-.claude-dot.done{background:#22c55e}
-@keyframes claude-pulse{50%{opacity:.35}}
-.claude-item{display:grid;grid-template-columns:minmax(120px,38%) 1fr auto;gap:10px;align-items:center;margin-top:8px;font-size:12px}
-.claude-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.claude-bar{height:6px;border-radius:4px;background:#ffffff1f;overflow:hidden}
-.claude-fill{height:100%;background:#d97757;transition:width .6s}
-.claude-fill.done{background:#22c55e}.claude-fill.error{background:#ef4444}
-.claude-meta{opacity:.75;white-space:nowrap}
-.claude-log{margin-top:8px;font-size:11px;opacity:.65;line-height:1.5}
 </style>
