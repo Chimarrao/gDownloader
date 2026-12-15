@@ -401,6 +401,43 @@ async function postBackend(path: string, payload?: unknown): Promise<void> {
 
 // O engine de torrents mora só no sidecar Go, então alguns eventos (estado do Tor)
 // precisam ser replicados pra lá além do Rust.
+async function fetchGoBackend<T>(path: string, init?: RequestInit): Promise<T> {
+  if (!goPort) {
+    throw new Error("Backend Go ainda não está disponível");
+  }
+  const response = await fetch(`http://127.0.0.1:${goPort}${path}`, init);
+  if (!response.ok) {
+    throw new Error(`Falha ao acessar ${path}: ${response.status}`);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+async function postGoBackendStrict(
+  path: string,
+  payload?: unknown,
+): Promise<void> {
+  if (!goPort) {
+    throw new Error("Backend Go ainda não está disponível");
+  }
+  const response = await fetch(`http://127.0.0.1:${goPort}${path}`, {
+    method: "POST",
+    headers:
+      payload === undefined
+        ? undefined
+        : { "Content-Type": "application/json" },
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+  if (!response.ok && response.status !== 204) {
+    const body = await response
+      .json()
+      .catch(() => ({ error: `Falha ao acessar ${path}: ${response.status}` }));
+    throw new Error(
+      body.error ?? `Falha ao acessar ${path}: ${response.status}`,
+    );
+  }
+}
+
 async function postGoBackend(path: string, payload?: unknown): Promise<void> {
   if (!goPort) return;
   await fetch(`http://127.0.0.1:${goPort}${path}`, {
@@ -1998,7 +2035,7 @@ app.whenReady().then(async () => {
       if (!allPartsReady(safeArchivePath)) {
         return { success: false, error: "parts_missing" };
       }
-      const learned = await fetchBackendConfig<Array<{ password: string }>>(
+      const learned = await fetchGoBackend<Array<{ password: string }>>(
         "/archive-passwords",
       ).catch(() => []);
       const mergedPasswords = [
@@ -2012,7 +2049,7 @@ app.whenReady().then(async () => {
       ];
       const result = await autoExtract(safeArchivePath, mergedPasswords);
       if (result.success && result.passwordUsed) {
-        await postBackend("/archive-passwords/success", {
+        await postGoBackendStrict("/archive-passwords/success", {
           password: result.passwordUsed,
           source: "auto",
         }).catch((error) => {
@@ -2027,19 +2064,19 @@ app.whenReady().then(async () => {
     },
   );
   ipcMain.handle("archive-passwords:list", async () => {
-    return fetchBackendConfig("/archive-passwords");
+    return fetchGoBackend("/archive-passwords");
   });
   ipcMain.handle(
     "archive-passwords:import",
     async (_e, passwords: string[]) => {
-      await postBackend("/archive-passwords/import", {
+      await postGoBackendStrict("/archive-passwords/import", {
         passwords,
         source: "manual",
       });
     },
   );
   ipcMain.handle("archive-passwords:forget", async (_e, password: string) => {
-    await postBackend("/archive-passwords/delete", { password });
+    await postGoBackendStrict("/archive-passwords/delete", { password });
   });
 
   // Proxy HTTP via sessão persist:terabox — usa cookies reais do browser, bypass fingerprint

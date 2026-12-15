@@ -9,7 +9,6 @@ pub(crate) mod migrations; // Migrações do banco de dados SQLite
 pub mod models;    // Structs e enums de dados (Download, FileInfo, WsEvent, etc.)
 pub mod proxy_intercept;
 pub mod providers; // Lógica de cada provedor de download (Mega, MediaFire, etc.)
-pub mod reconnect; // Reconexão/rotação de IP para quebrar rate-limit
 pub mod routes;    // Handlers HTTP organizados por domínio
 pub mod stats;     // StatsManager e ring buffer de velocidade
 pub mod ws;        // Estado global + handler do WebSocket
@@ -180,11 +179,6 @@ pub fn create_router_with_state(state: ws::AppState) -> axum::Router {
         .route("/history/hosts", get(routes::history::list_history_hosts))
         .route("/history/item",  post(routes::history::upsert_history_item))
         .route("/history/:id",   delete(routes::history::delete_history_item))
-        .route("/archive-passwords", get(routes::archive_passwords::list_archive_passwords))
-        .route("/archive-passwords", post(routes::archive_passwords::add_archive_password))
-        .route("/archive-passwords/import", post(routes::archive_passwords::import_archive_passwords))
-        .route("/archive-passwords/success", post(routes::archive_passwords::record_archive_password_success))
-        .route("/archive-passwords/delete", post(routes::archive_passwords::delete_archive_password))
         .route("/links/import-container", post(routes::links::import_container))
         .route("/downloads",     post(routes::downloads::add_download))
         .route("/downloads",     get(routes::downloads::list_downloads))

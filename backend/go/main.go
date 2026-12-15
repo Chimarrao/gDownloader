@@ -13,6 +13,7 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/rs/cors"
 
+	"gdownloader-go/internal/archivepasswords"
 	"gdownloader-go/internal/captcha"
 	"gdownloader-go/internal/capturestate"
 	"gdownloader-go/internal/config"
@@ -24,10 +25,11 @@ import (
 	"gdownloader-go/internal/links"
 	"gdownloader-go/internal/migrations"
 	"gdownloader-go/internal/onedriveengine"
-	"gdownloader-go/internal/pcloudengine"
 	"gdownloader-go/internal/packages"
+	"gdownloader-go/internal/pcloudengine"
 	"gdownloader-go/internal/providers"
 	"gdownloader-go/internal/proxyintercept"
+	"gdownloader-go/internal/reconnect"
 	"gdownloader-go/internal/stats"
 	"gdownloader-go/internal/system"
 	"gdownloader-go/internal/torrentapi"
@@ -90,6 +92,7 @@ func main() {
 	cloudEngineMux := http.NewServeMux()
 	onedriveengine.RegisterRoutes(cloudEngineMux)
 	pcloudengine.RegisterRoutes(cloudEngineMux)
+	cloudEngineMux.HandleFunc("/reconnect", reconnect.Handler)
 	go func() {
 		addr := fmt.Sprintf("127.0.0.1:%d", onedriveengine.EnginePort)
 		if err := http.ListenAndServe(addr, cloudEngineMux); err != nil {
@@ -115,6 +118,27 @@ func main() {
 
 	// Links — portado de routes/links.rs (import-container .dlc/.ccf/.rsdf)
 	r.HandleFunc("/links/import-container", links.Handler).Methods("POST")
+
+	// Senhas de extração — antes em routes/archive_passwords.rs
+	r.HandleFunc("/archive-passwords", func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			archivepasswords.ListHandler(w, req, database)
+		case http.MethodPost:
+			archivepasswords.AddHandler(w, req, database)
+		default:
+			http.Error(w, `{"error":"método não permitido"}`, http.StatusMethodNotAllowed)
+		}
+	}).Methods("GET", "POST")
+	r.HandleFunc("/archive-passwords/import", func(w http.ResponseWriter, req *http.Request) {
+		archivepasswords.ImportHandler(w, req, database)
+	}).Methods("POST")
+	r.HandleFunc("/archive-passwords/success", func(w http.ResponseWriter, req *http.Request) {
+		archivepasswords.SuccessHandler(w, req, database)
+	}).Methods("POST")
+	r.HandleFunc("/archive-passwords/delete", func(w http.ResponseWriter, req *http.Request) {
+		archivepasswords.ForgetHandler(w, req, database)
+	}).Methods("POST")
 
 	// Capturador de Links — persiste o texto bruto colado no app_kv (SQLite)
 	r.HandleFunc("/capture-state", func(w http.ResponseWriter, req *http.Request) {

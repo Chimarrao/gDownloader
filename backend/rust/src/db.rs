@@ -6,7 +6,7 @@ use crate::migrations::MIGRATIONS;
 #[cfg(test)]
 use crate::migrations::column_exists;
 use crate::models::{
-    ArchivePassword, CachedFileInfo, Download, DownloadEvent, DownloadStatus, DuplicateDownload,
+    CachedFileInfo, Download, DownloadEvent, DownloadStatus, DuplicateDownload,
     DuplicateGroup, FileChildInfo, HistoryItem, LegacyConfigMigration, PublicSettings,
     SecureSettings,
 };
@@ -328,67 +328,6 @@ pub fn list_download_events(conn: &Connection, download_id: &str, limit: usize) 
         .filter_map(|row| row.ok())
         .collect();
     Ok(rows)
-}
-
-pub fn list_archive_passwords(conn: &Connection, limit: usize) -> Result<Vec<ArchivePassword>> {
-    let mut stmt = conn.prepare(
-        "SELECT password, success_count, last_used_at, source
-         FROM archive_passwords
-         ORDER BY success_count DESC, COALESCE(last_used_at, 0) DESC, password ASC
-         LIMIT ?1",
-    )?;
-    let rows = stmt
-        .query_map(params![limit.min(500) as i64], |row| {
-            Ok(ArchivePassword {
-                password: row.get(0)?,
-                success_count: row.get::<_, i64>(1)? as u64,
-                last_used_at: row.get::<_, Option<i64>>(2)?.map(|value| value as u64),
-                source: row.get(3)?,
-            })
-        })?
-        .filter_map(|row| row.ok())
-        .collect();
-    Ok(rows)
-}
-
-pub fn add_archive_password(conn: &Connection, password: &str, source: &str) -> Result<()> {
-    let normalized = password.trim();
-    if normalized.is_empty() {
-        return Ok(());
-    }
-    conn.execute(
-        "INSERT INTO archive_passwords (password, success_count, last_used_at, source)
-         VALUES (?1, 0, NULL, ?2)
-         ON CONFLICT(password) DO UPDATE SET
-             source = CASE
-                 WHEN archive_passwords.source = 'auto' THEN archive_passwords.source
-                 ELSE excluded.source
-             END",
-        params![normalized, source],
-    )?;
-    Ok(())
-}
-
-pub fn record_archive_password_success(conn: &Connection, password: &str, source: &str) -> Result<()> {
-    let normalized = password.trim();
-    if normalized.is_empty() {
-        return Ok(());
-    }
-    conn.execute(
-        "INSERT INTO archive_passwords (password, success_count, last_used_at, source)
-         VALUES (?1, 1, ?2, ?3)
-         ON CONFLICT(password) DO UPDATE SET
-             success_count = archive_passwords.success_count + 1,
-             last_used_at = excluded.last_used_at,
-             source = excluded.source",
-        params![normalized, now_secs(), source],
-    )?;
-    Ok(())
-}
-
-pub fn delete_archive_password(conn: &Connection, password: &str) -> Result<()> {
-    conn.execute("DELETE FROM archive_passwords WHERE password = ?1", params![password])?;
-    Ok(())
 }
 
 /// package_id de cada download, como está no SQLite.

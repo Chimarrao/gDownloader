@@ -16,7 +16,7 @@ Cada passo só troca o roteamento e apaga o Rust correspondente no mesmo commit,
 | `integrity.rs` | 198 | `internal/integrity` | Em uso (`/integrity`). Conferir paridade. |
 | `proxy_intercept.rs` | 379 | `internal/proxyintercept` | Em uso (`/intercept`). Conferir paridade. |
 | `ws.rs` | 153 | `internal/ws` | Stub. O Go aceita o socket e não emite progresso. O scheduler está no Rust. |
-| `reconnect.rs` | 119 | — | Ausente. Próximo módulo isolado a portar. |
+| `reconnect.rs` | 119 | `internal/reconnect` | Movido. O Rust só faz POST em `127.0.0.1:48653/reconnect`. |
 | `routes/health.rs` | 43 | `internal/health` | Em uso. |
 | `routes/history.rs` | 157 | `internal/history` | Em uso. |
 | `routes/config.rs` | 253 | `internal/config` | Em uso. |
@@ -25,7 +25,7 @@ Cada passo só troca o roteamento e apaga o Rust correspondente no mesmo commit,
 | `routes/links.rs` | 349 | `internal/links` | Em uso. |
 | `routes/system.rs` | 271 | `internal/system` | Em uso. |
 | `routes/providers.rs` | 245 | `internal/providers/handler.go` | Em uso para `/providers` e `/detect`. |
-| `routes/archive_passwords.rs` | 124 | — | Ausente. |
+| `routes/archive_passwords.rs` | 124 | `internal/archivepasswords` | Movido. A UI fala com o Go. |
 | `routes/clicknload.rs` | 223 | — | Ausente. |
 
 ## Providers
@@ -75,5 +75,4 @@ Nenhum provider está completo: o download do arquivo ainda é `routes/downloads
 
 ## Próximo commit
 
-Portar `reconnect.rs` para `backend/go/internal/reconnect` com teste de tabela igual ao Rust, apontar a rota no `fetchBackend()` e apagar o arquivo Rust no mesmo commit.
-Não mexer em `routes/downloads.rs` antes dos providers.
+Portar o file-info do MediaFire (hoje é um HEAD genérico) com os testes do Rust, e só então incluir o host em `GO_FILE_INFO_HOSTS`. O arquivo Rust continua até o scheduler de download sair de `routes/downloads.rs`.

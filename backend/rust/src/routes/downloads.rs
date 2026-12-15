@@ -31,6 +31,33 @@ struct QueueCandidate {
     priority: i32,
 }
 
+/// Pede ao sidecar Go para rodar o comando de reconexão do usuário.
+/// A porta é fixa (a mesma dos motores OneDrive/pCloud) para o Rust não
+/// precisar descobrir a porta dinâmica do Go.
+async fn attempt_reconnect_via_go(
+    method: &str,
+    command: &str,
+    router_ip: &str,
+) -> Result<bool, anyhow::Error> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .build()?;
+    let response = client
+        .post("http://127.0.0.1:48653/reconnect")
+        .json(&serde_json::json!({
+            "method": method,
+            "command": command,
+            "router_ip": router_ip,
+        }))
+        .send()
+        .await?;
+    let body: serde_json::Value = response.json().await?;
+    Ok(body
+        .get("ok")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false))
+}
+
 async fn cancel_provider_sidecar_download(provider: &str, url: &str, dest_path: &str) {
     let _ = url;
     if provider == "Katfile" {
@@ -3003,13 +3030,16 @@ async fn run_download_inner(state: AppState, id: String, url: String, dest_path:
 
                     // Try reconnect for rate-limited downloads before waiting
                     if is_rate_limit && !isolated_tor_retry {
-                        let reconnect_cfg = (settings.use_reconnect_on_rate_limit, crate::reconnect::ReconnectConfig {
-                            method: settings.reconnect_method,
-                            command: settings.reconnect_command,
-                            router_ip: settings.router_ip,
-                        });
-                        if reconnect_cfg.0 {
-                            match crate::reconnect::attempt_reconnect(&reconnect_cfg.1).await {
+                        if settings.use_reconnect_on_rate_limit {
+                            // O comando roda no Go (porta fixa 48653). Se o sidecar
+                            // não estiver no ar, seguimos o retry normal.
+                            match attempt_reconnect_via_go(
+                                &settings.reconnect_method,
+                                &settings.reconnect_command,
+                                &settings.router_ip,
+                            )
+                            .await
+                            {
                                 Ok(true) => {
                                     // Reconnect succeeded — skip the wait and retry immediately.
                                     // Downloads marcados p/ Tor contam o rate-limit para
