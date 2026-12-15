@@ -1,0 +1,11 @@
+{
+  "status": 200,
+  "json": {
+    "ticks": [
+      {
+        "per_host_speed": {},
+        "total_speed_bps": 0
+      }
+    ]
+  }
+}

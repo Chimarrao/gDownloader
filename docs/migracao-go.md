@@ -1,77 +1,110 @@
-# Migração do backend Rust para Go
+# Migração Rust → Go
 
-Inventário de `backend/rust/src` (26.512 linhas) contra `backend/go`.
-"Em uso" quer dizer que `fetchBackend()` em `src/preload/index.ts` já manda a rota ao Go.
-O download em si (`/downloads` e o scheduler) continua no Rust.
+Atualizado depois de ler o código (não só o inventário anterior).
+Legenda: **COMPLETO** = paridade coberta por teste e a rota já é do Go.
+**PARCIAL** = Go faz uma parte e o Rust ainda faz o resto.
+**STUB** = arquivo Go existe mas não cumpre o contrato.
+**AUSENTE** = não há equivalente no Go. Confirmado por busca no código.
 
-Ordem: módulos isolados, um provider por vez, depois `db.rs`/`models.rs`, por último `routes/downloads.rs`.
-Cada passo só troca o roteamento e apaga o Rust correspondente no mesmo commit, com teste de paridade.
+Tag local `rust-final` aponta para `c684c36` (antes de apagar o Rust). Não foi enviada ao remoto.
 
-## Isolados
+## Contratos verificados
 
-| Rust | Linhas | Go | Estado |
+- Pronto: o Rust imprime `READY:{"port","dbPath"}` e `PORT:n` (`main.rs`). O Go imprime `READY:{"port"}` e `PORT:n` (`main.go`). `parseRustReadyPort` aceita os dois.
+- `backend/database/api-port` é escrito só pelo Rust, ao lado do banco. O Go não grava esse arquivo.
+- `api-bridge.json` é da ponte Electron (`src/main/api-bridge.ts`), não do backend. Porta padrão 9788, à parte do backend.
+- `GDL_API_HOST/PORT/TOKEN` no Rust mudam o bind do próprio backend. No Electron, os mesmos nomes configuram a ponte, com outro padrão. São dois usos.
+- Click'n'Load (`/flash/*`, `/jdcheck.js`) existe só no Rust, na porta 9666. No Go: **AUSENTE** (busca em `backend/go` não achou).
+- `/hash` e `/integrity` não estão no router do Rust. São rotas do Go. O Rust usa `hash_verify` e `integrity` por dentro do download.
+- WebSocket do Go não emite progresso. O preload conecta no Rust primeiro.
+- `rustPort` / `getBackendPort` / `getRustPort` ainda apontam para o processo Rust em `src/main/index.ts`, `api-bridge.ts`, `remote-access-server.ts` e no WebSocket do preload.
+
+## Rotas do Rust (lib.rs + proxy_intercept.rs)
+
+`/health` `/ws` `/providers` `/detect` `/file-info` `/file-info/cache` (GET e DELETE) `/file-info/cache/stats`
+`/config/public` (GET, POST) `/config/test-proxy` `/config/legacy-migrations` (GET, POST) `/config/downloads` `/config/tor-runtime` `/config/secure` (GET, POST)
+`/history` (GET, POST, DELETE) `/history/hosts` `/history/item` `/history/:id`
+`/links/import-container`
+`/downloads` (GET, POST) `/downloads/duplicates` `/downloads/known-urls` `/downloads/:id/events` `/downloads/finished` `/downloads/pause-all` `/downloads/resume-all`
+`/downloads/:id/pause|resume|retry|restart|force|priority|speed-limit|parallel-parts|move|pin|auto-tor|tor-required`
+`/downloads/:id` DELETE `/downloads/:id/remove` `/downloads/:id/remove-with-files`
+`/captcha` `/captcha/submit` `/stats/realtime` `/system/disk` `/system/disks`
+`/packages` (GET, POST) `/packages/:id` `/packages/:package_id/assign/:download_id` `/packages/unassign/:download_id`
+`/intercept` `/intercept/status` `/intercept/history`
+Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypted2` `/jdcheck.js`
+
+## Arquivos Rust
+
+| Arquivo | Linhas | Go | Estado |
 | --- | ---: | --- | --- |
-| `stats.rs` + `routes/stats.rs` | 61 | `internal/stats` | Em uso. Conferir paridade e apagar o Rust. |
-| `hash_verify.rs` | 166 | `internal/hashverify` | Em uso (`/hash`). Conferir paridade. |
-| `integrity.rs` | 198 | `internal/integrity` | Em uso (`/integrity`). Conferir paridade. |
-| `proxy_intercept.rs` | 379 | `internal/proxyintercept` | Em uso (`/intercept`). Conferir paridade. |
-| `ws.rs` | 153 | `internal/ws` | Stub. O Go aceita o socket e não emite progresso. O scheduler está no Rust. |
-| `reconnect.rs` | 119 | `internal/reconnect` | Movido. O Rust só faz POST em `127.0.0.1:48653/reconnect`. |
-| `routes/health.rs` | 43 | `internal/health` | Em uso. |
-| `routes/history.rs` | 157 | `internal/history` | Em uso. |
-| `routes/config.rs` | 253 | `internal/config` | Em uso. |
-| `routes/captcha.rs` | 208 | `internal/captcha` | Em uso. O solver de verdade ainda está no processo Electron. |
-| `routes/packages.rs` | 129 | `internal/packages` | Em uso. O assign grava o SQLite; o Rust relê `package_id` na listagem. |
-| `routes/links.rs` | 349 | `internal/links` | Em uso. |
-| `routes/system.rs` | 271 | `internal/system` | Em uso. |
-| `routes/providers.rs` | 245 | `internal/providers/handler.go` | Em uso para `/providers` e `/detect`. |
-| `routes/archive_passwords.rs` | 124 | `internal/archivepasswords` | Movido. A UI fala com o Go. |
-| `routes/clicknload.rs` | 223 | — | Ausente. |
+| `routes/health.rs` | 43 | `internal/health` | PARCIAL. Os dois respondem `{status:ok}`. A versão do Go é fixa `0.1.0`, a do Rust é a do Cargo. |
+| `stats.rs` + `routes/stats.rs` | 61 | `internal/stats` | PARCIAL. A UI já chama o Go, mas o anel de velocidade do Rust ainda existe para o WebSocket. |
+| `hash_verify.rs` | 166 | `internal/hashverify` | PARCIAL. HTTP só no Go. O download Rust ainda chama a função. |
+| `integrity.rs` | 198 | `internal/integrity` | PARCIAL. Mesmo caso do hash. |
+| `proxy_intercept.rs` | 379 | `internal/proxyintercept` | PARCIAL. Rota em uso no Go. O processo Rust ainda sobe o gerenciador. |
+| `ws.rs` | 153 | `internal/ws` | STUB. Go aceita a conexão e não manda Progress/StatusChanged. |
+| `reconnect.rs` | — | `internal/reconnect` | COMPLETO no comportamento testado (split do comando, pula, falha, volta, desiste). O arquivo Rust foi apagado. O scheduler ainda pede `POST /reconnect` na porta 48653. |
+| `routes/archive_passwords.rs` | — | `internal/archivepasswords` | COMPLETO. Rust apagado. A UI usa o Go. |
+| `routes/clicknload.rs` | 223 | — | AUSENTE. |
+| `routes/links.rs` | 349 | `internal/links` | PARCIAL. Rota em uso no Go; paridade de fixture ainda não está na suíte. |
+| `routes/system.rs` | 271 | `internal/system` | PARCIAL. Rota em uso. Resposta depende da máquina. |
+| `routes/config.rs` | 253 | `internal/config` | PARCIAL. Rota em uso. |
+| `routes/captcha.rs` | 208 | `internal/captcha` | PARCIAL. A página HTTP está no Go; o solver fica no Electron. |
+| `routes/packages.rs` | 129 | `internal/packages` | PARCIAL. CRUD no Go. A fila em memória que lê `package_id` ainda é Rust. |
+| `routes/history.rs` | 157 | `internal/history` | PARCIAL. Rota em uso. |
+| `routes/providers.rs` | 245 | `providers/handler.go` | PARCIAL. `/providers` e `/detect` no Go. File-info completo só em alguns hosts. |
+| `providers/mod.rs` | 1178 | `common.go` + `handler.go` | PARCIAL. Despacho. O `default` de file-info ainda é HEAD. |
+| `db.rs` | ~1550 | `internal/db` | PARCIAL. Go não tem upsert/load da fila. |
+| `migrations.rs` | 612 | `internal/migrations` | PARCIAL. Os dois aplicam o mesmo arquivo. Falta o teste de `PRAGMA table_info` lado a lado. |
+| `models.rs` | 685 | `internal/models` | PARCIAL. `Download` do Go usa camelCase; o Rust usa snake_case (sem `rename_all` na struct). Bug de contrato se o Go passar a servir `/downloads`. |
+| `routes/downloads.rs` | ~5900 | — | AUSENTE. Mapa abaixo. |
+| `main.rs` + `lib.rs` | ~425 | `main.go` | PARCIAL. Os dois processos sobem. |
 
-## Providers
+### Providers (file-info no switch do Go: YouTube, Gofile, PixelDrain, Google Drive, MediaFire)
 
-`GetFileInfo` no Go tem caminho próprio para YouTube, Gofile, PixelDrain, Google Drive e MediaFire.
-O `default` do switch ainda é HEAD. O preload só manda `/file-info` ao Go nesses hosts.
-Nenhum provider está completo: o download do arquivo ainda é `routes/downloads.rs`.
+| Arquivo | Linhas | Estado no Go |
+| --- | ---: | --- |
+| `direct_http.rs` | 710 | PARCIAL. `direct_http.go` tem Probe/Download, mas o scheduler não chama. |
+| `pixeldrain.rs` | 333 | PARCIAL. File-info usado. Download no Rust. |
+| `gofile.rs` | 516 | PARCIAL. File-info usado. Download no Rust. |
+| `mediafire.rs` | 584 | PARCIAL. File-info de pasta/arquivo no Go, com teste dos extratores. Download no Rust. |
+| `gdrive.rs` | 776 | PARCIAL. File-info ainda cai em HEAD do link de download. |
+| `youtube.rs` | 1246 | PARCIAL. File-info no Go; sessão inválida volta ao Rust. |
+| `akirabox.rs` | 181 | PARCIAL. Helper HTTP existe; file-info do switch é HEAD. |
+| `1fichier.rs` `rapidgator.rs` `sendnow.rs` `brfiles.rs` `brupload.rs` `drime.rs` `moondl.rs` `transferit.rs` `archive.rs` `sharepoint.rs` | vários | PARCIAL. Há parser no Go. O switch de file-info não chama. Download no Rust. |
+| `mega.rs` `katfile.rs` `terabox.rs` | 895 / 300 / 917 | AUSENTE no Go. Katfile e Terabox passam pelo Electron. |
+| `pcloud.rs` `onedrive_business.rs` | 277 / 299 | PARCIAL. Motores de download no Go (`pcloudengine`, `onedriveengine`) chamados pelo Rust na porta 48653. |
 
-| Rust | Linhas | Go | Estado |
-| --- | ---: | --- | --- |
-| `providers/pixeldrain.rs` | 333 | `providers/pixeldrain.go` | File-info em uso. Download no Rust. |
-| `providers/gofile.rs` | 516 | `providers/gofile.go` | File-info em uso. Download no Rust. |
-| `providers/gdrive.rs` | 776 | `providers/gdrive.go` | File-info em uso. Download no Rust. |
-| `providers/youtube.rs` | 1246 | `providers/youtube.go` | File-info em uso, com fallback ao Rust se a sessão falhar. |
-| `providers/mediafire.rs` | 584 | `providers/mediafire.go` | File-info em uso (pasta e arquivo). O download continua no Rust. |
-| `providers/direct_http.rs` | 710 | `providers/direct_http.go` | Parcial. O download paralelo continua no Rust. |
-| `providers/1fichier.rs` | 814 | `providers/1fichier.go` | Arquivo Go existe; file-info cai no HEAD. |
-| `providers/mega.rs` | 895 | — | Ausente. |
-| `providers/katfile.rs` | 300 | — | Ausente. O fluxo real passa pelo Electron (`katfile-service.ts`). |
-| `providers/rapidgator.rs` | 550 | `providers/rapidgator.go` | Arquivo Go existe; file-info cai no HEAD. |
-| `providers/terabox.rs` | 917 | — | Ausente no Go. O fluxo real passa pelo Electron. |
-| `providers/sendnow.rs` | 625 | `providers/sendnow.go` | Arquivo Go existe; file-info cai no HEAD. |
-| `providers/brfiles.rs` | 637 | `providers/brfiles.go` | Arquivo Go existe; file-info cai no HEAD. |
-| `providers/brupload.rs` | 702 | `providers/brupload.go` | Arquivo Go existe; file-info cai no HEAD. |
-| `providers/drime.rs` | 431 | `providers/drime.go` | Arquivo Go existe; file-info cai no HEAD. |
-| `providers/moondl.rs` | 426 | `providers/moondl.go` | Arquivo Go existe; file-info cai no HEAD. |
-| `providers/transferit.rs` | 392 | `providers/transferit.go` | Comentário no Go: stub. |
-| `providers/akirabox.rs` | 181 | `providers/akirabox.go` | Arquivo Go existe; file-info cai no HEAD. |
-| `providers/archive.rs` | 377 | `providers/archive.go` | Arquivo Go existe; não é host de download. |
-| `providers/pcloud.rs` | 277 | `internal/pcloudengine` | Motor de download no Go. File-info ainda no Rust. |
-| `providers/onedrive_business.rs` | 299 | `internal/onedriveengine` | Motor de download no Go. File-info ainda no Rust. |
-| `providers/sharepoint.rs` | 306 | `providers/sharepoint.go` | Arquivo Go existe; file-info cai no HEAD. |
-| `providers/mod.rs` | 1178 | `providers/common.go` + `handler.go` | Despacho. Continua dividido. |
-| `providers/tests/*.rs` | ~700 | `youtube_test.go` só | Os testes Rust são a especificação de paridade. |
+## Mapa de `routes/downloads.rs`
 
-## Núcleo (por último)
+Pacotes Go propostos. Nenhuma dessas funções foi portada ainda.
 
-| Rust | Linhas | Go | Estado |
-| --- | ---: | --- | --- |
-| `models.rs` | 685 | `internal/models/models.go` | Parcial. Vários campos Go ainda estão em camelCase; `package_id` já segue o Rust. |
-| `migrations.rs` | 612 | `internal/migrations` | Os dois rodam no mesmo SQLite. Têm que continuar idempotentes e iguais. |
-| `db.rs` | 1619 | `internal/db/db.go` | Parcial. A fila ao vivo mora no `HashMap` do Rust, não no Go. |
-| `routes/downloads.rs` | 5855 | — | Ausente. Fila, retentativa, partes paralelas, captcha de download. |
-| `lib.rs` + `main.rs` | 425 | `main.go` | Os dois processos sobem juntos. |
-| `ws.rs` (de novo) | 153 | stub | Sai junto com `downloads.rs`, porque o progresso nasce lá. |
+Fila e persistência (`queue`, `repository`):
+`add_download`, `add_download_internal`, `list_downloads`, `read_package_ids`, `read_one_package_id`, `refresh_package_id`, `persist_download_snapshot`, `recover_downloads_from_db`, `record_download_event`, `list_download_events`, `check_known_urls`, `normalize_capture_url`, `list_duplicate_downloads`, `cached_file_info_to_file_info`.
 
-## Próximo commit
+Identidade e nome (`identity`):
+`normalize_identity_url`, `download_identity_key`, `source_group_key`, `archive_part_base_name`, `group_keys_for`, `apply_custom_filename`, `expected_hash_from_url_fragment`, `expand_home`, `suffix_filename`, `replace_filename_extension`, `fragment_value`, `selected_fragment_value`, `normalize_youtube_merge_format`, `selected_youtube_child_matches`, `unique_destination`, `unique_destination_avoiding_in_flight`, `duplicate_sha256`, `duplicate_http_error`.
 
-Portar o file-info do MediaFire (hoje é um HEAD genérico) com os testes do Rust, e só então incluir o host em `GO_FILE_INFO_HOSTS`. O arquivo Rust continua até o scheduler de download sair de `routes/downloads.rs`.
+Agrupamento (`grouping`):
+`auto_group_existing_ungrouped_downloads`, `auto_group_by_source`.
+
+Scheduler (`scheduler`):
+`schedule_pending_downloads`, `select_downloads_to_start`, `reschedule_pending_downloads`, `enforce_active_limit`, `rebalance_speed_limits`, `schedule_retry_wakeup`, `schedule_next_retry_wakeup`, `retry_wait_is_current`, `active_file_units`, `provider_parallel_limit`, `run_download`, `run_download_inner`.
+
+Ações da fila (`commands`):
+`pause_one`, `pause_download`, `pause_all_downloads`, `resume_download`, `resume_all_downloads`, `retry_download`, `restart_download`, `restart_download_internal`, `force_download`, `cancel_download`, `remove_download`, `remove_download_with_files`, `clear_finished_downloads`, `update_download_priority`, `update_download_speed_limit`, `update_download_parallel_parts`, `move_download`, `move_download_files`, `move_fs_file`, `toggle_pin_download`, `set_auto_tor`, `set_tor_required`.
+
+Rede e Tor (`networkroute`) — não liga o Tor sozinho:
+`should_assign_isolated_route`, `tor_required_ready`, `enforce_tor_kill_switch`, `tor_limit_retry_exhausted`, `ensure_download_network_route`, `rotate_download_tor_route`, `refresh_download_tor_exit`, `find_shareable_tor_route`, `new_tor_route`, `cancel_provider_sidecar_download`, `attempt_reconnect_via_go`.
+
+Erros e retry (`retry`):
+`prettify_download_error`, `parse_prefixed_error`, `classify_error_kind`, `classify_retry_policy`, `is_permanent_error`, `is_rate_limit_error`, `has_server_reported_wait`, `is_connection_error`, `is_youtube_auth_required_error`, `parse_premium_required_error`, `parse_captcha_error`, `parse_sendnow_manual_verification`, `update_error`, `restore_legacy_fichier_temporary_link_failure`, `restore_folder_child_path_false_positive`, `restore_katfile_rounded_size_false_positive`, `restore_sendnow_challenge_false_complete`, `restore_legacy_mega_retry_overflow`.
+
+Depois do download (`postprocess`):
+`verify_completed_download`, `check_completed_download_integrity`, `execute_post_download_action`, `hash_algorithm_label`, `spawn_thumbnail_cache`, `cleanup_temp_artifacts`, `delete_download_artifacts_for_download`, `child_artifact_path`, `remove_empty_parents_until`, `is_dir_empty`, `current_unix_secs`.
+
+## Onde retomar
+
+Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/internal/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
+
+Próximo passo: Fase 1, um módulo por commit, começando por `routes/health.rs` (igualar `version` ou tirar da comparação) e só apagar o Rust quando nada no processo Rust chamar o módulo. `hash_verify.rs` e `integrity.rs` não podem sair enquanto `run_download_inner` os chama.

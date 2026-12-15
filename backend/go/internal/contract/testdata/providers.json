@@ -1,0 +1,285 @@
+{
+  "status": 200,
+  "json": [
+    {
+      "capabilities": {
+        "freeCooldownSecs": 1800,
+        "maxParallelDownloadsFree": 1,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": true,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#e84d3d",
+      "name": "Mega"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": null,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": true,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#0062C7",
+      "name": "MediaFire"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": null,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": true,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#4285F4",
+      "name": "Google Drive"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": null,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#ff6600",
+      "name": "PixelDrain"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": null,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#1a1d29",
+      "name": "Gofile"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": 300,
+        "maxParallelDownloadsFree": 1,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#e67e22",
+      "name": "1Fichier"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": null,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#2ec4b6",
+      "name": "Drime"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": 3600,
+        "maxParallelDownloadsFree": 1,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": true,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#23a2dc",
+      "name": "Rapidgator"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": 60,
+        "maxParallelDownloadsFree": 1,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": true,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#f97316",
+      "name": "BRUpload"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": 3600,
+        "maxParallelDownloadsFree": 1,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#22c55e",
+      "name": "BRFiles"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": 3600,
+        "maxParallelDownloadsFree": 1,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": true,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#64748b",
+      "name": "MoonDL"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": 1,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": true,
+        "supportsAutoCaptcha": true,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#0f172a",
+      "name": "AkiraBox"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": 1,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": true,
+        "supportsAutoCaptcha": true,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#2563eb",
+      "name": "Katfile"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": 1,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": true,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": true,
+        "supportsManualAuth": true,
+        "supportsParallelParts": true
+      },
+      "color": "#2a6df5",
+      "name": "Terabox"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": null,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#1D81FF",
+      "name": "Transfer.it"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": null,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": true,
+        "supportsManualAuth": false,
+        "supportsParallelParts": false
+      },
+      "color": "#d9ecff",
+      "name": "Send.now"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": null,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": true,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#5d6472",
+      "name": "Internet Archive"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": null,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": true,
+        "supportsManualAuth": false,
+        "supportsParallelParts": false
+      },
+      "color": "#FF0000",
+      "name": "YouTube"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": null,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#0a66d9",
+      "name": "OneDrive"
+    },
+    {
+      "capabilities": {
+        "freeCooldownSecs": null,
+        "maxParallelDownloadsFree": null,
+        "requiresAccountForLargeFiles": false,
+        "requiresBrowserHelper": false,
+        "supportsAutoCaptcha": false,
+        "supportsFolder": false,
+        "supportsManualAuth": false,
+        "supportsParallelParts": true
+      },
+      "color": "#0f766e",
+      "name": "Direct HTTP"
+    }
+  ]
+}

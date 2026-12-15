@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "json": {
+    "accountState": null,
+    "capabilities": {
+      "freeCooldownSecs": null,
+      "maxParallelDownloadsFree": null,
+      "requiresAccountForLargeFiles": false,
+      "requiresBrowserHelper": false,
+      "supportsAutoCaptcha": false,
+      "supportsFolder": false,
+      "supportsManualAuth": false,
+      "supportsParallelParts": true
+    },
+    "color": "#0f766e",
+    "icon": "direct_http",
+    "name": "Direct HTTP"
+  }
+}

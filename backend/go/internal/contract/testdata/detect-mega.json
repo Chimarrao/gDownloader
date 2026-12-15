@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "json": {
+    "accountState": null,
+    "capabilities": {
+      "freeCooldownSecs": 1800,
+      "maxParallelDownloadsFree": 1,
+      "requiresAccountForLargeFiles": false,
+      "requiresBrowserHelper": false,
+      "supportsAutoCaptcha": false,
+      "supportsFolder": true,
+      "supportsManualAuth": false,
+      "supportsParallelParts": true
+    },
+    "color": "#e84d3d",
+    "icon": "mega",
+    "name": "Mega"
+  }
+}

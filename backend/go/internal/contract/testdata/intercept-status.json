@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "json": {
+    "enabled": false,
+    "proxyAddr": "127.0.0.1:9667",
+    "caCertPath": "/var/folders/md/2g36461n3l3c2h40knkh0l4h0000gn/T/tmp.zUCZzSg9E9/proxy-ca/gdownloader-local-ca.pem",
+    "history": []
+  }
+}
