@@ -16,6 +16,11 @@ extraResources:
     filter:
       - gdownloader-backend
       - gdownloader-backend.exe
+  - from: out
+    to: .
+    filter:
+      - gdownloader-go
+      - gdownloader-go.exe
   - from: resources/icons
     to: icons
   - from: resources/tor
@@ -32,31 +37,38 @@ win:
 portable:
   artifactName: ${name}-${version}-windows-portable.${ext}
 nsis:
-  artifactName: ${name}-${version}-setup.${ext}
+  artifactName: ${name}-${version}-${env.GIT_SHORT_SHA}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 mac:
   icon: build/icon.icns
+  # Sem CSC_LINK o CI gera o dmg sem assinatura nem notarização.
+  # Com os secrets CSC_LINK e CSC_KEY_PASSWORD, o electron-builder assina.
+  notarize: false
+  target:
+    - dmg
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     - NSCameraUsageDescription: Application requests access to the device's camera.
     - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
     - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
     - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
-  notarize: false
 dmg:
-  artifactName: ${name}-${version}.${ext}
+  artifactName: ${name}-${version}-${env.GIT_SHORT_SHA}.${ext}
 zip:
   artifactName: ${name}-${version}-mac-portable.${ext}
 linux:
   icon: build/icon.png
   target:
+    - deb
     - AppImage
   maintainer: electronjs.org
   category: Utility
+deb:
+  artifactName: ${name}-${version}-${env.GIT_SHORT_SHA}.${ext}
 appImage:
-  artifactName: ${name}-${version}-linux-portable.${ext}
+  artifactName: ${name}-${version}-${env.GIT_SHORT_SHA}-linux-portable.${ext}
 npmRebuild: false
 publish:
   provider: generic

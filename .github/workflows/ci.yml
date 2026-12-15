@@ -26,6 +26,12 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: backend/go/go.sum
+
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
         with:
@@ -40,8 +46,111 @@ jobs:
       - name: Frontend tests
         run: npm run test
 
-      - name: Backend tests
+      - name: Backend tests (Rust)
         run: cd backend/rust && cargo test -q
+
+      - name: Backend tests (Go)
+        run: cd backend/go && go test ./...
 
       - name: Production build
         run: npm run build
+
+  package:
+    name: Installer ${{ matrix.target }}
+    needs: validate
+    if: github.event_name == 'push'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: dmg
+            args: --mac dmg
+          - os: windows-latest
+            target: exe
+            args: --win nsis
+          - os: ubuntu-latest
+            target: deb
+            args: --linux deb
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: backend/go/go.sum
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend/rust
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Linux packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ruby ruby-dev build-essential
+          sudo gem install fpm
+
+      - name: Build installer
+        shell: bash
+        env:
+          GDOWNLOADER_SKIP_TYPECHECK: "1"
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: bash tools/pack-release.sh ${{ matrix.args }}
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: gdownloader-${{ matrix.target }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.deb
+          if-no-files-found: error
+
+  prerelease:
+    name: Pre-release development
+    needs: package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/development'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gdownloader-*
+          merge-multiple: true
+          path: dist
+
+      - name: Publish pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dev-${{ github.run_number }}-${{ github.sha }}
+          name: gDownloader dev ${{ github.sha }}
+          prerelease: true
+          target_commitish: ${{ github.sha }}
+          files: dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
