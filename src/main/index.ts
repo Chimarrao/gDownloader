@@ -360,10 +360,16 @@ function tailLogFile(maxLines = 500): { path: string; lines: string[] } {
   }
 }
 
+function isHistoryPath(path: string): boolean {
+  const bare = path.split("?")[0];
+  return bare === "/history" || bare.startsWith("/history/");
+}
+
 async function fetchBackendConfig<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
+  if (isHistoryPath(path)) return fetchGoBackend<T>(path, init);
   if (!rustPort) {
     throw new Error("Backend Rust ainda não está disponível");
   }
@@ -376,6 +382,7 @@ async function fetchBackendConfig<T>(
 }
 
 async function postBackend(path: string, payload?: unknown): Promise<void> {
+  if (isHistoryPath(path)) return postGoBackendStrict(path, payload);
   if (!rustPort) {
     throw new Error("Backend Rust ainda não está disponível");
   }
@@ -450,7 +457,25 @@ async function postGoBackend(path: string, payload?: unknown): Promise<void> {
   });
 }
 
+async function deleteGoBackend(path: string): Promise<void> {
+  if (!goPort) {
+    throw new Error("Backend Go ainda não está disponível");
+  }
+  const response = await fetch(`http://127.0.0.1:${goPort}${path}`, {
+    method: "DELETE",
+  });
+  if (!response.ok && response.status !== 204) {
+    const body = await response
+      .json()
+      .catch(() => ({ error: `Falha ao acessar ${path}: ${response.status}` }));
+    throw new Error(
+      body.error ?? `Falha ao acessar ${path}: ${response.status}`,
+    );
+  }
+}
+
 async function deleteBackend(path: string): Promise<void> {
+  if (isHistoryPath(path)) return deleteGoBackend(path);
   if (!rustPort) {
     throw new Error("Backend Rust ainda não está disponível");
   }

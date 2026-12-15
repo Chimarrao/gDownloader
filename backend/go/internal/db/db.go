@@ -3,12 +3,11 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
 	"gdownloader-go/internal/models"
+	_ "modernc.org/sqlite"
 )
 
 // Open abre o SQLite em WAL (mesmo que Rust rusqlite bundled) — permite Rust+Go compartilharem o arquivo.
@@ -294,7 +293,12 @@ func nowSecs() int64 {
 	return time.Now().Unix()
 }
 
-func boolToInt(b bool) int { if b { return 1 }; return 0 }
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
 
 func LoadLegacyMigrations(db *sql.DB) ([]models.LegacyConfigMigration, error) {
 	rows, err := db.Query(`SELECT version, name, applied_at FROM legacy_config_migrations ORDER BY version`)
@@ -320,65 +324,6 @@ func LoadLegacyMigrations(db *sql.DB) ([]models.LegacyConfigMigration, error) {
 func MarkLegacyMigration(db *sql.DB, version int64, name string) error {
 	_, err := db.Exec(`INSERT INTO legacy_config_migrations(version,name,applied_at) VALUES(?,?,strftime('%s','now')) ON CONFLICT(version) DO NOTHING`, version, name)
 	return err
-}
-
-// History helpers (portado de db.rs)
-func SearchHistory(db *sql.DB, q, host, from, to *string, page, pageSize int) ([]models.HistoryItem, error) {
-	// Usa FTS quando q presente, senão scan normal
-	var rows *sql.Rows
-	var err error
-	if q != nil && *q != "" {
-		// FTS5
-		query := `
-			SELECT h.id, h.url, h.title, h.host, h.thumbnail, h.date, h.format_id, h.output_path, h.sha256_hash
-			FROM history_fts f JOIN download_history h ON h.rowid = f.rowid
-			WHERE history_fts MATCH ? ORDER BY h.date DESC LIMIT ? OFFSET ?`
-		rows, err = db.Query(query, *q, pageSize, page*pageSize)
-	} else {
-		// Filtro simples por host/data
-		where := []string{"1=1"}
-		args := []interface{}{}
-		if host != nil && *host != "" {
-			where = append(where, "host = ?")
-			args = append(args, *host)
-		}
-		if from != nil && *from != "" {
-			where = append(where, "date >= ?")
-			args = append(args, *from)
-		}
-		if to != nil && *to != "" {
-			where = append(where, "date <= ?")
-			args = append(args, *to)
-		}
-		args = append(args, pageSize, page*pageSize)
-		query := fmt.Sprintf(`SELECT id, url, title, host, thumbnail, date, format_id, output_path, sha256_hash FROM download_history WHERE %s ORDER BY date DESC LIMIT ? OFFSET ?`, strings.Join(where, " AND "))
-		rows, err = db.Query(query, args...)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []models.HistoryItem
-	for rows.Next() {
-		var h models.HistoryItem
-		var outputPath sql.NullString
-		var sha sql.NullString
-		var hostVal sql.NullString
-		if err := rows.Scan(&h.ID, &h.URL, &h.Title, &hostVal, &h.Thumbnail, &h.Date, &h.FormatID, &outputPath, &sha); err != nil {
-			return nil, err
-		}
-		if hostVal.Valid {
-			h.Host = hostVal.String
-		}
-		if outputPath.Valid {
-			h.OutputPath = &outputPath.String
-		}
-		if sha.Valid {
-			h.Sha256Hash = &sha.String
-		}
-		out = append(out, h)
-	}
-	return out, nil
 }
 
 func ListHistoryHosts(db *sql.DB) ([]string, error) {

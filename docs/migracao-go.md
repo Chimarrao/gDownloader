@@ -51,7 +51,7 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 | `routes/config.rs` | 253 | `internal/config` | PARCIAL. Rota em uso. |
 | `routes/captcha.rs` | 208 | `internal/captcha` | PARCIAL. A página HTTP está no Go; o solver fica no Electron. |
 | `routes/packages.rs` | 129 | `internal/packages` | PARCIAL. CRUD no Go. A fila em memória que lê `package_id` ainda é Rust. |
-| `routes/history.rs` | 157 | `internal/history` | PARCIAL. Rota em uso. |
+| `routes/history.rs` | — | `internal/history` | COMPLETO na rota HTTP. Arquivo Rust apagado. A interface e o acesso remoto falam com o Go. A busca iguala página, host e dia do Rust. O SQL de “já baixado” dentro do download ainda está em `db.rs`. |
 | `routes/providers.rs` | 245 | `providers/handler.go` | PARCIAL. `/providers` e `/detect` no Go. File-info completo só em alguns hosts. |
 | `providers/mod.rs` | 1178 | `common.go` + `handler.go` | PARCIAL. Despacho. O `default` de file-info ainda é HEAD. |
 | `db.rs` | ~1550 | `internal/db` | PARCIAL. Go não tem upsert/load da fila. |
@@ -107,4 +107,4 @@ Depois do download (`postprocess`):
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/internal/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 
-Próximo passo: Fase 1 continua em `routes/history.rs`, `routes/config.rs`, `routes/system.rs`, `routes/links.rs`, `routes/captcha.rs` e `routes/packages.rs` — um commit cada, só apagando o Rust da rota HTTP. `hash_verify.rs`, `integrity.rs`, `stats.rs`, `proxy_intercept.rs` e `ws.rs` ainda são chamados por dentro de `run_download_inner` ou do processo Rust; não apagar até a Fase 4.
+Próximo passo: Fase 1 continua em `routes/config.rs`, depois `system`, `links`, `captcha` e `packages`. `hash_verify.rs`, `integrity.rs`, `stats.rs`, `proxy_intercept.rs` e `ws.rs` ainda são chamados por dentro do processo Rust; não apagar até a Fase 4.

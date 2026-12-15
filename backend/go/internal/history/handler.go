@@ -16,7 +16,12 @@ func ListHistory(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	from := q.Get("from")
 	to := q.Get("to")
 	page, _ := strconv.Atoi(q.Get("page"))
-	pageSize, _ := strconv.Atoi(q.Get("page_size"))
+	// A interface manda pageSize (camelCase), o Rust também aceitava page_size.
+	pageSizeRaw := q.Get("pageSize")
+	if pageSizeRaw == "" {
+		pageSizeRaw = q.Get("page_size")
+	}
+	pageSize, _ := strconv.Atoi(pageSizeRaw)
 	if pageSize == 0 {
 		pageSize = 80
 	}

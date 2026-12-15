@@ -4,7 +4,6 @@ pub mod captcha;
 pub mod clicknload;
 pub mod config;
 pub mod downloads;
-pub mod history;
 pub mod links;
 pub mod packages;
 pub mod providers;

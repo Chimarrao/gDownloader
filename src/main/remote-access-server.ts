@@ -400,7 +400,7 @@ export function createRemoteAccessServer(options: RemoteAccessServerOptions) {
   // allowlist de rotas migradas que o preload usa no app principal
   // (src/preload/index.ts, goRoutes), só que decidido aqui no servidor em vez
   // do cliente.
-  const GO_ONLY_PREFIXES = ['/capture-state']
+  const GO_ONLY_PREFIXES = ['/capture-state', '/history']
   async function goFetch(path: string, init?: RequestInit): Promise<Response> {
     const goPort = options.getGoPort()
     if (!goPort) {
