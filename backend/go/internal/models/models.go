@@ -65,7 +65,7 @@ type Download struct {
 	CompletedAt         *uint64               `json:"completedAt,omitempty"`
 	LastProgressAt      *uint64               `json:"lastProgressAt,omitempty"`
 	Pinned              bool                  `json:"pinned"`
-	PackageID           *string               `json:"packageId,omitempty"`
+	PackageID           *string               `json:"package_id"`
 	RequestHeaders      *map[string]string    `json:"requestHeaders,omitempty"`
 	NetworkRoute        *DownloadNetworkRoute `json:"networkRoute,omitempty"`
 	ThumbnailURL        *string               `json:"thumbnailUrl,omitempty"`

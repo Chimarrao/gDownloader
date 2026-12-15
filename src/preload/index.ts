@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { packageIdFromPayload } from "../shared/download-package";
 import type {
   AppSettingsSnapshot,
   ArchivePassword,
@@ -1372,7 +1373,8 @@ function rustDownloadToItem(
     outputPath: d.dest_path,
     priority: d.priority ?? 0,
     pinned: Boolean(d.pinned),
-    packageId: typeof d.package_id === "string" ? d.package_id : undefined,
+    // undefined = JSON sem o campo (não apagar no merge). null = sem pacote.
+    packageId: packageIdFromPayload(d),
     parallelParts: Number(d.parallel_parts ?? 1),
     speedLimitKib: Number(d.speed_limit_kib ?? 0),
     sequential: Boolean(d.sequential),

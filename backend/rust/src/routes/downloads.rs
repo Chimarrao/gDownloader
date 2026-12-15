@@ -988,9 +988,47 @@ pub async fn add_download_internal(
     Ok(download)
 }
 
+/// Lê os package_id do SQLite sem segurar o mutex durante um .await.
+/// O mutex do rusqlite é síncrono e não é Send; segurá-lo atravessando um
+/// await faz o handler do Axum deixar de compilar.
+fn read_package_ids(state: &AppState) -> Option<std::collections::HashMap<String, Option<String>>> {
+    let db = state.db.lock().ok()?;
+    crate::db::load_package_ids(&db).ok()
+}
+
+fn read_one_package_id(state: &AppState, id: &str) -> Option<Option<String>> {
+    let db = state.db.lock().ok()?;
+    db.query_row(
+        "SELECT package_id FROM downloads WHERE id = ?1",
+        rusqlite::params![id],
+        |row| row.get::<_, Option<String>>(0),
+    )
+    .ok()
+}
+
+/// Relê package_id do SQLite para um download e atualiza a cópia em memória.
+/// Devolve o valor do banco. Se a leitura falhar, devolve o que já está na memória.
+async fn refresh_package_id(state: &AppState, id: &str) -> Option<String> {
+    let Some(from_db) = read_one_package_id(state, id) else {
+        let map = state.downloads.lock().await;
+        return map.get(id).and_then(|download| download.package_id.clone());
+    };
+    let mut map = state.downloads.lock().await;
+    if let Some(download) = map.get_mut(id) {
+        download.package_id.clone_from(&from_db);
+    }
+    from_db
+}
+
 // Lista todos os downloads (ativos, completos, com erro)
 // GET /downloads
 pub async fn list_downloads(State(state): State<AppState>) -> Json<Vec<Download>> {
+    // O assign do grupo passa pelo Go e só grava a coluna. Sem esta leitura
+    // a lista devolvida aqui continua com package_id vazio até o restart.
+    if let Some(ids) = read_package_ids(&state) {
+        let mut map = state.downloads.lock().await;
+        crate::db::apply_package_ids(&mut map, &ids);
+    }
     let map = state.downloads.lock().await;
     // Coleta os valores do HashMap em um Vec e ordena por prioridade e data de criação.
     let mut list: Vec<Download> = map
@@ -2244,6 +2282,7 @@ async fn run_download_inner(state: AppState, id: String, url: String, dest_path:
                     child_total: Some(total),
                     child_speed: Some(merge_speed),
                     child_eta: Some(merge_eta),
+                    package_id: refresh_package_id(&state, &id).await,
                 });
                 continue;
             }
@@ -2458,6 +2497,7 @@ async fn run_download_inner(state: AppState, id: String, url: String, dest_path:
                     child_total: update.child_total_bytes,
                     child_speed: update.child_speed_bps,
                     child_eta: update.child_eta_secs,
+                    package_id: refresh_package_id(&state, &id).await,
                 });
             }
         }

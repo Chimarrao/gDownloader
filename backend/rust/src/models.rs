@@ -574,6 +574,11 @@ pub enum WsEvent {
         child_total: Option<u64>,
         child_speed: Option<u64>,
         child_eta: Option<u64>,
+        /// Pacote do download no momento do tick. Ausente (None) quando o
+        /// banco não tem grupo — a UI preserva o vínculo local nesse caso.
+        /// String quando o Go (ou o próprio Rust) já gravou package_id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        package_id: Option<String>,
     },
     Verifying {
         id: String,

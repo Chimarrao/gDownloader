@@ -1,5 +1,6 @@
 use anyhow::Result;
 use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExtension};
+use std::collections::HashMap;
 
 use crate::migrations::MIGRATIONS;
 #[cfg(test)]
@@ -388,6 +389,39 @@ pub fn record_archive_password_success(conn: &Connection, password: &str, source
 pub fn delete_archive_password(conn: &Connection, password: &str) -> Result<()> {
     conn.execute("DELETE FROM archive_passwords WHERE password = ?1", params![password])?;
     Ok(())
+}
+
+/// package_id de cada download, como está no SQLite.
+///
+/// O sidecar Go grava o pacote direto na tabela (POST /packages/.../assign)
+/// e não enxerga o HashMap em memória do Rust. O upsert de progresso também
+/// não mexe nessa coluna, de propósito, para não apagar o valor do Go.
+/// Quem serve GET /downloads é a memória — sem reler a coluna, a UI perde
+/// o grupo até o processo reiniciar e o load_all_downloads rodar de novo.
+pub fn load_package_ids(conn: &Connection) -> Result<HashMap<String, Option<String>>> {
+    let mut stmt = conn.prepare("SELECT id, package_id FROM downloads")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+    })?;
+    let mut ids = HashMap::new();
+    for row in rows {
+        let (id, package_id) = row?;
+        ids.insert(id, package_id);
+    }
+    Ok(ids)
+}
+
+/// Copia o package_id do banco para os downloads que já estão na memória.
+/// Não cria download novo: quem não está no mapa continua fora da lista.
+pub fn apply_package_ids(
+    downloads: &mut HashMap<String, Download>,
+    from_db: &HashMap<String, Option<String>>,
+) {
+    for (id, package_id) in from_db {
+        if let Some(download) = downloads.get_mut(id) {
+            download.package_id.clone_from(package_id);
+        }
+    }
 }
 
 pub fn load_all_downloads(conn: &Connection) -> Result<Vec<Download>> {
@@ -1497,6 +1531,88 @@ mod tests {
         let survivor = &remaining[0];
         assert_eq!(survivor.id, "half");
         assert!(survivor.auto_tor_on_limit, "flag auto_tor_on_limit deve persistir");
+
+        std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn package_id_escrito_fora_da_memoria_volta_no_apply_e_no_json() {
+        let path = temp_db_path("package-id-sync");
+        let conn = init(path.to_string_lossy().as_ref()).unwrap();
+
+        let mut download = sample_download(DownloadStatus::Downloading);
+        download.id = "dl-grupo".to_string();
+        download.package_id = None;
+        upsert(&conn, &download).unwrap();
+
+        // Simula o assign do sidecar Go: UPDATE direto, memória do Rust intacta.
+        conn.execute(
+            "UPDATE downloads SET package_id = ?1 WHERE id = ?2",
+            params!["pkg-1", "dl-grupo"],
+        )
+        .unwrap();
+
+        // O upsert de progresso não pode apagar a coluna (é o que mantém o
+        // grupo no banco enquanto a memória ainda está velha).
+        download.bytes_downloaded = 400;
+        upsert(&conn, &download).unwrap();
+        let still_there: Option<String> = conn
+            .query_row(
+                "SELECT package_id FROM downloads WHERE id = ?1",
+                params!["dl-grupo"],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(still_there.as_deref(), Some("pkg-1"));
+
+        let mut memory = HashMap::new();
+        memory.insert(download.id.clone(), download);
+        assert!(memory.get("dl-grupo").unwrap().package_id.is_none());
+
+        let from_db = load_package_ids(&conn).unwrap();
+        apply_package_ids(&mut memory, &from_db);
+        let synced = memory.get("dl-grupo").unwrap();
+        assert_eq!(synced.package_id.as_deref(), Some("pkg-1"));
+
+        let json = serde_json::to_value(synced).unwrap();
+        assert_eq!(json["package_id"], "pkg-1");
+
+        let event = serde_json::to_value(crate::models::WsEvent::Progress {
+            id: "dl-grupo".to_string(),
+            bytes: 400,
+            total: 1234,
+            speed: 10,
+            eta: 80,
+            status: DownloadStatus::Downloading,
+            child_path: None,
+            child_filename: None,
+            child_bytes: None,
+            child_total: None,
+            child_speed: None,
+            child_eta: None,
+            package_id: Some("pkg-1".to_string()),
+        })
+        .unwrap();
+        assert_eq!(event["type"], "progress");
+        assert_eq!(event["package_id"], "pkg-1");
+
+        let without_group = serde_json::to_value(crate::models::WsEvent::Progress {
+            id: "dl-grupo".to_string(),
+            bytes: 400,
+            total: 1234,
+            speed: 10,
+            eta: 80,
+            status: DownloadStatus::Downloading,
+            child_path: None,
+            child_filename: None,
+            child_bytes: None,
+            child_total: None,
+            child_speed: None,
+            child_eta: None,
+            package_id: None,
+        })
+        .unwrap();
+        assert!(without_group.get("package_id").is_none());
 
         std::fs::remove_file(path).ok();
     }

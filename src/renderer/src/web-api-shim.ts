@@ -9,6 +9,8 @@
 // uma mensagem clara, em vez de travar a tela — recursos só-desktop (diálogos
 // nativos, bandeja, Tor, torrents, etc.) ficam assim até serem portados.
 
+import { packageIdFromPayload } from '../../shared/download-package'
+
 function apiError(path: string, body: unknown, status: number): Error {
   const message =
     body && typeof body === 'object' && 'error' in body && typeof (body as { error: unknown }).error === 'string'
@@ -81,7 +83,7 @@ function rustDownloadToItem(d: Record<string, unknown>): Record<string, unknown>
     outputPath: d.dest_path,
     priority: d.priority ?? 0,
     pinned: Boolean(d.pinned),
-    packageId: typeof d.package_id === 'string' ? d.package_id : undefined,
+    packageId: packageIdFromPayload(d),
     parallelParts: Number(d.parallel_parts ?? 1),
     speedLimitKib: Number(d.speed_limit_kib ?? 0),
     sequential: Boolean(d.sequential),

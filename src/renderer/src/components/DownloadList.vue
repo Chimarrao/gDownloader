@@ -1371,6 +1371,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import Tooltip from 'primevue/tooltip'
 import { DownloadStatus as DownloadStatusEnum } from '../../../shared/constants'
+import { nextPackageId } from '../../../shared/download-package'
 import type { DownloadChild, DownloadEvent, DownloadItem, DownloadPackage } from '../../../shared/types'
 import { getFileIcon } from '../assets/file-icons'
 import { getFileTypeAppIcon } from '../assets/file-type-icons'
@@ -2577,6 +2578,8 @@ onMounted(async () => {
         child_total?: number
         child_speed?: number
         child_eta?: number
+        package_id?: string | null
+        packageId?: string | null
       }
       if (!ev?.id) return
       const idx = itemIndexById.value[ev.id] ?? -1
@@ -2684,6 +2687,10 @@ onMounted(async () => {
           lastProgressAt: nowMs,
           status: (ev.status as DownloadItem['status']) ?? items.value[idx].status,
           size: displaySize > 0 ? displaySize : items.value[idx].size,
+          // Evento de progresso quase nunca traz o pacote. Sem isso o
+          // Object.assign gravava packageId: undefined e o grupo sumia
+          // até o próximo restart, mesmo com package_id certo no banco.
+          packageId: nextPackageId(items.value[idx].packageId, ev),
           // Keep parent bytes implicit in percent/size, but base folder progress on the sum of children.
           children: nextChildren
         })
@@ -2953,6 +2960,10 @@ function mergeHydratedChildren(existing?: DownloadChild[], fresh?: DownloadChild
 }
 
 function mergeHydratedDownload(existing: DownloadItem, fresh: DownloadItem): DownloadItem {
+  // O snapshot de GET /downloads é a fonte da verdade do pacote: o Rust
+  // relê package_id do SQLite antes de responder (o Go grava o grupo direto
+  // no banco). Evento de progresso parcial não passa por aqui — ele usa
+  // nextPackageId, que não apaga o grupo quando o campo vem ausente.
   if (existing.status !== DownloadStatusEnum.Downloading || fresh.status !== DownloadStatusEnum.Downloading) {
     return {
       ...fresh,
