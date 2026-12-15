@@ -2717,16 +2717,37 @@ app.whenReady().then(async () => {
 });
 
 // Para o backend Rust quando todas as janelas são fechadas
+function stopSidecars(): void {
+  backendRuntime.markQuitting();
+  goRuntime.markQuitting();
+  backendRuntime.stop();
+  goRuntime.stop();
+  rustPort = null;
+  goPort = null;
+}
+
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
-    backendRuntime.markQuitting();
+    stopSidecars();
+  } else {
+    // No macOS fechar a janela não encerra o app, mas o sidecar Go também
+    // precisa morrer junto com o Rust — antes só o Rust era parado.
+    backendRuntime.stop();
+    goRuntime.stop();
+    rustPort = null;
+    goPort = null;
   }
-  backendRuntime.stop();
   void remoteAccessServer.stop();
   apiBridge.stop();
-  rustPort = null;
   if (process.platform !== "darwin") app.quit();
 });
+
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+  process.on(signal, () => {
+    stopSidecars();
+    app.quit();
+  });
+}
 
 // Garante que o backend para mesmo se o Electron fechar inesperadamente
 app.on("before-quit", () => {
@@ -2738,8 +2759,6 @@ app.on("before-quit", () => {
   void postGoBackend("/config/tor-runtime", { socks_port: null }).catch(
     () => undefined,
   );
-  backendRuntime.markQuitting();
-  backendRuntime.stop();
+  stopSidecars();
   void remoteAccessServer.stop();
-  rustPort = null;
 });
