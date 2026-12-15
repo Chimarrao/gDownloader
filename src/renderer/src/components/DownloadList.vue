@@ -291,17 +291,19 @@
           <span>Adicionado</span>
           <span></span>
         </div>
-        <div v-if="virtualizationEnabled && topSpacerHeight > 0" :style="{ height: `${topSpacerHeight}px` }"></div>
+        <div v-if="visibleLayout.top > 0" :style="{ height: `${visibleLayout.top}px` }"></div>
         <!-- FLIP só na lista pequena: com virtualização, a troca de nós visíveis
              pode animar fora da viewport e causar saltos na rolagem. -->
         <TransitionGroup
           tag="div"
           name="reorder"
           class="items-stack-rows"
-          :class="{ 'reorder-animate': reorderAnimations && !virtualizationEnabled }"
-          :css="reorderAnimations && !virtualizationEnabled"
+          :class="{ 'reorder-animate': reorderAnimations && !listVirtualized }"
+          :css="reorderAnimations && !listVirtualized"
+          :data-list-count="items.length"
+          :data-layout-count="layoutRows.length"
         >
-        <template v-for="item in visibleItems" :key="`${item.id}:${rowLayoutVersion}`">
+        <template v-for="item in visibleLayout.rows" :key="`${item.id}:${rowLayoutVersion}`">
         <div
           v-if="packageHeaderFor(item)"
           class="package-parent-row"
@@ -1102,7 +1104,7 @@
         </div>
         </template>
         </TransitionGroup>
-        <div v-if="virtualizationEnabled && bottomSpacerHeight > 0" :style="{ height: `${bottomSpacerHeight}px` }"></div>
+        <div v-if="visibleLayout.bottom > 0" :style="{ height: `${visibleLayout.bottom}px` }"></div>
         <!-- Skeleton dos que estão sendo adicionados: SEMPRE abaixo dos downloads. -->
         <div
           v-for="n in skeletonCount"
@@ -1398,6 +1400,8 @@ import {
 } from '../utils/download-display'
 import { formatBytes, formatEta, formatMediaDuration, formatSpeed } from '../utils/format'
 import { effectiveSize } from '../utils/display-size'
+import { buildPackageAggregates, EMPTY_PACKAGE_AGGREGATE, type PackageAggregate } from '../utils/package-aggregate'
+import { variableVirtualRange } from '../utils/virtual-window'
 import { isArchiveFilename } from '../utils/archive'
 import { focusFirstDialogElement, trapDialogTab } from '../utils/dialog-focus'
 import { flagClass } from '../utils/flag'
@@ -1688,52 +1692,16 @@ function packageNameFor(item: DownloadItem): string {
 }
 
 function packageItemCount(packageId: string | undefined): number {
-  return packageId ? packageMembers.value.get(packageId)?.length ?? 0 : 0
+  return packageAggregate(packageId).memberCount
 }
 
-interface PackageAggregate {
-  totalSize: number
-  totalDownloaded: number
-  percent: number
-  mixed: boolean
-  representativeMember: DownloadItem | null
-  totalSpeedBps: number
-  maxEtaSec: number
-  latestAddedAt: number
-}
+// Um passe para todos os pacotes. O template consulta o mapa (O(1) por linha)
+// em vez de varrer os filhos de novo a cada binding.
+const packageAggregateMap = computed(() => buildPackageAggregates(packageMembers.value, nowTick.value))
 
-// Resumo do pacote a partir dos filhos: tamanho somado, percentual médio
-// (ponderado por tamanho), status "misto" quando os filhos divergem, velocidade
-// somada dos que estão baixando agora e o tempo restante do filho mais lento
-// (o pacote só termina quando o último arquivo terminar).
 function packageAggregate(packageId: string | undefined): PackageAggregate {
-  const members = packageId ? packageMembers.value.get(packageId) ?? [] : []
-  const totalSize = members.reduce((sum, member) => sum + displayTotal(member), 0)
-  const totalDownloaded = members.reduce(
-    (sum, member) => sum + Math.floor((member.percent / 100) * displayTotal(member)),
-    0,
-  )
-  const percent = totalSize > 0 ? Math.min(100, Math.round((totalDownloaded / totalSize) * 100)) : 0
-  const statuses = new Set(members.map((member) => member.status))
-  const totalSpeedBps = members.reduce(
-    (sum, member) => sum + (member.status === 'downloading' ? effectiveSpeedValue(member) : 0),
-    0,
-  )
-  const maxEtaSec = members.reduce(
-    (max, member) => (member.status === 'downloading' ? Math.max(max, effectiveEtaValue(member)) : max),
-    0,
-  )
-  const latestAddedAt = members.reduce((max, member) => Math.max(max, member.addedAt || 0), 0)
-  return {
-    totalSize,
-    totalDownloaded,
-    percent,
-    mixed: statuses.size > 1,
-    representativeMember: members[0] ?? null,
-    totalSpeedBps,
-    maxEtaSec,
-    latestAddedAt,
-  }
+  if (!packageId) return EMPTY_PACKAGE_AGGREGATE
+  return packageAggregateMap.value.get(packageId) ?? EMPTY_PACKAGE_AGGREGATE
 }
 
 // Mesma paleta de status usada nos filhos (getProgressColor) — "Misto" fica
@@ -1755,11 +1723,11 @@ function togglePackage(packageId: string): void {
 }
 
 function packageActions(packageId: string | undefined): { canPause: boolean; canResume: boolean; canCancel: boolean } {
-  const members = packageId ? packageMembers.value.get(packageId) ?? [] : []
+  const aggregate = packageAggregate(packageId)
   return {
-    canPause: members.some((member) => actionsFor(member).canPause),
-    canResume: members.some((member) => actionsFor(member).canResume),
-    canCancel: members.some((member) => actionsFor(member).canCancel),
+    canPause: aggregate.canPause,
+    canResume: aggregate.canResume,
+    canCancel: aggregate.canCancel,
   }
 }
 const finishedCount = computed(() =>
@@ -2456,48 +2424,87 @@ function rateLimitCountdown(item: DownloadItem): string {
   return formatEta(Math.ceil((item.retryAt - nowTick.value) / 1000))
 }
 
-// Cabeçalhos de pacote têm altura própria. Mantemos a virtualização para listas
-// avulsas extensas, mas não a usamos enquanto uma árvore de pacotes estiver
-// visível para que nenhum filho fique separado visualmente de seu pai.
-const virtualizationEnabled = computed(() => orderedItems.value.length > 40 && packageMembers.value.size === 0)
-// Altura FIXA por linha (o caso comum, recolhido). Antes virava 260 para TODAS as
-// linhas quando qualquer uma abria, superdimensionando os espaçadores e causando o
-// drift (linhas "sumindo/aparecendo") ao rolar. Uma linha aberta só fica mais alta
-// que o slot dela na janela — não quebra a virtualização das visíveis.
-// Altura média estimada da linha (subtitle + meta chips + path).
-// Só afeta virtualização (>40 itens); linhas reais crescem com o conteúdo.
-const estimatedRowHeight = 168
-const overscan = 8
-const visibleRange = computed(() => {
-  if (!virtualizationEnabled.value) {
-    return { start: 0, end: orderedItems.value.length }
+// A virtualização antiga desligava assim que existia um pacote — e o caso
+// real é justamente a lista agrupada. Também estimava 168px por linha quando
+// o card tem 56px, então o espaçador comia itens no fim da rolagem.
+const CARD_HEIGHT = { comfortable: 56, compact: 40, dense: 28 } as const
+const PACKAGE_HEADER_HEIGHT = 64
+const FOLDER_EXTRA = 220
+const DETAIL_EXTRA = 360
+const listViewportHeight = ref(900)
+let listResizeObserver: ResizeObserver | null = null
+
+const layoutRows = computed(() => {
+  const card = CARD_HEIGHT[uiDensity.value]
+  const collapsed = collapsedPackages.value
+  const rows: Array<{ item: DownloadItem; height: number }> = []
+  const seen = new Set<string>()
+  for (const item of orderedItems.value) {
+    const packageId = item.packageId
+    if (packageId) {
+      const first = !seen.has(packageId)
+      if (first) seen.add(packageId)
+      if (!first && collapsed[packageId]) continue
+      let height = first ? PACKAGE_HEADER_HEIGHT : 0
+      if (!collapsed[packageId]) {
+        height += card
+        if (isExpanded(item.id)) height += FOLDER_EXTRA
+        if (isDetailExpanded(item.id)) height += DETAIL_EXTRA
+      }
+      if (height > 0) rows.push({ item, height })
+    } else {
+      let height = card
+      if (isExpanded(item.id)) height += FOLDER_EXTRA
+      if (isDetailExpanded(item.id)) height += DETAIL_EXTRA
+      rows.push({ item, height })
+    }
   }
-  const viewportHeight = itemsContainerRef.value?.clientHeight ?? 900
-  const rowHeight = estimatedRowHeight
-  const start = Math.max(0, Math.floor(listScrollTop.value / rowHeight) - overscan)
-  const visibleCount = Math.ceil(viewportHeight / rowHeight) + overscan * 2
+  return rows
+})
+
+const layoutOffsets = computed(() => {
+  const rows = layoutRows.value
+  const offsets = new Array<number>(rows.length + 1)
+  offsets[0] = 0
+  for (let index = 0; index < rows.length; index++) {
+    offsets[index + 1] = offsets[index] + rows[index].height
+  }
+  return offsets
+})
+
+const listVirtualized = computed(() => layoutRows.value.length > 40)
+
+const visibleLayout = computed(() => {
+  const rows = layoutRows.value
+  if (!listVirtualized.value) {
+    return { rows: rows.map((row) => row.item), top: 0, bottom: 0 }
+  }
+  const slice = variableVirtualRange(
+    listScrollTop.value,
+    listViewportHeight.value || 900,
+    layoutOffsets.value,
+    480,
+  )
   return {
-    start,
-    end: Math.min(orderedItems.value.length, start + visibleCount),
+    rows: rows.slice(slice.start, slice.end).map((row) => row.item),
+    top: slice.top,
+    bottom: slice.bottom,
   }
 })
-const visibleItems = computed(() =>
-  virtualizationEnabled.value
-    ? orderedItems.value.slice(visibleRange.value.start, visibleRange.value.end)
-    : orderedItems.value
-)
-const topSpacerHeight = computed(() =>
-  virtualizationEnabled.value ? visibleRange.value.start * estimatedRowHeight : 0
-)
-const bottomSpacerHeight = computed(() =>
-  virtualizationEnabled.value
-    ? Math.max(0, (orderedItems.value.length - visibleRange.value.end) * estimatedRowHeight)
-    : 0
-)
 
 // ── Lifecycle ──────────────────────────────────────────────
 onMounted(async () => {
   isMounted = true
+  if (itemsContainerRef.value && typeof ResizeObserver !== 'undefined') {
+    const element = itemsContainerRef.value
+    const measure = (): void => {
+      listViewportHeight.value = element.clientHeight || 900
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    listResizeObserver = observer
+  }
   void window.api.apiBridge?.getIds().then((ids) => { apiDownloadIds.value = ids }).catch(() => null)
   offApiIds = window.api.apiBridge?.onIdsChanged((ids) => { apiDownloadIds.value = ids }) ?? null
   window.addEventListener('click', closeContextMenu)
@@ -2679,7 +2686,7 @@ onMounted(async () => {
         const nowMs = Date.now()
         const showTimes = nowMs - (timeDisplayThrottle.get(ev.id) ?? 0) >= TIME_DISPLAY_INTERVAL_MS
         if (showTimes) timeDisplayThrottle.set(ev.id, nowMs)
-        patchItemAt(idx, {
+        scheduleItemPatch(ev.id, {
           percent: aggregatedPercent,
           ...(showTimes
             ? { speedBps: aggregatedChildSpeed, etaSec: isFolder ? aggregatedEta : (ev.eta ?? 0) }
@@ -2876,6 +2883,13 @@ onMounted(async () => {
 
 onUnmounted(() => {
   isMounted = false
+  listResizeObserver?.disconnect()
+  listResizeObserver = null
+  if (itemPatchFrame !== 0) {
+    cancelAnimationFrame(itemPatchFrame)
+    itemPatchFrame = 0
+  }
+  pendingItemPatches.clear()
   offApiIds?.()
   offApiIds = null
   if (retryTimer !== null) {
@@ -3277,6 +3291,25 @@ function patchItemAt(idx: number, patch: Partial<DownloadItem>): DownloadItem | 
   }
   Object.assign(item, patch)
   return item
+}
+
+// Vários eventos de progresso chegam no mesmo frame (um por download ativo).
+// Aplicar cada um na hora re-renderizava a lista N vezes por segundo. Junta
+// num único frame e aplica uma vez.
+const pendingItemPatches = new Map<string, Partial<DownloadItem>>()
+let itemPatchFrame = 0
+function scheduleItemPatch(id: string, patch: Partial<DownloadItem>): void {
+  const previous = pendingItemPatches.get(id)
+  pendingItemPatches.set(id, previous ? { ...previous, ...patch } : patch)
+  if (itemPatchFrame !== 0) return
+  itemPatchFrame = requestAnimationFrame(() => {
+    itemPatchFrame = 0
+    for (const [patchId, pending] of pendingItemPatches) {
+      const index = itemIndexById.value[patchId] ?? -1
+      if (index >= 0) patchItemAt(index, pending)
+    }
+    pendingItemPatches.clear()
+  })
 }
 
 function rebuildItemIndex(): void {

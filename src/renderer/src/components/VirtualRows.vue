@@ -3,6 +3,8 @@
     ref="viewportRef"
     class="virtual-rows"
     :style="{ maxHeight }"
+    :data-virtual-count="items.length"
+    :data-virtual-end="endIndex"
     @scroll="onScroll"
   >
     <div :style="{ height: `${topSpacer}px` }"></div>
@@ -18,7 +20,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { virtualRange } from '../utils/virtual-window'
 
 const props = withDefaults(defineProps<{
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -36,22 +39,44 @@ const props = withDefaults(defineProps<{
 
 const viewportRef = ref<HTMLElement | null>(null)
 const scrollTop = ref(0)
+// 0 até o layout existir. Antes o computed lia clientHeight uma vez (às vezes 0)
+// e nunca mais: a janela ficava nos primeiros itens e o resto não aparecia,
+// porque o scroll do pai não passava por este onScroll.
+const viewportHeight = ref(0)
+let resizeObserver: ResizeObserver | null = null
 
-const viewportHeight = computed(() => viewportRef.value?.clientHeight ?? 420)
-const startIndex = computed(() =>
-  Math.max(0, Math.floor(scrollTop.value / props.itemHeight) - props.overscan),
-)
-const endIndex = computed(() =>
-  Math.min(
-    props.items.length,
-    startIndex.value + Math.ceil(viewportHeight.value / props.itemHeight) + props.overscan * 2,
-  ),
-)
+onMounted(() => {
+  const element = viewportRef.value
+  if (!element) return
+  const measure = (): void => {
+    viewportHeight.value = element.clientHeight
+  }
+  measure()
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(measure)
+    resizeObserver.observe(element)
+  }
+})
+
+onUnmounted(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+})
+
+const slice = computed(() => virtualRange(
+  scrollTop.value,
+  // Enquanto a altura real não chegou, usa um viewport folgado em vez de 0.
+  // Altura 0 montava só o overscan e o restante sumia atrás do overflow hidden.
+  viewportHeight.value || 800,
+  props.itemHeight,
+  props.items.length,
+  props.overscan,
+))
+const startIndex = computed(() => slice.value.start)
+const endIndex = computed(() => slice.value.end)
 const visibleItems = computed(() => props.items.slice(startIndex.value, endIndex.value))
-const topSpacer = computed(() => startIndex.value * props.itemHeight)
-const bottomSpacer = computed(() =>
-  Math.max(0, (props.items.length - endIndex.value) * props.itemHeight),
-)
+const topSpacer = computed(() => slice.value.top)
+const bottomSpacer = computed(() => slice.value.bottom)
 
 function onScroll(): void {
   scrollTop.value = viewportRef.value?.scrollTop ?? 0

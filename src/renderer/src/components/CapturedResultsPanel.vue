@@ -44,6 +44,7 @@
       </label>
       <span class="captured-meta">
         {{ selectedCount }} {{ t('linkGrabberSelectedSuffix') }} · {{ availableCount }} {{ t('linkGrabberAvailableSuffix') }}
+        · {{ filteredRows.length }} / {{ rows.length }} links
       </span>
     </div>
 
@@ -802,8 +803,11 @@ interface RenderEntry {
   row?: CapturedRow
 }
 const renderEntries = computed<RenderEntry[]>(() => {
+  // Um passe só. A versão anterior, para cada grupo, varria a lista inteira
+  // de novo — com milhares de links isso travava a montagem e a virtualização
+  // acabava desenhando uma janela vazia.
   const list = filteredRows.value
-  const emitted = new Set<string>()
+  const membersByGroup = new Map<string, RenderEntry[]>()
   const out: RenderEntry[] = []
   for (const row of list) {
     const group = props.rowPreviewGroup(row)
@@ -811,16 +815,24 @@ const renderEntries = computed<RenderEntry[]>(() => {
       out.push({ key: row.url, kind: 'row', row })
       continue
     }
-    if (emitted.has(group.key)) continue
-    emitted.add(group.key)
-    out.push({ key: `header:${group.key}`, kind: 'header', group })
-    for (const memberRow of list) {
-      if (props.rowPreviewGroup(memberRow) === group) {
-        out.push({ key: memberRow.url, kind: 'row', row: memberRow })
-      }
+    let members = membersByGroup.get(group.key)
+    if (!members) {
+      members = []
+      membersByGroup.set(group.key, members)
+      out.push({ key: `header:${group.key}`, kind: 'header', group })
+    }
+    members.push({ key: row.url, kind: 'row', row })
+  }
+  if (membersByGroup.size === 0) return out
+  const flat: RenderEntry[] = []
+  for (const entry of out) {
+    flat.push(entry)
+    if (entry.kind === 'header' && entry.group) {
+      const members = membersByGroup.get(entry.group.key)
+      if (members) flat.push(...members)
     }
   }
-  return out
+  return flat
 })
 
 // Debounce do 'filtered-change': ao processar muitos links de uma vez (ex.: 60), o
