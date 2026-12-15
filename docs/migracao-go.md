@@ -37,7 +37,7 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 
 | Arquivo | Linhas | Go | Estado |
 | --- | ---: | --- | --- |
-| `routes/health.rs` | 43 | `internal/health` | PARCIAL. Os dois respondem `{status:ok}`. A versão do Go é fixa `0.1.0`, a do Rust é a do Cargo. |
+| `routes/health.rs` | — | `internal/health` | COMPLETO. Arquivo Rust apagado. A UI já chamava o Go. A versão no JSON é `0.1.0` (o Rust usava a do Cargo; a suíte ignora `version`). |
 | `stats.rs` + `routes/stats.rs` | 61 | `internal/stats` | PARCIAL. A UI já chama o Go, mas o anel de velocidade do Rust ainda existe para o WebSocket. |
 | `hash_verify.rs` | 166 | `internal/hashverify` | PARCIAL. HTTP só no Go. O download Rust ainda chama a função. |
 | `integrity.rs` | 198 | `internal/integrity` | PARCIAL. Mesmo caso do hash. |
@@ -107,4 +107,4 @@ Depois do download (`postprocess`):
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/internal/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 
-Próximo passo: Fase 1, um módulo por commit, começando por `routes/health.rs` (igualar `version` ou tirar da comparação) e só apagar o Rust quando nada no processo Rust chamar o módulo. `hash_verify.rs` e `integrity.rs` não podem sair enquanto `run_download_inner` os chama.
+Próximo passo: Fase 1 continua em `routes/history.rs`, `routes/config.rs`, `routes/system.rs`, `routes/links.rs`, `routes/captcha.rs` e `routes/packages.rs` — um commit cada, só apagando o Rust da rota HTTP. `hash_verify.rs`, `integrity.rs`, `stats.rs`, `proxy_intercept.rs` e `ws.rs` ainda são chamados por dentro de `run_download_inner` ou do processo Rust; não apagar até a Fase 4.

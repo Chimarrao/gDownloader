@@ -156,7 +156,6 @@ pub fn create_router_with_state(state: ws::AppState) -> axum::Router {
     // .with_state(state) injeta o AppState em todos os handlers que pedirem State<AppState>
     // .layer(cors) aplica o middleware de CORS em todas as rotas
     axum::Router::new()
-        .route("/health",        get(routes::health::health))
         .route("/ws",            get(ws::ws_handler))
         .route("/providers",     get(routes::providers::list_providers))
         .route("/detect",        get(routes::providers::detect_provider))
