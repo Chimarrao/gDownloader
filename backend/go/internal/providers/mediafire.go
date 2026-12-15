@@ -3,9 +3,14 @@ package providers
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
+
+	"gdownloader-go/internal/models"
 )
 
 // Portado de backend/src/providers/mediafire.rs
@@ -196,4 +201,208 @@ func (p MediaFireProvider) ResolveEffectiveFolderKey(client *http.Client, rawURL
 		}
 	}
 	return *rootKey, nil
+}
+
+func (p MediaFireProvider) FetchFolderSubfolders(client *http.Client, folderKey string) ([]map[string]interface{}, error) {
+	var folders []map[string]interface{}
+	chunk := 1
+	for {
+		u := fmt.Sprintf("https://www.mediafire.com/api/1.4/folder/get_content.php?folder_key=%s&content_type=folders&response_format=json&chunk=%d", folderKey, chunk)
+		resp, err := client.Get(u)
+		if err != nil {
+			return nil, fmt.Errorf("listar subpastas do MediaFire: %w", err)
+		}
+		var data map[string]interface{}
+		err = json.NewDecoder(resp.Body).Decode(&data)
+		resp.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("ler subpastas do MediaFire: %w", err)
+		}
+		respMap, _ := data["response"].(map[string]interface{})
+		folderContent, _ := respMap["folder_content"].(map[string]interface{})
+		if arr, ok := folderContent["folders"].([]interface{}); ok {
+			for _, folder := range arr {
+				if item, ok := folder.(map[string]interface{}); ok {
+					folders = append(folders, item)
+				}
+			}
+		}
+		more, _ := folderContent["more_chunks"].(string)
+		if more != "yes" {
+			break
+		}
+		chunk++
+	}
+	return folders, nil
+}
+
+func mediafireFileSize(file map[string]interface{}) uint64 {
+	raw, _ := file["size"].(string)
+	n, _ := strconv.ParseUint(raw, 10, 64)
+	return n
+}
+
+type mediafireEntry struct {
+	filename  string
+	path      string
+	size      uint64
+	mime      string
+	sourceURL string
+}
+
+func (p MediaFireProvider) collectFolderEntries(client *http.Client, folderKey, prefix string) ([]mediafireEntry, error) {
+	type pendingFolder struct {
+		key    string
+		prefix string
+	}
+	pending := []pendingFolder{{key: folderKey, prefix: prefix}}
+	var out []mediafireEntry
+	for len(pending) > 0 {
+		current := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		files, err := p.FetchFolderFiles(client, current.key)
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range files {
+			name, _ := file["filename"].(string)
+			filename := SanitizeFilename(name, "arquivo_mediafire")
+			path := filename
+			if current.prefix != "" {
+				path = current.prefix + "/" + filename
+			}
+			source := ""
+			if links, ok := file["links"].(map[string]interface{}); ok {
+				source, _ = links["normal_download"].(string)
+			}
+			mime, _ := file["mimetype"].(string)
+			out = append(out, mediafireEntry{
+				filename: filename, path: path, size: mediafireFileSize(file), mime: mime, sourceURL: source,
+			})
+		}
+		folders, err := p.FetchFolderSubfolders(client, current.key)
+		if err != nil {
+			return nil, err
+		}
+		for _, folder := range folders {
+			childKey, _ := folder["folderkey"].(string)
+			if childKey == "" {
+				return nil, fmt.Errorf("subpasta do MediaFire sem folderkey")
+			}
+			folderNameRaw, _ := folder["name"].(string)
+			folderName := SanitizeFilename(folderNameRaw, "pasta_mediafire")
+			nextPrefix := folderName
+			if current.prefix != "" {
+				nextPrefix = current.prefix + "/" + folderName
+			}
+			pending = append(pending, pendingFolder{key: childKey, prefix: nextPrefix})
+		}
+	}
+	return out, nil
+}
+
+// FileInfo descreve o arquivo ou a pasta. Pasta soma os filhos (incluindo
+// subpastas). Arquivo solto resolve o botão de download e lê o tamanho no HEAD.
+func (p MediaFireProvider) FileInfo(rawURL string) (models.FileInfo, error) {
+	client := &http.Client{Timeout: 30 * time.Second}
+	if p.IsFolderURL(rawURL) {
+		folderKey, err := p.ResolveEffectiveFolderKey(client, rawURL)
+		if err != nil {
+			return models.FileInfo{}, err
+		}
+		info, err := p.FetchFolderInfo(client, folderKey)
+		if err != nil {
+			return models.FileInfo{}, fmt.Errorf("info da pasta MediaFire: %w", err)
+		}
+		folderName := "pasta_mediafire"
+		if response, ok := info["response"].(map[string]interface{}); ok {
+			if folderInfo, ok := response["folder_info"].(map[string]interface{}); ok {
+				if name, ok := folderInfo["name"].(string); ok && name != "" {
+					folderName = name
+				}
+			}
+		}
+		entries, err := p.collectFolderEntries(client, folderKey, "")
+		if err != nil {
+			return models.FileInfo{}, err
+		}
+		children := make([]models.FileChildInfo, 0, len(entries))
+		var total uint64
+		for _, entry := range entries {
+			child := models.FileChildInfo{Filename: entry.filename, Size: entry.size, IsFolder: false}
+			if entry.path != "" {
+				path := entry.path
+				child.Path = &path
+			}
+			if entry.sourceURL != "" {
+				source := entry.sourceURL
+				child.SourceURL = &source
+			}
+			if entry.mime != "" {
+				mime := entry.mime
+				child.MimeType = &mime
+			}
+			total += entry.size
+			children = append(children, child)
+		}
+		var childPtr *[]models.FileChildInfo
+		if len(children) > 0 {
+			childPtr = &children
+		}
+		return models.FileInfo{
+			Filename: SanitizeFilename(folderName, "pasta_mediafire"),
+			Size:     total,
+			IsFolder: true,
+			Children: childPtr,
+		}, nil
+	}
+
+	directURL, err := p.ResolveDirectDownloadURL(client, rawURL)
+	if err != nil {
+		return models.FileInfo{}, err
+	}
+	size, mime := probeMediaFireSize(client, directURL)
+	filename := "arquivo_mediafire"
+	if name := p.ExtractFilenameFromURL(rawURL); name != nil {
+		filename = *name
+	}
+	var mimePtr *string
+	if mime != "" {
+		mimePtr = &mime
+	}
+	return models.FileInfo{Filename: filename, Size: size, MimeType: mimePtr, IsFolder: false}, nil
+}
+
+func probeMediaFireSize(client *http.Client, directURL string) (uint64, string) {
+	req, err := http.NewRequest(http.MethodHead, directURL, nil)
+	if err != nil {
+		return 0, ""
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		req, err = http.NewRequest(http.MethodGet, directURL, nil)
+		if err != nil {
+			return 0, ""
+		}
+		req.Header.Set("Range", "bytes=0-0")
+		resp, err = client.Do(req)
+		if err != nil {
+			return 0, ""
+		}
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1))
+	var size uint64
+	if resp.ContentLength > 0 {
+		size = uint64(resp.ContentLength)
+	}
+	if size == 0 {
+		if contentRange := resp.Header.Get("Content-Range"); contentRange != "" {
+			parts := strings.Split(contentRange, "/")
+			if n, err := strconv.ParseUint(parts[len(parts)-1], 10, 64); err == nil {
+				size = n
+			}
+		}
+	}
+	return size, resp.Header.Get("Content-Type")
 }

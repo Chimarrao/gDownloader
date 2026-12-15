@@ -30,9 +30,8 @@ Cada passo só troca o roteamento e apaga o Rust correspondente no mesmo commit,
 
 ## Providers
 
-`GetFileInfo` no Go só tem caminho próprio para YouTube, Gofile, PixelDrain e Google Drive.
-MediaFire entra no switch e cai num HEAD genérico (`handler.go`, `fetchMediaFireInfo`).
-O `default` do switch também é HEAD. Por isso o preload só manda `/file-info` ao Go nesses quatro hosts.
+`GetFileInfo` no Go tem caminho próprio para YouTube, Gofile, PixelDrain, Google Drive e MediaFire.
+O `default` do switch ainda é HEAD. O preload só manda `/file-info` ao Go nesses hosts.
 Nenhum provider está completo: o download do arquivo ainda é `routes/downloads.rs`.
 
 | Rust | Linhas | Go | Estado |
@@ -41,7 +40,7 @@ Nenhum provider está completo: o download do arquivo ainda é `routes/downloads
 | `providers/gofile.rs` | 516 | `providers/gofile.go` | File-info em uso. Download no Rust. |
 | `providers/gdrive.rs` | 776 | `providers/gdrive.go` | File-info em uso. Download no Rust. |
 | `providers/youtube.rs` | 1246 | `providers/youtube.go` | File-info em uso, com fallback ao Rust se a sessão falhar. |
-| `providers/mediafire.rs` | 584 | `providers/mediafire.go` | Stub (HEAD). A UI ainda pergunta ao Rust. |
+| `providers/mediafire.rs` | 584 | `providers/mediafire.go` | File-info em uso (pasta e arquivo). O download continua no Rust. |
 | `providers/direct_http.rs` | 710 | `providers/direct_http.go` | Parcial. O download paralelo continua no Rust. |
 | `providers/1fichier.rs` | 814 | `providers/1fichier.go` | Arquivo Go existe; file-info cai no HEAD. |
 | `providers/mega.rs` | 895 | — | Ausente. |

@@ -59,17 +59,12 @@ async function fetchBackend(
       path.startsWith(prefix + "/") ||
       path.startsWith(prefix + "?"),
   );
-  // /file-info só tem implementação de verdade no Go pra alguns hosts (ver o switch
-  // em handler.go: YouTube, Gofile, PixelDrain, Google Drive). Qualquer outro host
-  // (ex.: 1Fichier, MediaFire — fetchMediaFireInfo no Go é só um stub que cai no
-  // "default: fetchDirectHTTPInfo", sem noção de pasta) cai nesse mesmo HEAD
-  // genérico, que não sabe nada de pasta/restrição/rate-limit e devolve "arquivo,
-  // 0 B" com HTTP 200. Como o fallback abaixo só reage a status >= 400, esse
-  // resultado errado era aceito direto e o Rust (que tem a implementação completa
-  // desses hosts, incluindo pastas do MediaFire) nunca era consultado. Só manda
-  // pro Go quando o host é um dos que ele realmente implementa.
+  // /file-info só vai ao Go nos hosts do switch que têm implementação de verdade
+  // (YouTube, Gofile, PixelDrain, Google Drive, MediaFire). Os outros caem num
+  // HEAD genérico que devolve "arquivo, 0 B" com HTTP 200, e o fallback abaixo
+  // só reage a status >= 400. Por isso o resto continua no Rust.
   const GO_FILE_INFO_HOSTS =
-    /(?:^|\/\/|\.)(youtube\.com|youtu\.be|music\.youtube\.com|gofile\.io|pixeldrain\.com|drive\.google\.com)/i;
+    /(?:^|\/\/|\.)(youtube\.com|youtu\.be|music\.youtube\.com|gofile\.io|pixeldrain\.com|drive\.google\.com|mediafire\.com)/i;
   const fileInfoUrlParam = path.startsWith("/file-info")
     ? (new URLSearchParams(path.split("?")[1] ?? "").get("url") ?? "")
     : "";

@@ -499,9 +499,7 @@ func fetchPixelDrainInfo(rawURL string) (models.FileInfo, error) {
 }
 
 func fetchMediaFireInfo(rawURL string) (models.FileInfo, error) {
-	// Fallback to generic HEAD for now; mediafire provider in Go doesn't have GetFileInfo yet but we can try simple scrape
-	// Try to use existing MediaFire provider if it has matching logic? For now generic.
-	return fetchDirectHTTPInfo(rawURL)
+	return MediaFireProvider{}.FileInfo(rawURL)
 }
 
 func fetchGDriveInfo(rawURL string) (models.FileInfo, error) {
