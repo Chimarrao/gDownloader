@@ -29,62 +29,77 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 // Provider detection helpers — portado de providers/mod.rs detect_provider
 // Simple host-based detection to mirror Rust priority.
 
+// detectProviderName devolve o nome do provider que reconhece a URL, seguindo
+// EXATAMENTE a ordem de detect_provider em backend/rust/src/providers/mod.rs.
+// Cada provider valida host E formato do caminho (a mesma lógica de matches()
+// do Rust); o primeiro que casar vence. Por último, qualquer URL http/https
+// vira "Direct HTTP" (a regra que o Go precisa manter depois de tirar o Rust).
 func detectProviderName(rawURL string) string {
-	u := ParseURL(rawURL)
-	if u == nil {
-		return ""
+	if megaMatches(rawURL) {
+		return "Mega"
 	}
-	host := strings.ToLower(u.Hostname())
-	// Mirror Rust detect_provider order; YouTube check must be exactly Rust matches logic
-	youtubeMatches := host == "youtu.be" || host == "youtube.com" || host == "music.youtube.com" || strings.HasSuffix(host, ".youtube.com")
-	// Map host to provider name similar to Rust order — non-youtube providers first, then youtube
-	checks := []struct {
-		hosts []string
-		name  string
-	}{
-		{[]string{"mega.nz", "mega.co.nz"}, "Mega"},
-		{[]string{"mediafire.com", "www.mediafire.com"}, "MediaFire"},
-		{[]string{"app.drime.cloud"}, "Drime"},
-		{[]string{"1fichier.com"}, "1Fichier"},
-		{[]string{"terabox.com", "www.terabox.com", "1024tera.com", "1024terabox.com"}, "Terabox"},
-		{[]string{"transfer.it", "www.transfer.it"}, "Transfer.it"},
-		{[]string{"send.now", "www.send.now"}, "Send.now"},
-		{[]string{"archive.org", "www.archive.org"}, "Internet Archive"},
+	if (MediaFireProvider{}).Matches(rawURL) {
+		return "MediaFire"
 	}
-	for _, c := range checks {
-		for _, h := range c.hosts {
-			if host == h || strings.HasSuffix(host, "."+h) {
-				return c.name
-			}
-		}
+	if (DrimeProvider{}).Matches(rawURL) {
+		return "Drime"
 	}
-	if youtubeMatches {
+	if (FichierProvider{}).Matches(rawURL) {
+		return "1Fichier"
+	}
+	if teraboxMatches(rawURL) {
+		return "Terabox"
+	}
+	if (TransferItProvider{}).Matches(rawURL) {
+		return "Transfer.it"
+	}
+	if (SendNowProvider{}).Matches(rawURL) {
+		return "Send.now"
+	}
+	if (ArchiveProvider{}).Matches(rawURL) {
+		return "Internet Archive"
+	}
+	if (YouTubeProvider{}).Matches(rawURL) {
 		return "YouTube"
 	}
-	rest := []struct {
-		hosts []string
-		name  string
-	}{
-		{[]string{"sharepoint.com"}, "OneDrive"},
-		{[]string{"drive.google.com"}, "Google Drive"},
-		{[]string{"gofile.io", "www.gofile.io"}, "Gofile"},
-		{[]string{"pixeldrain.com", "www.pixeldrain.com"}, "PixelDrain"},
-		{[]string{"rapidgator.net", "www.rapidgator.net"}, "Rapidgator"},
-		{[]string{"brupload.net", "www.brupload.net"}, "BRUpload"},
-		{[]string{"brfiles.com", "www.brfiles.com"}, "BRFiles"},
-		{[]string{"moondl.com", "www.moondl.com"}, "MoonDL"},
-		{[]string{"akirabox.to", "www.akirabox.to"}, "AkiraBox"},
-		{[]string{"katfile.com", "katfile.ws", "katfile.space"}, "Katfile"},
-		{[]string{"onedrive.live.com", "1drv.ms"}, "OneDrive"},
+	// O OneDrive de empresa vem antes do SharePoint genérico (como no Rust).
+	if oneDriveBusinessMatches(rawURL) {
+		return "OneDrive"
 	}
-	for _, c := range rest {
-		for _, h := range c.hosts {
-			if host == h || strings.HasSuffix(host, "."+h) {
-				return c.name
-			}
-		}
+	if (SharePointProvider{}).Matches(rawURL) {
+		return "OneDrive"
 	}
-	if strings.HasPrefix(rawURL, "http://") || strings.HasPrefix(rawURL, "https://") {
+	if pCloudMatches(rawURL) {
+		return "pCloud"
+	}
+	if (GDriveProvider{}).Matches(rawURL) {
+		return "Google Drive"
+	}
+	if (GofileProvider{}).Matches(rawURL) {
+		return "Gofile"
+	}
+	if (PixelDrainProvider{}).Matches(rawURL) {
+		return "PixelDrain"
+	}
+	if (RapidgatorProvider{}).Matches(rawURL) {
+		return "Rapidgator"
+	}
+	if (BruploadProvider{}).Matches(rawURL) {
+		return "BRUpload"
+	}
+	if (BrfilesProvider{}).Matches(rawURL) {
+		return "BRFiles"
+	}
+	if (MoonDLProvider{}).Matches(rawURL) {
+		return "MoonDL"
+	}
+	if (AkiraboxProvider{}).Matches(rawURL) {
+		return "AkiraBox"
+	}
+	if katfileMatches(rawURL) {
+		return "Katfile"
+	}
+	if (DirectHTTPProvider{}).Matches(rawURL) {
 		return "Direct HTTP"
 	}
 	return ""

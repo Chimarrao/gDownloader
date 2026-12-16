@@ -157,6 +157,8 @@ func providerIDFromName(name string) string {
 		return "youtube"
 	case "OneDrive":
 		return "onedrive"
+	case "pCloud":
+		return "pcloud"
 	case "Direct HTTP":
 		return "direct_http"
 	default:
@@ -262,6 +264,7 @@ func AllProviderDescriptors() []ProviderDescriptor {
 		{"Internet Archive", "#5d6472"},
 		{"YouTube", "#FF0000"},
 		{"OneDrive", "#0a66d9"},
+		{"pCloud", "#2563eb"},
 		{"Direct HTTP", "#0f766e"},
 	}
 	var out []ProviderDescriptor

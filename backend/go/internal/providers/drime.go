@@ -13,35 +13,46 @@ import (
 type DrimeProvider struct{}
 
 type DrimeFileInfo struct {
-	Filename string  `json:"filename"`
-	Size     uint64  `json:"size"`
-	MimeType *string `json:"mimeType,omitempty"`
+	Filename  string  `json:"filename"`
+	Size      uint64  `json:"size"`
+	MimeType  *string `json:"mimeType,omitempty"`
 	SourceURL *string `json:"sourceUrl,omitempty"`
 }
 
 func (p DrimeProvider) Matches(rawURL string) bool {
-	if !HostMatches(rawURL, []string{"app.drime.cloud"}) {
-		return false
+	if HostMatches(rawURL, []string{"app.drime.cloud"}) {
+		segs := PathSegments(rawURL)
+		return len(segs) >= 3 && segs[0] == "drive" && segs[1] == "s"
 	}
-	segs := PathSegments(rawURL)
-	if len(segs) < 3 {
-		return false
+	// dri.me/<hash> é o link curto do Drime (drime.rs matches).
+	if HostMatches(rawURL, []string{"dri.me", "www.dri.me"}) {
+		return len(PathSegments(rawURL)) >= 1
 	}
-	return segs[0] == "drive" && segs[1] == "s"
+	return false
 }
 
 func (p DrimeProvider) ExtractShareHash(rawURL string) *string {
-	pos := strings.Index(rawURL, "/drive/s/")
-	if pos < 0 {
-		return nil
+	if pos := strings.Index(rawURL, "/drive/s/"); pos >= 0 {
+		after := rawURL[pos+9:]
+		hash := strings.Split(strings.Split(strings.Split(after, "?")[0], "#")[0], "/")[0]
+		hash = strings.TrimSpace(hash)
+		if hash == "" {
+			return nil
+		}
+		return &hash
 	}
-	after := rawURL[pos+9:]
-	hash := strings.Split(strings.Split(strings.Split(after, "?")[0], "#")[0], "/")[0]
-	hash = strings.TrimSpace(hash)
-	if hash == "" {
-		return nil
+	if HostMatches(rawURL, []string{"dri.me", "www.dri.me"}) {
+		segs := PathSegments(rawURL)
+		if len(segs) == 0 {
+			return nil
+		}
+		hash := strings.TrimSpace(segs[0])
+		if hash == "" {
+			return nil
+		}
+		return &hash
 	}
-	return &hash
+	return nil
 }
 
 func (p DrimeProvider) FetchSharePage(client *http.Client, shareHash string, page int) (map[string]interface{}, error) {
