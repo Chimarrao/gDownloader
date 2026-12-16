@@ -5,60 +5,145 @@ Sobe os dois processos com banco e portas temporários (não toca no banco do
 usuário nem no app aberto), exercita rotas, download completo com WebSocket,
 CORS, configuração e a queda/volta do Rust.
 
+Também prova o motor Go ponta a ponta (§1.2 do prompt de migração): partes
+paralelas (com e sem Range), pausa/retomada, limite de velocidade, rate limit,
+hash errado, captcha, rota Tor por SOCKS local, reinício do Go no meio do
+download e retomada entre backends (Rust começa, Go termina).
+
 Uso (da raiz do repositório):
   (cd backend/go && go build -o ../../out/gdownloader-go .)
   (cd backend/rust && cargo build)
-  python3 tools/e2e/front_e2e.py                       # motor Go desligado (Rust baixa)
+  python3 tools/e2e/front_e2e.py                       # usa a lista de src/main/engine-providers.ts
+  E2E_ENGINE="" python3 tools/e2e/front_e2e.py         # força o motor desligado (Rust baixa)
   E2E_ENGINE="Direct HTTP" python3 tools/e2e/front_e2e.py   # motor Go baixa esse host
 
 Variáveis: E2E_RUST_BIN e E2E_GO_BIN trocam os binários. Precisa de `node` 22+
-(WebSocket embutido). Não apaga nada fora do diretório temporário que cria.
+(WebSocket embutido). Não apaga nada fora dos diretórios temporários que cria.
 """
-import hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
+import hashlib, json, os, re, shutil, signal, socket, sqlite3, subprocess, sys, tempfile, threading, time
 import http.server, socketserver, urllib.request, urllib.error
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RUST = os.environ.get("E2E_RUST_BIN", os.path.join(REPO, "backend/rust/target/debug/gdownloader-backend"))
 GO = os.environ.get("E2E_GO_BIN", os.path.join(REPO, "out/gdownloader-go"))
 TOKEN = "token-e2e"
-ENGINE = os.environ.get("E2E_ENGINE", "")  # ex.: "Direct HTTP"
 
-root = tempfile.mkdtemp(prefix="gdl-e2e-")  # removido no fim
-dbdir = os.path.join(root, "database")
-os.makedirs(dbdir)
-db = os.path.join(dbdir, "gdownloader.db")
-dest = os.path.join(root, "dl")
-os.makedirs(dest)
-procs, results = [], []
+
+def providers_from_typescript():
+    """Lê ENGINE_PROVIDERS de src/main/engine-providers.ts (regex simples)."""
+    path = os.path.join(REPO, "src/main/engine-providers.ts")
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        return ""
+    match = re.search(r"ENGINE_PROVIDERS[^=]*=\s*\[(.*?)\]", text, re.S)
+    if not match:
+        return ""
+    return ",".join(re.findall(r"['\"]([^'\"]+)['\"]", match.group(1)))
+
+
+if "E2E_ENGINE" in os.environ:
+    ENGINE = os.environ["E2E_ENGINE"]
+else:
+    ENGINE = providers_from_typescript()
+
+ROOTS, PROCS, RESULTS = [], [], []
 node = None
 
 
 def check(name, ok, detail=""):
-    results.append(ok)
+    RESULTS.append(ok)
     print(("  OK   " if ok else "  FALHA") + " " + name + (f"  [{detail}]" if detail and not ok else ""))
 
 
-def start(binary, env_extra):
-    env = {**os.environ, "GDOWNLOADER_DB_PATH": db, "GDOWNLOADER_HELPER_TOKEN": TOKEN,
-           "GDL_ENGINE_PROVIDERS": ENGINE, **env_extra}
-    p = subprocess.Popen([binary, db], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         text=True, preexec_fn=os.setsid)
-    procs.append(p)
-    deadline = time.time() + 20
-    while time.time() < deadline:
-        line = p.stdout.readline()
-        m = re.search(r'READY:\{.*?"port":(\d+)', line or "")
-        if m:
-            return p, int(m.group(1))
-    raise SystemExit(f"{binary} não ficou pronto")
+def new_root(label):
+    root = tempfile.mkdtemp(prefix=f"gdl-e2e-{label}-")
+    ROOTS.append(root)
+    os.makedirs(os.path.join(root, "database"))
+    os.makedirs(os.path.join(root, "dl"))
+    return root
 
 
-def req(port, method, path, body=None, headers=None):
+class Stack:
+    """Um par Rust (interno) + Go (público) com banco próprio."""
+
+    def __init__(self, root, engine, legacy_mode=True):
+        self.root = root
+        self.dbdir = os.path.join(root, "database")
+        self.db = os.path.join(self.dbdir, "gdownloader.db")
+        self.dest = os.path.join(root, "dl")
+        self.proc_r = None
+        self.proc_g = None
+        self.rust_port = 0
+        self.front = 0
+        self.engine = engine
+        self.start_rust(engine, legacy_mode)
+
+    def _spawn(self, binary, env_extra):
+        env = {**os.environ, "GDOWNLOADER_DB_PATH": self.db, "GDOWNLOADER_HELPER_TOKEN": TOKEN,
+               "GDL_ENGINE_PROVIDERS": self.engine, **env_extra}
+        p = subprocess.Popen([binary, self.db], env=env, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True, preexec_fn=os.setsid)
+        PROCS.append(p)
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            line = p.stdout.readline()
+            m = re.search(r'READY:\{.*?"port":(\d+)', line or "")
+            if m:
+                return p, int(m.group(1))
+            if p.poll() is not None:
+                break
+        raise RuntimeError(f"{binary} não ficou pronto")
+
+    def start_rust(self, engine, legacy_mode=True, reuse_port=None):
+        extra = {"GDL_LEGACY_MODE": "1" if legacy_mode else "0"}
+        self.proc_r, self.rust_port = self._spawn(RUST, extra)
+        self.engine = engine
+
+    def start_go(self, engine=None):
+        if engine is not None:
+            self.engine = engine
+        self.proc_g, self.front = self._spawn(GO, {"GDL_LEGACY_PORT": str(self.rust_port)})
+
+    def stop_go(self):
+        if self.proc_g is not None:
+            kill_tree(self.proc_g)
+            try:
+                self.proc_g.wait(timeout=5)
+            except Exception:
+                pass
+            self.proc_g = None
+
+    def stop_rust(self):
+        if self.proc_r is not None:
+            kill_tree(self.proc_r)
+            try:
+                self.proc_r.wait(timeout=5)
+            except Exception:
+                pass
+            self.proc_r = None
+
+    def stop(self):
+        self.stop_go()
+        self.stop_rust()
+
+
+def kill_tree(proc):
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def req(port, method, path, body=None, headers=None, timeout=15):
     data = json.dumps(body).encode() if body is not None else None
     r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method,
                                headers={"Content-Type": "application/json", **(headers or {})})
     try:
-        with urllib.request.urlopen(r, timeout=15) as resp:
+        with urllib.request.urlopen(r, timeout=timeout) as resp:
             return resp.status, resp.read(), dict(resp.headers)
     except urllib.error.HTTPError as e:
         return e.code, e.read(), dict(e.headers)
@@ -69,124 +154,782 @@ def jget(port, path):
     return status, (json.loads(body) if body else None)
 
 
-# servidor de arquivo local (a "origem" do download)
-payload = os.urandom(8 * 1024 * 1024)
-sha = hashlib.sha256(payload).hexdigest()
+def get_item(port, dl_id):
+    _, items = jget(port, "/downloads")
+    if not isinstance(items, list):
+        return None
+    for item in items:
+        if item.get("id") == dl_id:
+            return item
+    return None
+
+
+def wait_status(port, dl_id, wanted, timeout=25, check_every=0.1):
+    wanted = set(wanted) if not isinstance(wanted, str) else {wanted}
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        item = get_item(port, dl_id)
+        if item:
+            last = item.get("status")
+            if last in wanted:
+                return item
+        time.sleep(check_every)
+    return None
+
+
+def wait_until(predicate, timeout=10, every=0.05):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if predicate():
+            return True
+        time.sleep(every)
+    return False
+
+
+# ---------------------------------------------------------------- origem HTTP
+payloads = {}
+payloads["/video.bin"] = os.urandom(8 * 1024 * 1024)
+payloads["/slow.bin"] = os.urandom(8 * 1024 * 1024)
+payloads["/norange.bin"] = os.urandom(512 * 1024)
+payloads["/sizelimit.bin"] = os.urandom(1024 * 1024)
+payloads["/ratelimit.bin"] = os.urandom(256 * 1024)
+payloads["/captcha.bin"] = os.urandom(512 * 1024)
+payloads["/badhash.bin"] = os.urandom(256 * 1024)
+payloads["/tor.bin"] = os.urandom(512 * 1024)
+payloads["/small.bin"] = os.urandom(64 * 1024)
+hashes = {path: hashlib.sha256(data).hexdigest() for path, data in payloads.items()}
+
+stats_lock = threading.Lock()
+stats = {}
+state_lock = threading.Lock()
+rate_hits = 0
+captcha_hits = 0
+ETAG = '"e2e-v1"'
+LAST_MODIFIED = "Wed, 21 Oct 2015 07:28:00 GMT"
+
+
+def bump(path, field, nbytes=0):
+    with stats_lock:
+        entry = stats.setdefault(path, {"bytes": 0, "gets": 0, "ranges": 0, "heads": 0})
+        entry[field] += 1
+        entry["bytes"] += nbytes
+
+
+def path_stats(path):
+    with stats_lock:
+        return dict(stats.get(path, {"bytes": 0, "gets": 0, "ranges": 0, "heads": 0}))
+
+
+def reset_stats(path):
+    with stats_lock:
+        stats[path] = {"bytes": 0, "gets": 0, "ranges": 0, "heads": 0}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Content-Type", "application/octet-stream")
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def do_HEAD(self):
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
+    protocol_version = "HTTP/1.1"
 
     def log_message(self, *a):
         pass
 
+    def _path(self):
+        return self.path.split("?", 1)[0]
 
-origin = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+    def do_HEAD(self):
+        path = self._path()
+        data = payloads.get(path)
+        if data is None:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        bump(path, "heads")
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("ETag", ETAG)
+        self.send_header("Last-Modified", LAST_MODIFIED)
+        if path != "/norange.bin":
+            self.send_header("Accept-Ranges", "bytes")
+        self.end_headers()
+
+    def do_GET(self):
+        global rate_hits, captcha_hits
+        path = self._path()
+        data = payloads.get(path)
+        if data is None:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        bump(path, "gets")
+        if path == "/ratelimit.bin":
+            with state_lock:
+                rate_hits += 1
+                first = rate_hits == 1
+            if first:
+                body = b"RATE_LIMIT:1:aguarde o host"
+                self.send_response(429)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+        if path == "/captcha.bin":
+            with state_lock:
+                captcha_hits += 1
+                first = captcha_hits == 1
+            if first:
+                body = b"CAPTCHA_REQUIRED:recaptcha2:sitekey:https://exemplo/captcha"
+                self.send_response(403)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+        start, end = 0, len(data) - 1
+        status = 200
+        range_header = self.headers.get("Range")
+        if path != "/norange.bin" and range_header and range_header.startswith("bytes="):
+            bump(path, "ranges")
+            spec = range_header[len("bytes="):].split(",", 1)[0]
+            left, _, right = spec.partition("-")
+            try:
+                start = int(left) if left else 0
+                end = int(right) if right else len(data) - 1
+            except ValueError:
+                start, end = 0, len(data) - 1
+            if start >= len(data):
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{len(data)}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            end = min(end, len(data) - 1)
+            status = 206
+        body_len = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Length", str(body_len))
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("ETag", ETAG)
+        self.send_header("Last-Modified", LAST_MODIFIED)
+        if path != "/norange.bin":
+            self.send_header("Accept-Ranges", "bytes")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+        self.end_headers()
+        slow = path == "/slow.bin"
+        chunk = 16 * 1024 if slow else 64 * 1024
+        pos = start
+        try:
+            while pos <= end:
+                piece = data[pos:min(pos + chunk, end + 1)]
+                self.wfile.write(piece)
+                bump(path, "bytes", len(piece))
+                pos += len(piece)
+                if slow:
+                    time.sleep(0.008)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
+
+class ThreadingServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+origin = ThreadingServer(("127.0.0.1", 0), Handler)
 threading.Thread(target=origin.serve_forever, daemon=True).start()
-origin_url = f"http://127.0.0.1:{origin.server_address[1]}/video.bin"
+ORIGIN = f"http://127.0.0.1:{origin.server_address[1]}"
 
-try:
-    print(f"== subindo Rust interno e Go na frente (motor Go: '{ENGINE or 'desligado'}')")
-    rust, rust_port = start(RUST, {"GDL_LEGACY_MODE": "1"})
-    go, front = start(GO, {"GDL_LEGACY_PORT": str(rust_port)})
-    print(f"   rust={rust_port} (interno)  go={front} (público)")
 
-    print("== roteamento")
-    s, b = jget(front, "/health")
-    check("GET /health responde (Go)", s == 200, s)
-    s, b = jget(front, "/downloads")
-    check("GET /downloads chega ao Rust pelo Go e volta lista", s == 200 and isinstance(b, list), (s, b))
-    s, b = jget(front, "/providers")
-    check("GET /providers responde (Go)", s == 200 and isinstance(b, list) and len(b) > 5, s)
-    s, _, h = req(front, "GET", "/downloads", headers={"Origin": "http://localhost:5173"})
-    acao = [v for k, v in h.items() if k.lower() == "access-control-allow-origin"]
-    check("CORS sai uma vez só (sem duplicar o do Rust)", len(acao) == 1, acao)
-    s, _, _ = req(front, "POST", "/config/downloads", {"max_concurrent_downloads": 2})
-    check("POST /config/downloads chega ao Rust (204)", s == 204, s)
-    s, _, _ = req(front, "POST", "/config/tor-runtime", {"socks_port": None})
-    check("POST /config/tor-runtime vai aos dois (204)", s == 204, s)
-    s, _, _ = req(front, "GET", "/file-info/cache/stats")
-    check("GET /file-info/cache/stats cai no repasse (200)", s == 200, s)
-    s, _, _ = req(front, "POST", "/internal/legacy-port", {"port": 1})
-    check("POST /internal/legacy-port sem token é recusado", s == 403, s)
-    apiport = open(os.path.join(dbdir, "api-port")).read().strip()
-    check("api-port tem a porta PÚBLICA (Go), não a do Rust", apiport == str(front), (apiport, front))
+# --------------------------------------------------------------- SOCKS5 falso
+class Socks5Server:
+    """SOCKS5 local com usuário/senha; prova que o download passou por ele."""
 
-    print("== download ponta a ponta pela fila, WebSocket aberto")
-    ws_log = os.path.join(root, "ws.log")
-    node = subprocess.Popen(["node", "-e", f"""
+    def __init__(self):
+        self.users = []
+        self.forwarded = 0
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(16)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    @staticmethod
+    def _read(conn, n):
+        buf = b""
+        while len(buf) < n:
+            piece = conn.recv(n - len(buf))
+            if not piece:
+                raise EOFError
+            buf += piece
+        return buf
+
+    def _serve(self, conn):
+        try:
+            head = self._read(conn, 2)
+            self._read(conn, head[1])
+            conn.sendall(b"\x05\x02")
+            ver = self._read(conn, 1)
+            ulen = self._read(conn, 1)[0]
+            user = self._read(conn, ulen).decode("utf-8", "replace")
+            plen = self._read(conn, 1)[0]
+            self._read(conn, plen)
+            self.users.append(user)
+            conn.sendall(b"\x01\x00")
+            req = self._read(conn, 4)
+            atyp = req[3]
+            if atyp == 1:
+                host = socket.inet_ntoa(self._read(conn, 4))
+            elif atyp == 3:
+                n = self._read(conn, 1)[0]
+                host = self._read(conn, n).decode()
+            else:
+                host = socket.inet_ntoa(self._read(conn, 16))
+            port = int.from_bytes(self._read(conn, 2), "big")
+            target = socket.create_connection((host, port), timeout=10)
+            conn.sendall(b"\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00")
+            self._relay(conn, target)
+        except Exception:
+            pass
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _relay(self, client, target):
+        def pump(src, dst, count):
+            try:
+                while True:
+                    data = src.recv(65536)
+                    if not data:
+                        break
+                    dst.sendall(data)
+                    count[0] += len(data)
+            except Exception:
+                pass
+            finally:
+                try:
+                    dst.shutdown(socket.SHUT_WR)
+                except Exception:
+                    pass
+        counter = [0]
+        t1 = threading.Thread(target=pump, args=(client, target, counter), daemon=True)
+        t2 = threading.Thread(target=pump, args=(target, client, counter), daemon=True)
+        t1.start(); t2.start(); t1.join(); t2.join()
+        self.forwarded += counter[0]
+        try:
+            target.close()
+        except Exception:
+            pass
+
+
+def download_payload(stack, path, dest_name, extra=None, timeout=25):
+    body = {"url": ORIGIN + path, "dest_dir": stack.dest, "filename": dest_name}
+    if extra:
+        body.update(extra)
+    status, raw, _ = req(stack.front, "POST", "/downloads", body)
+    if status not in (200, 201):
+        raise RuntimeError(f"POST /downloads {path}: HTTP {status} {raw[:200]!r}")
+    created = json.loads(raw)
+    item = wait_status(stack.front, created["id"], ("complete", "error", "corrupted", "disk_full", "cancelled"), timeout)
+    return created["id"], item
+
+
+# ------------------------------------------------------------------- cenários
+def scenario_main():
+    root = new_root("main")
+    stack = Stack(root, ENGINE)
+    stack.start_go()
+    rust, front, dest = stack.proc_r, stack.front, stack.dest
+    try:
+        print(f"== roteamento (motor Go: '{ENGINE or 'desligado'}')")
+        s, b = jget(front, "/health")
+        check("GET /health responde (Go)", s == 200, s)
+        s, b = jget(front, "/downloads")
+        check("GET /downloads chega ao Rust pelo Go e volta lista", s == 200 and isinstance(b, list), (s, b))
+        s, b = jget(front, "/providers")
+        check("GET /providers responde (Go)", s == 200 and isinstance(b, list) and len(b) > 5, s)
+        s, _, h = req(front, "GET", "/downloads", headers={"Origin": "http://localhost:5173"})
+        acao = [v for k, v in h.items() if k.lower() == "access-control-allow-origin"]
+        check("CORS sai uma vez só (sem duplicar o do Rust)", len(acao) == 1, acao)
+        s, _, _ = req(front, "POST", "/config/downloads", {"max_concurrent_downloads": 3})
+        check("POST /config/downloads chega ao Rust (204)", s == 204, s)
+        s, _, _ = req(front, "POST", "/config/tor-runtime", {"socks_port": None})
+        check("POST /config/tor-runtime vai aos dois (204)", s == 204, s)
+        s, _, _ = req(front, "GET", "/file-info/cache/stats")
+        check("GET /file-info/cache/stats cai no repasse (200)", s == 200, s)
+        s, _, _ = req(front, "POST", "/internal/legacy-port", {"port": 1})
+        check("POST /internal/legacy-port sem token é recusado", s == 403, s)
+        apiport = open(os.path.join(stack.dbdir, "api-port")).read().strip()
+        check("api-port tem a porta PÚBLICA (Go), não a do Rust", apiport == str(front), (apiport, front))
+
+        print("== download ponta a ponta pela fila, WebSocket aberto")
+        ws_log = os.path.join(root, "ws.log")
+        global node
+        node = subprocess.Popen(["node", "-e", f"""
 const ws = new WebSocket('ws://127.0.0.1:{front}/ws'); const fs = require('fs'); const out = [];
 ws.onmessage = (m) => {{ out.push(JSON.parse(m.data)); fs.writeFileSync('{ws_log}', JSON.stringify(out)); }};
 setTimeout(() => process.exit(0), 25000);
 """], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    time.sleep(1.0)
-    s, b, _ = req(front, "POST", "/downloads", {"url": origin_url, "dest_dir": dest, "filename": "video.bin"})
-    created = json.loads(b) if s in (200, 201) else {}
-    dl_id = created.get("id")
-    check("POST /downloads cria o download", s in (200, 201) and bool(dl_id), (s, b[:200]))
-    status = None
-    for _ in range(60):
-        s, items = jget(front, "/downloads")
-        mine = [i for i in items if i["id"] == dl_id]
-        status = mine[0]["status"] if mine else None
-        if status in ("complete", "error"):
-            break
-        time.sleep(0.5)
-    check("download termina como 'complete'", status == "complete", status)
-    got = os.path.join(dest, "video.bin")
-    ok_file = os.path.exists(got) and hashlib.sha256(open(got, "rb").read()).hexdigest() == sha
-    check("arquivo baixado tem o mesmo sha256 da origem", ok_file)
-    time.sleep(1.0)
-    events = json.load(open(ws_log)) if os.path.exists(ws_log) else []
-    types = {e.get("type") for e in events if e.get("id") == dl_id}
-    check("WebSocket (via Go) entregou eventos do download", bool(types), types)
-    check("WebSocket entregou 'complete'", "complete" in types, types)
+        time.sleep(1.0)
+        s, b, _ = req(front, "POST", "/downloads", {"url": ORIGIN + "/video.bin", "dest_dir": dest, "filename": "video.bin"})
+        created = json.loads(b) if s in (200, 201) else {}
+        dl_id = created.get("id")
+        check("POST /downloads cria o download", s in (200, 201) and bool(dl_id), (s, b[:200]))
+        item = wait_status(front, dl_id, ("complete", "error")) if dl_id else None
+        status = item.get("status") if item else None
+        check("download termina como 'complete'", status == "complete", status)
+        got = os.path.join(dest, "video.bin")
+        sha = hashes["/video.bin"]
+        ok_file = os.path.exists(got) and hashlib.sha256(open(got, "rb").read()).hexdigest() == sha
+        check("arquivo baixado tem o mesmo sha256 da origem", ok_file)
+        time.sleep(1.0)
+        events = json.load(open(ws_log)) if os.path.exists(ws_log) else []
+        types = {e.get("type") for e in events if e.get("id") == dl_id}
+        check("WebSocket (via Go) entregou eventos do download", bool(types), types)
+        check("WebSocket entregou 'complete'", "complete" in types, types)
 
-    if ENGINE:
-        print("== motor Go ligado: o download acima foi dele")
-        s, items = jget(front, "/downloads")
-        mine = [i for i in items if i["id"] == dl_id]
-        check("item aparece na lista unificada", len(mine) == 1 and mine[0]["provider"] in ENGINE.split(","), mine)
-        s2, rust_items = jget(rust_port, "/downloads")
-        check("o Rust, consultado direto, NÃO conhece esse download (foi o motor Go)",
-              s2 == 200 and not any(i["id"] == dl_id for i in rust_items), rust_items)
-    else:
-        print("== Rust cai e volta (porta nova) sem a interface precisar mudar de porta")
-        os.killpg(os.getpgid(rust.pid), signal.SIGKILL)
-        rust.wait()
-        time.sleep(0.5)
-        s, _, _ = req(front, "GET", "/downloads")
-        check("com o Rust morto /downloads responde erro (502)", s in (502, 503), s)
-        s, _ = jget(front, "/health")
-        check("com o Rust morto /health (Go) continua de pé", s == 200, s)
-        rust2, rust2_port = start(RUST, {"GDL_LEGACY_MODE": "1"})
-        s, _, _ = req(front, "POST", "/internal/legacy-port", {"port": rust2_port}, {"X-Helper-Token": TOKEN})
-        check("Electron avisa a porta nova do Rust (204)", s == 204, s)
-        s, items = jget(front, "/downloads")
-        check("depois do aviso /downloads volta a funcionar", s == 200 and isinstance(items, list), s)
-        check("o download concluído sobreviveu ao reinício do Rust", any(i["id"] == dl_id for i in items))
-finally:
-    # Só rust e go têm sessão própria (setsid); matar o grupo deles é seguro.
-    # O node divide o grupo com este script, então ele é morto direto.
-    for p in procs:
+        if ENGINE:
+            print("== motor Go ligado: o download acima foi dele")
+            s, items = jget(front, "/downloads")
+            mine = [i for i in items if i["id"] == dl_id]
+            check("item aparece na lista unificada", len(mine) == 1 and mine[0]["provider"] in ENGINE.split(","), mine)
+            s2, rust_items = jget(stack.rust_port, "/downloads")
+            check("o Rust, consultado direto, NÃO conhece esse download (foi o motor Go)",
+                  s2 == 200 and not any(i["id"] == dl_id for i in rust_items), rust_items)
+        else:
+            print("== Rust cai e volta (porta nova) sem a interface precisar mudar de porta")
+            kill_tree(rust)
+            rust.wait()
+            time.sleep(0.5)
+            s, _, _ = req(front, "GET", "/downloads")
+            check("com o Rust morto /downloads responde erro (502)", s in (502, 503), s)
+            s, _ = jget(front, "/health")
+            check("com o Rust morto /health (Go) continua de pé", s == 200, s)
+            stack.start_rust(ENGINE)
+            s, _, _ = req(front, "POST", "/internal/legacy-port", {"port": stack.rust_port}, {"X-Helper-Token": TOKEN})
+            check("Electron avisa a porta nova do Rust (204)", s == 204, s)
+            s, items = jget(front, "/downloads")
+            check("depois do aviso /downloads volta a funcionar", s == 200 and isinstance(items, list), s)
+            check("o download concluído sobreviveu ao reinício do Rust", any(i["id"] == dl_id for i in items))
+    finally:
+        stack.stop()
+
+
+def scenario_a9():
+    print("== A9: duplicados, known-urls e pause-all enxergam o motor")
+    root = new_root("a9")
+    for p in ("/small.bin", "/slow.bin"):
+        reset_stats(p)
+    stack = Stack(root, ENGINE)
+    stack.start_go()
+    try:
+        # Dois downloads com a mesma URL => mesmo identity_key (duplicado).
+        r1, _ = download_payload(stack, "/small.bin", "dup1.bin")
+        r2, _ = download_payload(stack, "/small.bin", "dup2.bin")
+        s, groups = jget(stack.front, "/downloads/duplicates")
+        ids = set()
+        if isinstance(groups, list):
+            for group in groups:
+                for item in group.get("items", []):
+                    ids.add(item.get("id"))
+        check("GET /downloads/duplicates inclui os dois itens do motor",
+              s == 200 and r1 in ids and r2 in ids, (s, groups))
+
+        body = {"urls": [ORIGIN + "/small.bin#frag", ORIGIN + "/nao-existe.bin"]}
+        s, raw, _ = req(stack.front, "POST", "/downloads/known-urls", body)
+        parsed = json.loads(raw) if raw else {}
+        entry = (parsed.get("known") or {}).get(ORIGIN + "/small.bin#frag")
+        check("POST /downloads/known-urls marca item do motor como queue",
+              s == 200 and entry is not None and entry.get("location") == "queue"
+              and entry.get("filename") in ("dup1.bin", "dup2.bin") and entry.get("status") == "Complete", (s, parsed))
+        check("POST /downloads/known-urls não marca URL desconhecida",
+              ORIGIN + "/nao-existe.bin" not in (parsed.get("known") or {}), parsed)
+
+        # pause-all / resume-all: precisa de um item ativo do motor.
+        st, raw, _ = req(stack.front, "POST", "/downloads",
+                         {"url": ORIGIN + "/slow.bin", "dest_dir": stack.dest, "filename": "pausa.bin"})
+        slow_id = json.loads(raw)["id"] if st in (200, 201) else None
+        s, raw, _ = req(stack.front, "POST", "/downloads/pause-all")
+        paused = json.loads(raw) if raw else {}
+        check("pause-all devolve contagem do motor (paused >= 1)",
+              slow_id is not None and s == 200 and paused.get("paused", 0) >= 1, (s, raw[:200]))
+        item = wait_status(stack.front, slow_id, "paused", timeout=5)
+        check("pause-all pausou o item do motor", item is not None, get_item(stack.front, slow_id))
+        s, raw, _ = req(stack.front, "POST", "/downloads/resume-all")
+        resumed = json.loads(raw) if raw else {}
+        check("resume-all devolve contagem do motor (resumed >= 1)",
+              s == 200 and resumed.get("resumed", 0) >= 1, (s, raw[:200]))
+        item = wait_status(stack.front, slow_id, "complete", timeout=20)
+        check("resume-all retoma e o item do motor conclui", item is not None and item.get("status") == "complete",
+              item.get("status") if item else None)
+    finally:
+        stack.stop()
+
+
+def scenario_parts():
+    print("== a) partes paralelas (com Range) e fluxo único (sem Range)")
+    root = new_root("parts")
+    reset_stats("/slow.bin")
+    reset_stats("/norange.bin")
+    stack = Stack(root, ENGINE)
+    stack.start_go()
+    try:
+        before = path_stats("/slow.bin")["ranges"]
+        body = {"url": ORIGIN + "/slow.bin", "dest_dir": stack.dest, "filename": "partes.bin", "parallel_parts": 4}
+        s, raw, _ = req(stack.front, "POST", "/downloads", body)
+        item = json.loads(raw) if s in (200, 201) else {}
+        dl_id = item.get("id")
+        observed = set()
+
+        def poll_parts():
+            for name in os.listdir(stack.dest):
+                m = re.match(r"partes\.bin\.part(\d+)$", name)
+                if m:
+                    observed.add(int(m.group(1)))
+            return len(observed) >= 1
+
+        wait_until(poll_parts, timeout=5, every=0.01)
+        done = wait_status(stack.front, dl_id, ("complete", "error", "corrupted"), timeout=30) if dl_id else None
+        check("download em partes conclui", done is not None and done.get("status") == "complete",
+              done.get("status") if done else None)
+        if done and done.get("status") == "complete":
+            path = os.path.join(stack.dest, "partes.bin")
+            ok = os.path.exists(path) and hashlib.sha256(open(path, "rb").read()).hexdigest() == hashes["/slow.bin"]
+            check("arquivo juntado das partes tem o sha256 da origem", ok)
+        check("surgiram arquivos .partN durante o download", bool(observed), sorted(observed))
+        check("origem recebeu pedidos Range para as partes", path_stats("/slow.bin")["ranges"] - before >= 2,
+              path_stats("/slow.bin")["ranges"] - before)
+        leftovers = [n for n in os.listdir(stack.dest) if re.match(r"partes\.bin\.part\d+$", n)]
+        check("partes temporárias foram removidas ao concluir", not leftovers, leftovers)
+
+        before_no = path_stats("/norange.bin")["ranges"]
+        _, item2 = download_payload(stack, "/norange.bin", "semrange.bin", {"parallel_parts": 4}, timeout=20)
+        check("origem sem Range baixa em fluxo único e conclui", item2 is not None and item2.get("status") == "complete",
+              item2.get("status") if item2 else None)
+        if item2 and item2.get("status") == "complete":
+            path = os.path.join(stack.dest, "semrange.bin")
+            ok = os.path.exists(path) and hashlib.sha256(open(path, "rb").read()).hexdigest() == hashes["/norange.bin"]
+            check("arquivo sem Range tem o sha256 da origem", ok)
+        check("origem sem Range não recebeu pedido Range", path_stats("/norange.bin")["ranges"] - before_no == 0)
+    finally:
+        stack.stop()
+
+
+def scenario_pause():
+    print("== b) pausa e retomada no meio sem baixar tudo de novo")
+    root = new_root("pause")
+    reset_stats("/slow.bin")
+    stack = Stack(root, ENGINE)
+    stack.start_go()
+    try:
+        body = {"url": ORIGIN + "/slow.bin", "dest_dir": stack.dest, "filename": "pausa.bin"}
+        s, raw, _ = req(stack.front, "POST", "/downloads", body)
+        dl_id = json.loads(raw)["id"]
+        ok_start = wait_until(lambda: path_stats("/slow.bin")["bytes"] >= 1024 * 1024, timeout=10, every=0.02)
+        s, _, _ = req(stack.front, "POST", f"/downloads/{dl_id}/pause")
+        paused_item = wait_status(stack.front, dl_id, "paused", timeout=5)
+        check("pause no meio entra em 'paused'", ok_start and s == 204 and paused_item is not None, (s, paused_item))
+        at_pause = path_stats("/slow.bin")["bytes"]
+        time.sleep(0.4)
+        after_wait = path_stats("/slow.bin")["bytes"]
+        check("depois de pausar a origem para de servir", after_wait - at_pause < 512 * 1024, after_wait - at_pause)
+        s, _, _ = req(stack.front, "POST", f"/downloads/{dl_id}/resume")
+        done = wait_status(stack.front, dl_id, ("complete", "error"), timeout=30)
+        check("resume conclui o download", s == 204 and done is not None and done.get("status") == "complete",
+              done.get("status") if done else None)
+        if done and done.get("status") == "complete":
+            path = os.path.join(stack.dest, "pausa.bin")
+            ok = os.path.exists(path) and hashlib.sha256(open(path, "rb").read()).hexdigest() == hashes["/slow.bin"]
+            check("arquivo retomado tem o sha256 da origem", ok)
+        total = path_stats("/slow.bin")["bytes"]
+        size = len(payloads["/slow.bin"])
+        check("origem serviu menos que baixar tudo de novo (< 1,5x)",
+              at_pause > 0 and total < int(size * 1.5), (at_pause, total, size))
+    finally:
+        stack.stop()
+
+
+def scenario_speed_limit():
+    print("== c) limite de velocidade reduz a taxa de verdade")
+    root = new_root("speed")
+    reset_stats("/sizelimit.bin")
+    stack = Stack(root, ENGINE)
+    stack.start_go()
+    try:
+        s, _, _ = req(stack.front, "POST", "/config/downloads",
+                      {"max_concurrent_downloads": 3, "speed_limit_kib": 512})
+        check("POST /config/downloads com speed_limit_kib aceito", s == 204, s)
+        started = time.time()
+        body = {"url": ORIGIN + "/sizelimit.bin", "dest_dir": stack.dest, "filename": "limitado.bin"}
+        st, raw, _ = req(stack.front, "POST", "/downloads", body)
+        dl_id = json.loads(raw)["id"]
+        done = wait_status(stack.front, dl_id, ("complete", "error"), timeout=20, check_every=0.05)
+        elapsed = time.time() - started
+        check("download com limite conclui", st in (200, 201) and done is not None and done.get("status") == "complete",
+              done.get("status") if done else None)
+        # 1 MiB a 512 KiB/s = ~2 s; sem limite local levaria < 0,3 s.
+        check("download a 512 KiB/s de 1 MiB leva >= 1,5 s", elapsed >= 1.5, round(elapsed, 2))
+        req(stack.front, "POST", "/config/downloads", {"max_concurrent_downloads": 3, "speed_limit_kib": 0})
+    finally:
+        stack.stop()
+
+
+def scenario_rate_limit():
+    print("== d) rate limit: origem responde RATE_LIMIT e o motor espera e conclui")
+    root = new_root("ratelimit")
+    reset_stats("/ratelimit.bin")
+    stack = Stack(root, ENGINE)
+    stack.start_go()
+    try:
+        body = {"url": ORIGIN + "/ratelimit.bin", "dest_dir": stack.dest, "filename": "limite.bin"}
+        st, raw, _ = req(stack.front, "POST", "/downloads", body)
+        dl_id = json.loads(raw)["id"]
+        saw = wait_until(lambda: (get_item(stack.front, dl_id) or {}).get("status") == "rate_limited",
+                         timeout=5, every=0.03)
+        check("download entra em 'rate_limited'", saw, get_item(stack.front, dl_id))
+        done = wait_status(stack.front, dl_id, ("complete", "error"), timeout=12)
+        check("depois do rate limit o motor espera e conclui",
+              done is not None and done.get("status") == "complete", done.get("status") if done else None)
+        if done and done.get("status") == "complete":
+            path = os.path.join(stack.dest, "limite.bin")
+            ok = os.path.exists(path) and hashlib.sha256(open(path, "rb").read()).hexdigest() == hashes["/ratelimit.bin"]
+            check("arquivo após rate limit tem o sha256 da origem", ok)
+        check("origem recebeu a nova tentativa", path_stats("/ratelimit.bin")["gets"] >= 2,
+              path_stats("/ratelimit.bin")["gets"])
+    finally:
+        stack.stop()
+
+
+def scenario_bad_hash():
+    print("== e) hash esperado errado termina 'corrupted' sem nova tentativa")
+    root = new_root("badhash")
+    reset_stats("/badhash.bin")
+    stack = Stack(root, ENGINE)
+    stack.start_go()
+    try:
+        url = ORIGIN + "/badhash.bin#sha256=" + "0" * 64
+        body = {"url": url, "dest_dir": stack.dest, "filename": "ruim.bin"}
+        st, raw, _ = req(stack.front, "POST", "/downloads", body)
+        dl_id = json.loads(raw)["id"]
+        done = wait_status(stack.front, dl_id, ("corrupted", "error", "complete"), timeout=15)
+        check("download com hash errado termina 'corrupted'",
+              st in (200, 201) and done is not None and done.get("status") == "corrupted",
+              done.get("status") if done else None)
+        check("erro de integridade marcado como kind integrity",
+              done is not None and done.get("error_kind") == "integrity", done.get("error_kind") if done else None)
+        time.sleep(1.2)
+        gets = path_stats("/badhash.bin")["gets"]
+        check("hash errado não gera nova tentativa", gets == 1, gets)
+    finally:
+        stack.stop()
+
+
+def scenario_captcha():
+    print("== f) token de captcha acorda um download do motor")
+    root = new_root("captcha")
+    reset_stats("/captcha.bin")
+    stack = Stack(root, ENGINE)
+    stack.start_go()
+    try:
+        body = {"url": ORIGIN + "/captcha.bin", "dest_dir": stack.dest, "filename": "captcha.bin"}
+        st, raw, _ = req(stack.front, "POST", "/downloads", body)
+        dl_id = json.loads(raw)["id"]
+        waiting = wait_status(stack.front, dl_id, "waiting_captcha", timeout=8)
+        check("download pede captcha (waiting_captcha)", st in (200, 201) and waiting is not None,
+              waiting.get("status") if waiting else None)
+        s, raw, _ = req(stack.front, "POST", "/captcha/submit", {"id": dl_id, "token": "token-e2e"})
+        check("POST /captcha/submit aceito para o id do motor", s == 200 and b"ok" in raw, (s, raw[:120]))
+        done = wait_status(stack.front, dl_id, ("complete", "error"), timeout=15)
+        check("token acorda e o download conclui",
+              done is not None and done.get("status") == "complete", done.get("status") if done else None)
+        if done and done.get("status") == "complete":
+            path = os.path.join(stack.dest, "captcha.bin")
+            ok = os.path.exists(path) and hashlib.sha256(open(path, "rb").read()).hexdigest() == hashes["/captcha.bin"]
+            check("arquivo após captcha tem o sha256 da origem", ok)
+    finally:
+        stack.stop()
+
+
+def scenario_tor():
+    print("== g) rota Tor por SOCKS5 local sem iniciar o Tor")
+    root = new_root("tor")
+    reset_stats("/tor.bin")
+    stack = Stack(root, ENGINE)
+    stack.start_go()
+    socks = Socks5Server()
+    try:
+        s, _, _ = req(stack.front, "POST", "/config/tor-runtime", {"socks_port": socks.port})
+        check("POST /config/tor-runtime com porta SOCKS aceito", s == 204, s)
+        body = {"url": ORIGIN + "/tor.bin", "dest_dir": stack.dest, "filename": "via-tor.bin", "tor_required": True}
+        st, raw, _ = req(stack.front, "POST", "/downloads", body)
+        dl_id = json.loads(raw)["id"]
+        done = wait_status(stack.front, dl_id, ("complete", "error", "pending"), timeout=15)
+        check("download com Tor obrigatório conclui pelo SOCKS",
+              st in (200, 201) and done is not None and done.get("status") == "complete",
+              done.get("status") if done else None)
+        used = any(u.startswith("gdl-") for u in socks.users)
+        check("o SOCKS local recebeu o usuário isolado do motor", used, socks.users)
+        route = (done or {}).get("network_route") or {}
+        check("item registra rota Tor isolada", route.get("mode") == "tor" and route.get("isolated") is True, route)
+        if done and done.get("status") == "complete":
+            path = os.path.join(stack.dest, "via-tor.bin")
+            ok = os.path.exists(path) and hashlib.sha256(open(path, "rb").read()).hexdigest() == hashes["/tor.bin"]
+            check("arquivo via Tor tem o sha256 da origem", ok)
+        req(stack.front, "POST", "/config/tor-runtime", {"socks_port": None})
+    finally:
+        stack.stop()
         try:
-            os.killpg(os.getpgid(p.pid), signal.SIGKILL)
+            socks.sock.close()
         except Exception:
             pass
+
+
+def scenario_restart_go():
+    print("== h) reinício do Go no meio: Restore volta a fila e conclui")
+    root = new_root("restartgo")
+    reset_stats("/slow.bin")
+    stack = Stack(root, ENGINE)
+    stack.start_go()
+    try:
+        body = {"url": ORIGIN + "/slow.bin", "dest_dir": stack.dest, "filename": "reinicio.bin"}
+        st, raw, _ = req(stack.front, "POST", "/downloads", body)
+        dl_id = json.loads(raw)["id"]
+        ok_start = wait_until(lambda: path_stats("/slow.bin")["bytes"] >= 2 * 1024 * 1024,
+                              timeout=10, every=0.02)
+        check("download começou antes do reinício", st in (200, 201) and ok_start)
+        stack.stop_go()
+        baseline = path_stats("/slow.bin")["bytes"]
+        stack.start_go()
+        done = wait_status(stack.front, dl_id, ("complete", "error"), timeout=30)
+        check("depois de reiniciar o Go a fila do motor volta e conclui",
+              done is not None and done.get("status") == "complete", done.get("status") if done else None)
+        if done and done.get("status") == "complete":
+            path = os.path.join(stack.dest, "reinicio.bin")
+            ok = os.path.exists(path) and hashlib.sha256(open(path, "rb").read()).hexdigest() == hashes["/slow.bin"]
+            check("arquivo após reinício tem o sha256 da origem", ok)
+        served_after = path_stats("/slow.bin")["bytes"] - baseline
+        size = len(payloads["/slow.bin"])
+        check("reinício não baixou o arquivo inteiro de novo", served_after < int(size * 0.95),
+              (served_after, size))
+    finally:
+        stack.stop()
+
+
+def scenario_cross_backend():
+    print("== i) retomada entre backends: Rust começa, Go termina pelas partes deixadas")
+    root = new_root("cross")
+    reset_stats("/slow.bin")
+    stack = Stack(root, "")
+    stack.start_go("")
+    dl_id = None
+    try:
+        body = {"url": ORIGIN + "/slow.bin", "dest_dir": stack.dest, "filename": "entre.bin", "parallel_parts": 4}
+        st, raw, _ = req(stack.front, "POST", "/downloads", body)
+        dl_id = json.loads(raw)["id"] if st in (200, 201) else None
+        check("Rust aceita e começa o download Direct HTTP", dl_id is not None, (st, raw[:200]))
+        ok_parts = wait_until(lambda: any(n.startswith("entre.bin.part") for n in os.listdir(stack.dest)),
+                              timeout=8, every=0.02)
+        ok_bytes = wait_until(lambda: path_stats("/slow.bin")["bytes"] >= 2 * 1024 * 1024,
+                              timeout=10, every=0.02)
+        s, _, _ = req(stack.front, "POST", f"/downloads/{dl_id}/pause")
+        paused = wait_status(stack.front, dl_id, "paused", timeout=6)
+        parts_on_disk = sorted(n for n in os.listdir(stack.dest) if n.startswith("entre.bin.part"))
+        rows = 0
+        try:
+            con = sqlite3.connect(stack.db, timeout=3)
+            rows = con.execute("SELECT COUNT(*) FROM direct_http_parts").fetchone()[0]
+            con.close()
+        except Exception:
+            rows = 0
+        check("Rust pausou no meio deixando .partN no disco", ok_parts and ok_bytes and s == 204
+              and paused is not None and len(parts_on_disk) >= 2, (ok_parts, ok_bytes, s, parts_on_disk))
+        check("tabela direct_http_parts tem linhas do Rust", rows >= 2, rows)
+        stack.stop()
+        baseline = path_stats("/slow.bin")["bytes"]
+        stack = Stack(root, "Direct HTTP")
+        stack.start_go("Direct HTTP")
+        s, items = jget(stack.front, "/downloads")
+        listed = [i for i in items if i.get("id") == dl_id] if isinstance(items, list) else []
+        check("motor Go restaurou o item do Rust ao reiniciar com Direct HTTP", len(listed) == 1, items)
+        s, _, _ = req(stack.front, "POST", f"/downloads/{dl_id}/resume")
+        done = wait_status(stack.front, dl_id, ("complete", "error"), timeout=30)
+        check("motor Go termina o arquivo que o Rust começou",
+              s == 204 and done is not None and done.get("status") == "complete",
+              done.get("status") if done else None)
+        if done and done.get("status") == "complete":
+            path = os.path.join(stack.dest, "entre.bin")
+            ok = os.path.exists(path) and hashlib.sha256(open(path, "rb").read()).hexdigest() == hashes["/slow.bin"]
+            check("arquivo retomado entre backends tem o sha256 da origem", ok)
+        served_after = path_stats("/slow.bin")["bytes"] - baseline
+        size = len(payloads["/slow.bin"])
+        check("motor Go não baixou o arquivo inteiro do zero", served_after < int(size * 0.95),
+              (served_after, size))
+    finally:
+        stack.stop()
+
+
+def run_scenario(name, fn):
+    try:
+        fn()
+    except Exception as error:  # noqa: BLE001
+        check(f"cenário '{name}' sem exceção", False, repr(error))
+
+
+def run_all():
+    print(f"== subindo Rust interno e Go na frente (lista de providers: '{ENGINE or 'desligada'}')")
+    only = os.environ.get("E2E_ONLY", "").strip()
+    scenarios = [("principal", scenario_main, False)]
+    if ENGINE:
+        scenarios += [
+            ("A9", scenario_a9, True),
+            ("a) partes", scenario_parts, True),
+            ("b) pausa", scenario_pause, True),
+            ("c) limite", scenario_speed_limit, True),
+            ("d) rate limit", scenario_rate_limit, True),
+            ("e) hash", scenario_bad_hash, True),
+            ("f) captcha", scenario_captcha, True),
+            ("g) Tor", scenario_tor, True),
+            ("h) reinício Go", scenario_restart_go, True),
+            ("i) retomada entre backends", scenario_cross_backend, True),
+        ]
+    for name, fn, needs_engine in scenarios:
+        if only and only not in name:
+            continue
+        if needs_engine and not ENGINE:
+            continue
+        run_scenario(name, fn)
+
+
+def cleanup():
+    for proc in PROCS:
+        kill_tree(proc)
     if node is not None:
         node.kill()
-    origin.shutdown()
-    shutil.rmtree(root, ignore_errors=True)
+    try:
+        origin.shutdown()
+    except Exception:
+        pass
+    for root in ROOTS:
+        shutil.rmtree(root, ignore_errors=True)
 
-print(f"\n{sum(results)}/{len(results)} verificações passaram")
-sys.exit(0 if all(results) else 1)
+
+try:
+    run_all()
+finally:
+    cleanup()
+
+print(f"\n{sum(RESULTS)}/{len(RESULTS)} verificações passaram")
+sys.exit(0 if all(RESULTS) else 1)
