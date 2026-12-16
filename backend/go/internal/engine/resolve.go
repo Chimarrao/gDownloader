@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"gdownloader-go/internal/providers"
@@ -48,6 +49,38 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 		return downloadPlan{
 			provider: "MediaFire",
 			identity: identityKey("MediaFire", rawURL),
+			filename: name,
+			size:     size,
+			fetchURL: fetchURL,
+		}, nil
+	}
+	drive := providers.GDriveProvider{}
+	if drive.Matches(rawURL) {
+		name, size, fetchURL, err := drive.PlanDownload(
+			ctx, nil, rawURL, s.apiBaseFor("drive.google.com"),
+		)
+		if err != nil {
+			return downloadPlan{}, err
+		}
+		return downloadPlan{
+			provider: "Google Drive",
+			identity: identityKey("Google Drive", rawURL),
+			filename: name,
+			size:     size,
+			fetchURL: fetchURL,
+		}, nil
+	}
+	onedrive := providers.SharePointProvider{}
+	if onedrive.Matches(rawURL) {
+		name, size, fetchURL, err := onedrive.PlanDownload(
+			ctx, nil, rawURL, s.apiBaseFor(onedriveHostKey(rawURL)),
+		)
+		if err != nil {
+			return downloadPlan{}, err
+		}
+		return downloadPlan{
+			provider: "OneDrive",
+			identity: identityKey("OneDrive", rawURL),
 			filename: name,
 			size:     size,
 			fetchURL: fetchURL,
@@ -110,6 +143,10 @@ func identityKey(provider, rawURL string) string {
 		id = "gofile"
 	case "MediaFire":
 		id = "mediafire"
+	case "Google Drive":
+		id = "gdrive"
+	case "OneDrive":
+		id = "onedrive"
 	case "Direct HTTP", "HTTP":
 		id = "direct_http"
 	}
@@ -118,4 +155,20 @@ func identityKey(provider, rawURL string) string {
 		page = page[:cut]
 	}
 	return id + "::" + strings.TrimSpace(page) + "::file::"
+}
+
+func onedriveHostKey(rawURL string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return "onedrive.live.com"
+	}
+	host := strings.ToLower(parsed.Hostname())
+	switch {
+	case host == "1drv.ms":
+		return "1drv.ms"
+	case strings.HasSuffix(host, "sharepoint.com"):
+		return host
+	default:
+		return "onedrive.live.com"
+	}
 }

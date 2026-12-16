@@ -57,7 +57,7 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 | `db.rs` | ~1550 | `internal/db` | PARCIAL. Go não tem upsert/load da fila. |
 | `migrations.rs` | 612 | `internal/migrations` | PARCIAL. Os dois aplicam o mesmo arquivo. Falta o teste de `PRAGMA table_info` lado a lado. |
 | `models.rs` | 685 | `internal/models` | PARCIAL. `Download` do Go usa camelCase; o Rust usa snake_case (sem `rename_all` na struct). Bug de contrato se o Go passar a servir `/downloads`. |
-| `routes/downloads.rs` | ~5900 | `internal/engine` | PARCIAL. O Go baixa HTTP direto e arquivo único de Pixeldrain, Gofile e MediaFire, pausa, retoma, cancela, remove, move, pin, prioridade e o kill switch de Tor (sem ligar o Tor). O JSON vai para o hub `/ws` quando a fila roda. Ainda não está ligado no `main.go`, então a UI segue no Rust. O limite de velocidade é só gravado. |
+| `routes/downloads.rs` | ~5900 | `internal/engine` | PARCIAL. O Go baixa HTTP direto e arquivo único de Pixeldrain, Gofile, MediaFire, Google Drive e link público do OneDrive, pausa, retoma, cancela, remove, move, pin, prioridade e o kill switch de Tor (sem ligar o Tor). O JSON vai para o hub `/ws` quando a fila roda. Ainda não está ligado no `main.go`, então a UI segue no Rust. O limite de velocidade é só gravado. |
 | `main.rs` + `lib.rs` | ~425 | `main.go` | PARCIAL. Os dois processos sobem. |
 
 ### Providers (file-info no switch do Go: YouTube, Gofile, PixelDrain, Google Drive, MediaFire)
@@ -68,11 +68,12 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 | `pixeldrain.rs` | 333 | PARCIAL. Arquivo `/u/id` baixa no motor Go, com teste local. Lista continua no Rust. A fila não está no `main.go`. |
 | `gofile.rs` | 516 | PARCIAL. Arquivo único baixa no motor Go (sessão de convidado e cookie), com teste local. Pasta continua no Rust. A fila não está no `main.go`. |
 | `mediafire.rs` | 584 | PARCIAL. Arquivo `/file/` baixa no motor Go, com HTML local. Pasta continua no Rust, e o arquivo Rust continua porque a fila viva ainda chama ele. |
-| `gdrive.rs` | 776 | PARCIAL. File-info ainda cai em HEAD do link de download. |
+| `gdrive.rs` | 776 | PARCIAL. Arquivo único passa pela confirmação no motor Go, com HTML local. Pasta continua no Rust. O `.rs` continua porque a fila viva ainda chama ele. |
 | `youtube.rs` | 1246 | PARCIAL. File-info no Go; sessão inválida volta ao Rust. |
 | `akirabox.rs` | 181 | PARCIAL. Helper HTTP existe; file-info do switch é HEAD. |
 | `1fichier.rs` `rapidgator.rs` `sendnow.rs` `brfiles.rs` `brupload.rs` `drime.rs` `moondl.rs` `transferit.rs` `archive.rs` `sharepoint.rs` | vários | PARCIAL. Há parser no Go. O switch de file-info não chama. Download no Rust. |
 | `mega.rs` `katfile.rs` `terabox.rs` | 895 / 300 / 917 | AUSENTE no Go. Katfile e Terabox passam pelo Electron. |
+| `sharepoint.rs` | | PARCIAL. Link público do OneDrive baixa no motor Go com `?download=1`, teste local. Login continua sem suporte. O `.rs` segue na fila viva. |
 | `pcloud.rs` `onedrive_business.rs` | 277 / 299 | PARCIAL. Motores de download no Go (`pcloudengine`, `onedriveengine`) chamados pelo Rust na porta 48653. |
 
 ## Mapa de `routes/downloads.rs`
@@ -109,4 +110,6 @@ Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/in
 
 `routes/stats.rs` foi apagado. Os `.rs` de provider continuam: a fila que a interface usa ainda é a do Rust, então apagar `pixeldrain.rs` ou `gofile.rs` agora quebraria o download ao vivo. O próximo arquivo Rust que dá para apagar é o de um host cujo download deixar de passar por `routes/downloads.rs`.
 
-Próximo passo: outro host de arquivo único no mesmo motor (o Google Drive é o maior que ainda cai em HEAD). Lista do Pixeldrain, pasta do Gofile, pasta do MediaFire, Mega, YouTube e Katfile continuam no Rust. Não registrar `/downloads` no `main.go` e não apontar o preload enquanto esses hosts não baixarem aqui. `POST /config/public`, `/config/downloads`, `/config/tor-runtime` e `POST /captcha/submit` continuam no Rust porque acordam a fila em memória. O limite de KiB/s da fila Go ainda não corta a transferência.
+Ainda não dá para fechar. A interface baixa pela fila do Rust. Apagar `backend/rust` agora tira Mega, YouTube, Katfile, captcha, Click'n'Load e o WebSocket que a tela escuta.
+
+Próximo passo: host que ainda exige página, captcha ou helper (1Fichier, Rapidgator, Katfile, Terabox, YouTube, Mega). Lista do Pixeldrain, pastas e o login do OneDrive continuam no Rust. Não registrar `/downloads` no `main.go`. `POST /config/public`, `/config/downloads`, `/config/tor-runtime` e `POST /captcha/submit` continuam no Rust porque acordam a fila em memória. O limite de KiB/s da fila Go ainda não corta a transferência.
