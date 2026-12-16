@@ -198,7 +198,6 @@ pub fn create_router_with_state(state: ws::AppState) -> axum::Router {
         .route("/downloads/:id/tor-required", post(routes::downloads::set_tor_required))
         .route("/captcha", get(routes::captcha::captcha_page))
         .route("/captcha/submit", post(routes::captcha::submit_captcha))
-        .route("/stats/realtime", get(routes::stats::get_realtime_stats))
 
         .merge(proxy_intercept::routes())
         .with_state(state)

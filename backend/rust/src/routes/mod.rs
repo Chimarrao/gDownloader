@@ -5,4 +5,3 @@ pub mod clicknload;
 pub mod config;
 pub mod downloads;
 pub mod providers;
-pub mod stats;

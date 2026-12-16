@@ -37,6 +37,22 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 			fetchURL: fetchURL,
 		}, nil
 	}
+	mediafire := providers.MediaFireProvider{}
+	if mediafire.Matches(rawURL) {
+		name, size, fetchURL, err := mediafire.PlanDownload(
+			ctx, nil, rawURL, s.apiBaseFor("mediafire.com"),
+		)
+		if err != nil {
+			return downloadPlan{}, err
+		}
+		return downloadPlan{
+			provider: "MediaFire",
+			identity: identityKey("MediaFire", rawURL),
+			filename: name,
+			size:     size,
+			fetchURL: fetchURL,
+		}, nil
+	}
 	gofile := providers.GofileProvider{}
 	if gofile.Matches(rawURL) {
 		name, size, fetchURL, token, err := gofile.PlanDownload(
@@ -92,6 +108,8 @@ func identityKey(provider, rawURL string) string {
 		id = "pixeldrain"
 	case "Gofile":
 		id = "gofile"
+	case "MediaFire":
+		id = "mediafire"
 	case "Direct HTTP", "HTTP":
 		id = "direct_http"
 	}
