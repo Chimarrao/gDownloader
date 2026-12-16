@@ -1,0 +1,437 @@
+PROMPT — gDownloader: CONTINUAR A MIGRAÇÃO DO BACKEND PARA GO
+================================================================================
+
+Você está assumindo um trabalho em andamento. Outra IA (Grok) fez boa parte e
+parou por falta de crédito. Responda e comente em português do Brasil.
+Trabalhe direto no repositório: leia o código, rode comandos, edite arquivos.
+NÃO invente nada: o que estiver marcado "VERIFICAR" você confirma lendo o código
+antes de agir. Se não conseguir provar algo com um comando, diga que não provou.
+
+COMO COMEÇAR (faça isto antes de tudo)
+--------------------------------------
+  1. git status && git log --oneline -25      (veja onde o trabalho está)
+  2. Leia docs/migracao-go.md inteiro          (arquitetura, lacunas, painel de progresso)
+  3. Rode a verificação completa da §3 UMA vez para saber o estado de partida.
+     Tudo deve estar verde antes de você mexer. Se algo estiver vermelho, conserte
+     isso primeiro e diga o que era.
+
+A SUA TAREFA, EM 4 ETAPAS (SEMPRE NESTA ORDEM, SEM PULAR)
+---------------------------------------------------------
+  ETAPA 1 — Ajustes que ficaram pendentes
+  ETAPA 2 — Fechar a A9 e ligar o "Direct HTTP" no motor Go
+  ETAPA 3 — Padronizar TODO o código Go para ficar fácil de ler (guia do Google)
+  ETAPA 4 — Continuar host a host, passando cada um de Rust para Go
+
+REGRA DE RITMO: um commit é um checkpoint, NÃO um ponto de parada. Depois de cada
+commit verde, vá IMEDIATAMENTE para o próximo item, sem escrever resumo e sem esperar
+ninguém mandar "continua". Só pare quando (a) acabar seu orçamento ou (b) bater num
+bloqueio real que você não resolve sozinho. Ao parar, escreva um resumo curto (o que
+foi feito, o que foi provado e como, o que NÃO foi provado, o PRÓXIMO passo exato) e
+atualize o painel em docs/migracao-go.md.
+
+NÃO DIGA MAIS "a fila ainda é do Rust" ou "o motor está desligado": isso deixou de ser
+verdade. A porta de entrada em Go está ligada e provada (ver §1). Habilitar um host é
+adicionar o nome dele a UMA lista. O que impede um host de entrar é só a paridade.
+
+
+--------------------------------------------------------------------------------
+1. COMO O SISTEMA FUNCIONA HOJE
+--------------------------------------------------------------------------------
+
+gDownloader é um gerenciador de downloads de desktop (estilo JDownloader). O usuário
+cola links de vários sites (1Fichier, Katfile, MediaFire, Mega, Gofile, Pixeldrain,
+Google Drive, YouTube, OneDrive, pCloud, Terabox, Send.now, torrent...), o app resolve o
+link real e baixa, com fila, retentativa, partes paralelas, pausa, captcha e Tor.
+
+Peças:
+  - Electron + Vue 3 + TypeScript (interface e processo principal): src/main, src/preload,
+    src/renderer.
+  - Backend Rust (backend/rust, ~25.000 linhas): dono da fila viva dos hosts AINDA NÃO migrados.
+  - Backend Go (backend/go, ~20.000 linhas): é a PORTA DE ENTRADA. A interface fala SÓ com ele.
+  - Os dois backends compartilham o MESMO SQLite (modo WAL): backend/database/gdownloader.db.
+
+Fluxo de uma requisição:
+    interface / ponte de API / acesso remoto
+            │   (a variável `rustPort` do src/main/index.ts aponta para o Go)
+            ▼
+    Go (porta pública; escreve o arquivo api-port)
+      ├─ atende sozinho: /health /providers /detect /history /packages /links /system
+      │                  /stats /archive-passwords /torrents e leituras de /config
+      ├─ escritas de /config (public, secure, tor-runtime) → Go E Rust
+      ├─ /config/downloads, /config/test-proxy, /captcha/submit → Rust (ou motor Go se o id é dele)
+      ├─ /file-info → Go só nos hosts completos (regex em front/routes.go); senão Rust
+      ├─ /ws → UMA conexão: relay dos eventos do Rust + eventos do motor Go
+      ├─ /downloads* → motor Go para os hosts de ENGINE_PROVIDERS; Rust para o resto
+      └─ qualquer outra rota → repasse ao Rust (front/legacy.go)
+            ▼
+    Rust (porta interna GDL_LEGACY_PORT)
+
+Código importante:
+  backend/go/internal/front/     porta de entrada (legacy.go repasse, routes.go, downloads.go, enable.go)
+  backend/go/internal/engine/    motor de download em Go (fila, partes, retry, captcha, Tor, hash...)
+  backend/go/internal/ws/        /ws (um escritor por cliente + relay do Rust)
+  backend/go/internal/providers/ detecção e resolução de cada site (um arquivo por site)
+  backend/go/cmd/readability/    verificador de legibilidade (o placar da Etapa 3)
+  src/main/engine-providers.ts   ENGINE_PROVIDERS: a lista ÚNICA de hosts que o motor Go assume
+  src/main/index.ts              startBackendStack: sobe Rust e depois Go; trata queda de cada um
+  tools/e2e/front_e2e.py         teste ponta a ponta com Rust e Go reais (banco temporário)
+  tools/e2e/detect_compare.py    compara /detect do Rust com o do Go
+  docs/migracao-go.md            arquitetura, lacunas, painel de progresso (docs/ é ignorada
+                                 pelo git: use `git add -f docs/migracao-go.md`)
+
+POSSE DE UM HOST (regra de ouro): um download pertence a UM backend, nunca aos dois.
+Quando o nome do provider (coluna `provider` do banco, ex.: "PixelDrain", "Google Drive",
+"Direct HTTP") está em ENGINE_PROVIDERS: o Go cria o motor; POST /downloads desse host vai
+ao motor; ações por id vão a quem tem o id; GET /downloads junta as duas filas; e o Rust NÃO
+restaura nem agenda esses downloads ao iniciar. A MESMA lista vai aos dois backends pela
+variável GDL_ENGINE_PROVIDERS. Lista vazia (hoje): o motor nem existe e o Rust baixa tudo.
+Para testar um host sem editar o código: GDL_ENGINE_PROVIDERS="PixelDrain" npm run dev.
+
+DETALHE CRÍTICO: quem decide se um link novo é do motor é o `/detect` DO GO
+(providers.DetectProviderName → engine.OwnsURL). Se o Go classificar um link de forma
+diferente do Rust, o link vai ao backend errado. Por isso a ETAPA 1 vem antes de ligar o
+Direct HTTP: a detecção do Go tem que concordar com a do Rust.
+
+Contratos que o Go precisa honrar (NÃO quebre):
+  1. stdout `READY:{"port":N}` (o Electron lê em parseRustReadyPort).
+  2. Variáveis de ambiente do Electron: GDOWNLOADER_DB_PATH, GDOWNLOADER_YTDLP_BIN,
+     GDOWNLOADER_FFMPEG_BIN, GDOWNLOADER_HELPER_TOKEN, *_PROXY_PORT (TERABOX, AKIRABOX,
+     KATFILE, SENDNOW — apontam para o MESMO servidor local do Electron), GDL_LEGACY_PORT,
+     GDL_LEGACY_MODE, GDL_ENGINE_PROVIDERS.
+  3. Helpers de navegador: katfile.rs, terabox.rs, sendnow.rs, akirabox.rs chamam um servidor
+     HTTP local do Electron (porta *_PROXY_PORT, token GDOWNLOADER_HELPER_TOKEN) com ações como
+     "katfile_download_file". O Go fala igual. Esses helpers continuam em TypeScript.
+  4. Porta fixa 127.0.0.1:48653 (motores de nuvem OneDrive/pCloud em Go e /reconnect) e 9666
+     (Click'n'Load do Rust).
+  5. WebSocket /ws: eventos em snake_case com os mesmos campos do Rust (internal/engine/events.go).
+  6. Contratos HTTP/JSON iguais aos do Rust: nomes de campo, códigos de status e as MENSAGENS DE ERRO
+     que a interface mostra ao usuário. A suíte backend/go/internal/contract trava isso com golden files.
+     NÃO mude texto de erro que chega à interface ao padronizar o código (Etapa 3).
+
+
+--------------------------------------------------------------------------------
+2. REGRAS DO PROJETO (OBRIGATÓRIAS)
+--------------------------------------------------------------------------------
+
+- COMMITS: autor somente "lucasreolon" (já configurado no git). NUNCA escreva "Co-Authored-By"
+  nem qualquer trailer ou menção a IA/assistente em commit. Mensagens em português, no estilo do
+  `git log` (ex.: "feat: ...", "fix: ...", "refactor: ...", "test: ...", "docs: ...").
+  Branch: development. NÃO faça push, NÃO crie tags, NÃO mexa na tag `rust-final`.
+  Commits pequenos e atômicos: um assunto por commit, tudo verde (§3).
+- NUNCA ligue o Tor sozinho: o botão "Tor" na interface é decisão do usuário. O código só usa a
+  porta SOCKS quando o usuário a ligou (POST /config/tor-runtime). Não implemente auto-start.
+- NÃO apague nem recrie backend/database/gdownloader.db (banco real do usuário). Os scripts de
+  tools/e2e usam banco temporário. Cópias gdownloader.db.bak-* são do usuário: não mexa.
+- O usuário pode estar usando o app (npm run dev) NA MESMA PASTA. Não mate processos que não
+  sejam seus (filtre pelo PID que você mesmo iniciou). As portas fixas 9666 e 48653 colidem se o
+  app dele estiver aberto: confira `lsof -nP -iTCP:9666 -iTCP:48653 -sTCP:LISTEN` antes de rodar
+  o e2e; se estiverem ocupadas, avise em vez de derrubar o app.
+- Não gaste a cota de sites gratuitos nem baixe arquivos grandes de sites reais. Prove com
+  servidores locais (python http.server, com e sem Range) e fixtures.
+- Use o "bd" (beads) se existir: uma issue por item (bd create), feche ao terminar (bd close).
+  Sem listas TODO em markdown.
+- macOS: `sed -i` exige um argumento extra (`sed -i ''`); prefira editar com python ou o editor.
+- Antes de dizer que algo está pronto: rode os comandos e mostre a saída. Teste falhou? Diga com
+  a saída. Não declare vitória sem evidência. NÃO pule a verificação "porque deve estar ok":
+  na rodada anterior a IA não rodou cargo test, npm test nem o e2e por várias rodadas.
+
+
+--------------------------------------------------------------------------------
+3. VERIFICAÇÃO (rode a cada commit; é o "verde")
+--------------------------------------------------------------------------------
+
+  (cd backend/go && go build -o ../../out/gdownloader-go . && go vet ./... && go test -race ./...)
+  (cd backend/rust && cargo build && cargo test)          # enquanto o Rust existir
+  npm run typecheck && npm test
+  python3 tools/e2e/front_e2e.py                           # Rust baixa      → todas OK
+  E2E_ENGINE="Direct HTTP" python3 tools/e2e/front_e2e.py  # motor Go baixa  → todas OK
+  (cd backend/go && go run ./cmd/readability -detail 0)   # placar de legibilidade (Etapa 3)
+  ps -ax | grep -E "gdl-e2e|gdownloader-(backend|go) /" | grep -v grep   # deve estar VAZIO
+
+gofmt: só nos arquivos que você tocou (o repo tem arquivos antigos fora do padrão; a Etapa 3
+formata tudo). Estado de partida esperado: Go 89 testes, Rust 165, vitest 93, e2e 19/19 e 16/16,
+readability 679 violações.
+
+
+--------------------------------------------------------------------------------
+4. ETAPA 1 — AJUSTES QUE FICARAM PENDENTES
+--------------------------------------------------------------------------------
+
+1.1  PARIDADE DA DETECÇÃO DE LINKS (Go = Rust). É pré-requisito da Etapa 2.
+     Problema (provado com tools/e2e/detect_compare.py): o Rust valida o FORMATO do link e o Go
+     confere só o HOST em vários sites. Diferenças encontradas com links realistas:
+       - Terabox: Rust só reconhece caminho com /sharing/link ou /sharing/videoPlay e os hosts
+         terabox.com, www.terabox.com, terabox.app, www.terabox.app, 1024tera.com, www.1024tera.com;
+         o Go reconhece qualquer link de terabox.com.
+       - Internet Archive: Rust só reconhece /download/<id> e /download/<id>/<arquivo>.
+       - MoonDL: Rust exige o primeiro segmento do caminho com 8+ caracteres alfanuméricos.
+       - Katfile: Rust exige UM segmento com 8+ alfanuméricos (hosts .ws, .com, .space); o Go
+         marca katfile.com/login como Katfile.
+       - pCloud: Rust reconhece (pcloud.link ou pcloud.com + /publink/show + query "code") mas o
+         /detect do Rust devolve "Unknown" (bug do Rust: falta descritor); o Go devolve "Direct HTTP".
+         O CERTO é o Go devolver o descritor de pCloud.
+     O que fazer: para CADA provider, abra backend/rust/src/providers/<host>.rs, copie a lógica
+     de `matches()` (host + formato do caminho) para a detecção em Go
+     (backend/go/internal/providers/handler.go: detectProviderName e os arquivos <host>.go), com
+     TESTE de tabela (links válidos e inválidos, copiando os do Rust: veja
+     backend/rust/src/providers/tests/ e os #[test] de cada arquivo).
+     Feito quando: `python3 tools/e2e/detect_compare.py` termina com "0 diferença(s)" (a única
+     exceção permitida é o pCloud, onde o Go está certo e o Rust errado: documente em um
+     comentário no teste). Amplie a lista de URLs do script com pelo menos 3 links válidos e 2
+     inválidos por provider.
+
+1.2  AMPLIAR O E2E PARA O QUE O MOTOR JÁ FAZ. O tools/e2e/front_e2e.py só prova um download
+     simples. Estenda-o (com E2E_ENGINE="Direct HTTP") para provar de ponta a ponta, com
+     servidor de origem local:
+       a) partes paralelas: origem com suporte a Range; confira que existem .part0..N durante o
+          download e que o sha256 final bate; e também origem SEM Range (fluxo único);
+       b) pausa e retomada no meio (POST /downloads/{id}/pause e /resume) sem baixar tudo de novo
+          (conte os bytes servidos pela origem);
+       c) limite de velocidade (POST /config/downloads com speed_limit_kib) realmente reduz a taxa;
+       d) rate limit: origem responde o erro que o Rust trata como RATE_LIMIT e o download espera e
+          conclui (veja os testes do motor em internal/engine para o formato);
+       e) hash esperado errado (#sha256=... na URL) termina como `corrupted` e sem nova tentativa;
+       f) token de captcha (POST /captcha/submit) acorda um download do motor;
+       g) rota Tor: suba um SOCKS5 local falso e confira que o download passa por ele SEM ligar o
+          Tor (só informando a porta por POST /config/tor-runtime);
+       h) reinício: pare e suba de novo o Go no meio de um download e confirme que a fila do motor
+          volta (Restore) e conclui;
+       i) RETOMADA ENTRE BACKENDS (a mais importante): comece um download com o Rust (motor
+          desligado), pare no meio, reinicie com GDL_ENGINE_PROVIDERS="Direct HTTP" e confirme que
+          o MOTOR termina o arquivo usando as partes que o Rust deixou (.partN + tabela
+          direct_http_parts) sem baixar do zero (conte os bytes). Isso prova que o formato é o mesmo.
+     Cada cenário vira uma verificação com nome claro na saída. Se algum falhar, é um BUG DO MOTOR:
+     conserte o motor (e o teste unitário que faltou) antes de seguir.
+
+1.3  Rode a verificação completa (§3) a CADA commit. Isso não é opcional.
+
+1.4  `getGoBinaryPath()` em src/main/backend-runtime.ts procura o binário do Go em vários lugares,
+     inclusive em '/tmp/gdownloader-go', e escolhe o MAIS NOVO. Um binário velho em /tmp pode
+     ganhar do compilado do projeto. Remova o candidato '/tmp/gdownloader-go' (e ajuste o comentário).
+
+1.5  Rode `git status`. Arquivos que o usuário não quer versionados já estão no .gitignore
+     (api-port, backups do banco). NÃO commite grok.md nem arquivos de banco.
+
+Commits sugeridos: "fix: detecção do Go valida o formato do link como o Rust" (um por provider ou
+agrupe poucos), "test: e2e cobre partes, pausa, limite, retry, hash, captcha, Tor, reinício e
+retomada entre backends", "fix: remove binário de /tmp da busca do Go".
+
+
+--------------------------------------------------------------------------------
+5. ETAPA 2 — FECHAR A A9 E LIGAR O "DIRECT HTTP"
+--------------------------------------------------------------------------------
+
+2.1  A9 — o motor e o Rust precisam se enxergar nas rotas que olham a fila toda:
+     a) GET /downloads/duplicates (front/downloads.go repassa só ao Rust). VERIFICAR: o handler do
+        Rust (backend/rust/src/routes/downloads.rs, list_duplicate_downloads) consulta o BANCO
+        (load_duplicate_groups), que o motor também grava; então talvez já funcione para itens
+        persistidos. Prove com um teste (um duplicado no motor + um no Rust) antes de mexer.
+     b) POST /downloads/known-urls: o Rust consulta a fila EM MEMÓRIA dele (não vê o motor) e o
+        histórico. O Go deve chamar o Rust, juntar com os itens do motor (compare por URL
+        normalizada: sem espaços e sem o fragmento `#...`, como normalize_capture_url do Rust) e
+        devolver o mesmo formato JSON do Rust. Item do motor tem prioridade igual ao da fila do Rust.
+     c) POST /downloads/pause-all e /resume-all e DELETE /downloads/finished: hoje o Go manda aos
+        dois e devolve só a resposta do Rust. Devolva o formato do Rust com as contagens SOMADAS
+        (VERIFICAR o JSON que o Rust devolve em pause_all_downloads/resume_all_downloads e o do
+        motor: {"paused":N} / {"resumed":N}).
+     Testes em internal/front/front_test.go e e2e. Feito quando o e2e com E2E_ENGINE tem
+     verificações para a), b) e c).
+
+2.2  LIGAR O "DIRECT HTTP". Só depois da Etapa 1 inteira verde.
+     a) Em src/main/engine-providers.ts: ENGINE_PROVIDERS = ['Direct HTTP'] (o nome é IDÊNTICO ao da
+        coluna `provider`). Atualize o teste src/main/__tests__/engine-providers.test.ts.
+     b) Remova do Rust o que só o Direct HTTP usava, no MESMO commit:
+          - backend/rust/src/providers/direct_http.rs e backend/rust/tests/direct_http.rs;
+          - em providers/mod.rs: `pub mod direct_http;` e o `if direct_http::...matches(url)` do final
+            de detect_provider. Hoje o Rust trata como Direct HTTP QUALQUER url com esquema http ou
+            https que nenhum outro provider reconheceu (DirectHttpProvider::matches só olha o
+            esquema); para qualquer outra coisa (ftp://, texto solto) a detecção devolve nada e
+            o Rust responde 400 "URL não reconhecida por nenhum provider suportado";
+          - no db.rs, as funções de direct_http_parts que ficarem sem uso (`cargo build` avisa
+            código morto); ATENÇÃO: routes/downloads.rs chama clear_direct_http_parts_for_dest ao
+            remover um download — VERIFICAR se ainda faz sentido antes de apagar.
+        VERIFICAR com `grep -rn "direct_http\|DirectHttp" backend/rust/src` que nada mais depende.
+        O `cargo test` tem que continuar verde (remova só os testes do que foi apagado).
+     c) Atenção às consequências: depois disso, o Rust não recebe mais links "soltos"; quem cuida
+        deles é o motor, pela decisão de OwnsURL (backend/go/internal/engine/ownership.go). Hoje
+        OwnsURL trata "o /detect não reconheceu" como "Direct HTTP" SEM olhar o esquema. Corrija
+        para a regra do Rust: só é Direct HTTP se o esquema for http ou https; qualquer outra
+        coisa (ftp://, texto solto) NÃO é do motor e vai ao Rust, que responde o mesmo 400 de
+        sempre. Escreva testes de tabela para isso (https://exemplo.com/a.zip → motor;
+        ftp://x/a.zip → Rust; "não é url" → Rust; link de um host do Rust → Rust).
+        Por isso a paridade de detecção (1.1) é obrigatória antes deste passo.
+     d) O e2e só liga o motor pela variável E2E_ENGINE (ele sobe os processos direto e NÃO lê o
+        TypeScript). Ajuste tools/e2e/front_e2e.py: quando E2E_ENGINE não estiver definida, leia a
+        lista ENGINE_PROVIDERS de src/main/engine-providers.ts (um regex simples basta) e use
+        essa lista; E2E_ENGINE="" (vazia, definida) força o motor desligado. Assim o e2e sem
+        variáveis testa a configuração que o usuário realmente recebe. Prove: python3
+        tools/e2e/front_e2e.py com a lista = ['Direct HTTP'] passa, inclusive o cenário "o Rust,
+        consultado direto, NÃO conhece o download"; e todas as verificações da 1.2 continuam OK.
+     e) Teste manual com o app real, num banco temporário (veja como foi feito: electron com
+        --user-data-dir apontando para uma pasta temporária e cwd temporário com backend/database;
+        a ponte de API fica em 127.0.0.1:9788 com o token em backend/database/api-bridge.json):
+        baixe um arquivo local pelo app.
+
+Commits: "feat: duplicados, known-urls e pause-all enxergam o motor", "feat: Direct HTTP passa a
+ser baixado pelo motor Go e sai do Rust".
+
+
+--------------------------------------------------------------------------------
+6. ETAPA 3 — PADRONIZAR TODO O CÓDIGO GO (legibilidade máxima)
+--------------------------------------------------------------------------------
+
+OBJETIVO DO USUÁRIO: "quero poder ler o código Go e entender tudo". Ele vem de PHP e acha o Go
+difícil de ler. O código tem que ser o MAIS LEGÍVEL possível, com MUITOS comentários explicando o
+que cada coisa faz e POR QUÊ. Base: o guia de boas práticas do Google
+(https://google.github.io/styleguide/go/best-practices.html), mais as regras do projeto abaixo.
+
+PLACAR AUTOMÁTICO: `cd backend/go && go run ./cmd/readability` (detalhe: -detail 40; só uma
+regra: -rule R2; falhar se houver violação: -fail). Estado de partida: 679 violações:
+  R1 pacote sem comentário de pacote                             16
+  R2 identificador exportado sem comentário                     368
+  R3 função não exportada com 8+ linhas sem comentário          212
+  R4 função/método com mais de 50 linhas                         46
+  R5 arquivo com mais de 300 linhas                              16
+  R6 panic fora do main · R7 log.Fatal/os.Exit fora do main · R8 pacote de nome vago   0
+  R9 função com prefixo Get (GetJobName → JobName)               21
+META: `go run ./cmd/readability -fail` termina com código 0 (zero violações). Os piores pacotes:
+internal/providers (353), engine (73), models (35), torrentengine (32), db (30), migrations (23).
+Trabalhe um PACOTE POR VEZ, do mais simples ao mais complexo, e faça UM COMMIT por pacote.
+
+REGRAS (o que fazer em cada arquivo):
+
+  A. COMENTÁRIOS — abuse deles, em português, explicando o PORQUÊ e o contexto:
+     - Todo pacote tem `// Package nome ...` (em doc.go se o pacote for grande) com: o que o pacote
+       faz, quais arquivos existem e o papel de cada um, e como as peças se encaixam. Quando ajudar
+       um leitor de PHP, compare: handler.go ≈ controller, repository.go ≈ model/DAO, service.go ≈
+       camada de serviço, types.go ≈ classes de dados.
+     - TODA função, método, tipo, constante e variável (exportados OU não) com mais de uma linha
+       tem comentário começando pelo NOME: `// Add cria ...`. Diga o que faz, por que existe, o
+       que entra, o que sai, que erros devolve e qualquer pegadinha.
+     - Dentro de funções longas, comente cada bloco ("// 1) lê o corpo ...", "// 2) ...").
+     - Explique conceitos de Go na primeira vez que aparecem num pacote (goroutine, canal, defer,
+       context, mutex, interface, ponteiro) em UMA frase, para quem nunca viu.
+     - Comentário nunca repete o código ("// soma 1 ao contador"); explica a intenção.
+  B. TAMANHO: nenhum arquivo (que não seja teste) passa de 300 linhas; nenhuma função passa de 50.
+     Quebre em funções pequenas com nome que diz o que fazem, e em arquivos por assunto
+     (handler.go HTTP, service.go regra de negócio, repository.go SQL, types.go structs).
+     O comportamento NÃO muda. Se um pacote ficar grande demais, divida em subpacotes de nome claro.
+  C. NOMES (guia do Google):
+     - Não repita o nome do pacote nem do tipo no nome da função (`engine.Service.Add`, não
+       `engine.Service.AddDownload`).
+     - Nomes de substantivo para quem devolve valor: `Filename()`, não `GetFilename()` (R9).
+       Verbos para quem faz ação. Sem abreviações obscuras. Nada de pacote util/common/helper (R8).
+     - Receptores curtos e consistentes (um ou duas letras do tipo).
+     - Renomear função exportada exige atualizar TODOS os usos: use `gopls rename` ou
+       `gofmt -r 'antigo -> novo' -w .` e rode os testes.
+  D. ERROS (guia do Google):
+     - Embrulhe com contexto e `%w` NO FIM: `fmt.Errorf("gravar download %s: %w", id, err)`.
+       Não use "falha ao"/"não foi possível"/"erro ao" no começo (diga a ação: "gravar download").
+       EXCEÇÃO IMPORTANTE: NÃO mude texto de erro que chega à interface do usuário ou aos golden
+       files do contrato (a suíte internal/contract e a interface dependem deles). Em dúvida, deixe.
+     - Não registre (log) E devolva o mesmo erro: escolha um. Quem trata decide se registra.
+     - Erros que quem chama precisa distinguir: valor sentinela (`var ErrNaoEncontrado =
+       errors.New(...)`) e `errors.Is/As`, nunca comparar texto de erro.
+     - Sem `panic` fora do main (R6); sem `log.Fatal`/`os.Exit` fora do main (R7): devolva o erro
+       até o main decidir.
+  E. CONCORRÊNCIA: toda goroutine tem dono e fim garantido (documente quem a encerra e como);
+     passe `context.Context` como primeiro parâmetro em operação de rede/banco, com timeout;
+     canais com direção (`<-chan`, `chan<-`); mutex ao lado do que protege, com comentário do que
+     ele protege; nenhum estado global mutável escondido. `go test -race` sempre.
+  F. DECLARAÇÕES E FUNÇÕES: `:=` quando há valor; `var x T` só para valor zero; não use shadowing
+     por acidente (cuidado com `err :=` dentro de `if`); funções com muitos parâmetros (mais de
+     uns 4–5, ou vários do mesmo tipo seguidos) ganham uma struct de opções (NUNCA ponha o
+     context dentro dela); logs só quando agregam informação.
+  G. TESTES: testes de tabela com NOMES DE CAMPO nos literais (`{name: "...", input: ..., want: ...}`);
+     `t.Helper()` em ajudantes; `t.Cleanup` em vez de defer manual; `t.Fatal` só no goroutine do
+     teste (em goroutine criada use `t.Error` + `return`); falhas dizem "o que veio" e "o que se
+     esperava"; ajudantes de teste não fazem asserções complexas (devolvem erro ou ficam no teste).
+     Toda regra de negócio tem teste. Acrescente teste onde estiver faltando ao refatorar.
+  H. FORMATO: `gofmt -w` em todo arquivo que tocar (e `goimports` se disponível); `go vet` limpo.
+     Imports agrupados (stdlib; terceiros; internos do projeto).
+
+COMO FAZER SEM QUEBRAR NADA (refatoração segura):
+  1. Antes de mexer num pacote: rode os testes dele (devem estar verdes) e anote o placar do pacote
+     (`go run ./cmd/readability ./internal/<pacote> -detail 0`).
+  2. Mude uma coisa por vez; rode `go test -race ./internal/<pacote>/...` entre os passos.
+  3. Se o pacote tem pouco teste e você vai quebrar funções grandes, ESCREVA primeiro um teste que
+     fixe o comportamento atual (golden/characterization), depois refatore.
+  4. No fim do pacote: o placar dele em zero, a verificação completa (§3) verde, e o contrato
+     (internal/contract) sem alteração de golden files. Só então commit:
+     "refactor: padroniza o pacote <nome> (comentários, funções curtas, erros)".
+  5. Não misture refatoração com mudança de comportamento no mesmo commit.
+
+ORDEM SUGERIDA (do menor/mais simples ao maior): health, history, captcha, capturestate, packages,
+hashverify, integrity, stats, system, links, archivepasswords, reconnect, config, ws, front, db,
+migrations, models, proxyintercept, onedriveengine, pcloudengine, torrentapi, torrentengine, engine,
+providers (o maior: um arquivo por vez, um commit por poucos arquivos), main.go.
+
+ENTREGA FINAL DA ETAPA 3:
+  - `go run ./cmd/readability -fail` com código 0.
+  - Crie `docs/guia-go.md`: guia curto "Go para quem vem de PHP" com (1) as 10 ideias de Go que
+    aparecem no projeto, explicadas com comparação a PHP (struct, interface, método, erro como
+    valor, defer, goroutine, canal, context, ponteiro, pacote); (2) um MAPA do backend: para cada
+    pacote, uma linha dizendo o que faz e por onde começar a ler; (3) como seguir o caminho de uma
+    requisição (ex.: POST /downloads) do roteador até o banco, com os nomes dos arquivos.
+  - Rode a verificação completa (§3) e o e2e nos dois modos.
+
+
+--------------------------------------------------------------------------------
+7. ETAPA 4 — CONTINUAR HOST A HOST (Rust → Go)
+--------------------------------------------------------------------------------
+
+TODO código novo desta etapa já nasce dentro do padrão da Etapa 3 (comentários, funções curtas,
+erros com %w no fim, testes de tabela): o placar do readability NÃO pode voltar a subir.
+
+Para CADA host de backend/rust/src/providers/*.rs, um commit:
+  1) Portar TUDO dele: detecção COM validação de formato (copie matches()), file-info (pastas,
+     filhos, restrição, rate-limit), resolução do link direto, cookies/headers, erros tipados,
+     conta/login quando houver.
+  2) Converter os testes Rust (backend/rust/src/providers/tests/*.rs, backend/rust/tests/*.rs e os
+     fixtures) para Go, com servidor local falso do site.
+  3) Quando o file-info do host estiver completo no Go: adicione o host à regex `goFileInfoHosts`
+     em backend/go/internal/front/routes.go (hoje: youtube, gofile, pixeldrain, drive.google,
+     mediafire).
+  4) Adicione o NOME do provider a ENGINE_PROVIDERS (src/main/engine-providers.ts) e rode
+     `python3 tools/e2e/detect_compare.py` (0 diferenças) e o e2e.
+  5) Apague providers/<host>.rs, a entrada em providers/mod.rs (detect/dispatch), os testes dele e
+     o código Rust que só ele usava. `cargo test` continua verde. Nunca deixe o app quebrado.
+  6) Atualize a tabela de progresso em docs/migracao-go.md (host, linhas Rust, estado, commit).
+
+Ordem sugerida (simples → complexo): PixelDrain, Gofile, MediaFire (já têm resolução em
+internal/providers e plano em internal/engine/resolve.go — falta pasta, lista e paridade), Google
+Drive, OneDrive/SharePoint (+ onedrive_business, login), pCloud, Akirabox, BRFiles, BRUpload, Drime,
+MoonDL, Transfer.it, Archive.org, 1Fichier, Rapidgator, Send.now (helper), Katfile (helper — o
+fluxo real de navegador/Turnstile fica no Electron), Terabox (helper), Mega (AES-CTR/CBC: use
+vetores de teste conhecidos), YouTube (yt-dlp por processo externo, mesma integração).
+Hosts com helper do Electron: implemente em Go o CLIENTE do protocolo (contrato 3 da §1).
+Se o motor não cobrir algo que um host precisa (pasta com vários arquivos, captcha, login,
+cookies de sessão), estenda o motor com teste ANTES de ligar o host; não ligue o host "pela metade".
+
+FASE FINAL (só quando ENGINE_PROVIDERS cobrir todos os hosts) — remover o Rust:
+  a) Apague o repasse: internal/front/legacy.go e tudo que o usa; o main.go deixa de ler
+     GDL_LEGACY_PORT; /config, /captcha, /file-info e /downloads viram handlers diretos do Go.
+  b) src/main/index.ts: startBackendStack sobe só o Go; apague createBackendRuntime (Rust),
+     legacyPort, notifyGoOfLegacyPort, GDL_LEGACY_MODE e GDL_LEGACY_PORT; `rustPort` vira o único
+     `backendPort` (renomeie com cuidado: são dezenas de usos).
+  c) package.json: sem scripts cargo; tools/dev.sh e tools/watch-go.mjs só compilam o Go.
+     .github/workflows/ci.yml e electron-builder.yml: sem Rust, só o binário Go.
+  d) Apague backend/rust (a tag git `rust-final` guarda a história), referências a Rust em
+     README/AGENTS/CLAUDE.md/docs e este prompt.txt.
+  e) Refaça o teste de órfãos do `npm run dev` (suba e encerre 5 vezes; mostre `ps` filtrado pelo
+     caminho do projeto sem sobras).
+  Aceite final: `git ls-files backend/rust | wc -l` = 0; `grep -ri cargo package.json .github
+  electron-builder.yml tools` sem resultado relevante; app só com Go: lista, grupos, adicionar links
+  de ao menos 1 host real (só file-info), download local ponta a ponta com WebSocket, pausa/retoma,
+  histórico, config, Tor (botão manual), reconnect, senhas de arquivo; o banco do usuário abre sem
+  erro e sem alteração destrutiva; `go run ./cmd/readability -fail` com código 0.
+
+
+--------------------------------------------------------------------------------
+8. COMO ENTREGAR
+--------------------------------------------------------------------------------
+
+Mantenha docs/migracao-go.md atualizado (painel de progresso por etapa e por host). Resumo curto
+SÓ quando parar (orçamento ou bloqueio real): o que foi feito (commits), como foi provado
+(comandos + saída), o que NÃO foi possível provar, e o PRÓXIMO passo exato. Se um comportamento de
+um site não puder ser reproduzido sem o site real, diga isso claramente em vez de supor.

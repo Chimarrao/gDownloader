@@ -1,5 +1,113 @@
 # Migração Rust → Go
 
+## Arquitetura atual: Go na frente, Rust escondido atrás
+
+A interface fala **só com o Go**. O Go atende o que já migrou e repassa o resto
+ao Rust, que roda numa porta interna. Cada rota ou host muda de dono sem a
+interface notar; no dia em que o Rust perder o último host, o repasse é apagado.
+
+```
+interface / ponte de API / acesso remoto
+        │  (rustPort no index.ts aponta para o Go)
+        ▼
+   Go (porta pública, escreve o api-port)
+   ├─ atende: /health /providers /detect /history /packages /links /system
+   │          /stats /archive-passwords /torrents /config (leituras) ...
+   ├─ /config (escritas), /captcha/submit, /config/downloads, /config/test-proxy
+   │          → vão ao Rust (ele guarda o estado em memória)
+   ├─ /file-info → Go só nos hosts completos (regex em front/routes.go); senão Rust
+   ├─ /ws → conexão única: repassa os eventos do Rust + emite os do motor Go
+   ├─ /downloads* → Rust, EXCETO hosts de ENGINE_PROVIDERS, que vão ao motor Go
+   └─ tudo mais → repasse ao Rust (front/legacy.go)
+        │
+        ▼
+   Rust (porta interna GDL_LEGACY_PORT; dono da fila viva dos hosts não migrados)
+```
+
+Código: `backend/go/internal/front` (porta de entrada), `internal/engine` (motor de
+download em Go), `internal/ws` (relay do WebSocket), `src/main/engine-providers.ts`
+(a lista ÚNICA de hosts do motor, enviada aos dois backends em `GDL_ENGINE_PROVIDERS`).
+
+Como o Electron sobe tudo (`startBackendStack` em `src/main/index.ts`): Rust primeiro,
+depois Go com `GDL_LEGACY_PORT`. Se o Rust reiniciar, o Electron avisa a porta nova em
+`POST /internal/legacy-port` (token do processo). Se o Go cair, `rustPort` passa a
+apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
+
+### Progresso da paridade do motor (fase A)
+
+| Item | Estado | Commit |
+| --- | --- | --- |
+| A1 modelo com todas as colunas do Rust | feito | `ad9f372` |
+| A2 download em partes paralelas (`.partN`, `direct_http_parts`) | feito | `da6e719` |
+| A3 limite de banda e de downloads simultâneos | feito | `95b766f` |
+| A4 retentativa, `rate_limited`, reconnect | feito | `766ae5e` |
+| A5 captcha (`/captcha/submit` para o motor) | feito | `395c6bc` |
+| A6 rota Tor por download (só com a porta SOCKS já aberta) | feito | `ad2988a` |
+| A7 hash e integridade antes de concluir | feito | `1d4f2d5` |
+| A8 agrupamento automático em pacote | feito | `422dab2` |
+| A9 duplicados, known-urls e contagens de pause-all somando o motor | **pendente** | — |
+| Paridade da detecção de links (`/detect`) com o Rust | **pendente** | — |
+| Ligar "Direct HTTP" em `ENGINE_PROVIDERS` | **pendente** | — |
+| Padronizar todo o Go (placar: `go run ./cmd/readability`) | **pendente** | — |
+| Hosts, um por commit (fase B) | **pendente** | — |
+
+### Posse de um host (como um host muda de dono)
+
+Um host pertence a UM backend. Quando `ENGINE_PROVIDERS` lista o nome do provider
+(coluna `provider`, ex.: `PixelDrain`): o Go cria o motor, `POST /downloads` desse host
+vai ao motor, ações por id vão a quem tem o id, `GET /downloads` junta as duas filas,
+e o Rust **não restaura nem agenda** esses downloads ao iniciar. Lista vazia (hoje):
+o motor nem existe e o Rust baixa tudo.
+
+O motor ainda NÃO tem paridade com o Rust (baixa em um fluxo só, sem partes paralelas,
+sem captcha, sem Tor por arquivo, `Item` com menos campos). Por isso a lista está vazia.
+Ver "Lacunas do motor" abaixo.
+
+### Lacunas conhecidas da porta de entrada
+
+- `/downloads/duplicates` e `/downloads/known-urls` só olham a fila do Rust.
+- `pause-all`, `resume-all`, `DELETE /downloads/finished` vão aos dois, mas a resposta
+  devolvida é a do Rust (contagens do motor não aparecem).
+- O agrupamento automático em pacotes na hora de adicionar (Rust, `downloads.rs`) não
+  roda para downloads do motor.
+- `/detect` e `/file-info` do Go conferem só o HOST em vários provedores; o Rust valida o
+  FORMATO do link (ex.: Katfile exige código com 8+ caracteres alfanuméricos; Terabox só
+  `/sharing/link`; Archive só `/download/<id>`; MoonDL exige código). Ao portar cada host,
+  copiar a validação de formato. `tools/e2e/detect_compare.py` mostra as diferenças.
+- pCloud: o `/detect` do Rust devolve "Unknown" (descritor ausente), o do Go "Direct HTTP".
+
+### Lacunas do motor (verificadas no código) — o que impede de habilitar um host
+
+O motor (`internal/engine`) hoje é um protótipo que baixa um arquivo HTTP.
+Commit ad9f372 gravou no Item as colunas que o Rust grava (filhos, captcha, hash, rota, miniaturas). `request_headers` continua só na memória, como no upsert do Rust. `package_id` segue fora do UPDATE.
+
+- **Download:** commit da6e719 baixa em `.part0..N` quando o servidor aceita Range e junta o arquivo. Sem Range, continua em um fluxo. Falta: limite de velocidade (global e por download),
+  proxy/Tor por arquivo (`network_route`, IsolateSOCKSAuth), conferência de hash esperado
+  (`expected_hash`) e checagem de integridade depois de baixar.
+- **Retentativa e limites:** commit 95b766f aplica o máximo de downloads e o teto de banda. Commit 766ae5e espera `RATE_LIMIT:segundos:mensagem`, marca `rate_limited` e tenta de novo; queda de rede não gasta o orçamento; arquivo removido, premium e disco cheio não voltam. Commit ad2988a usa SOCKS isolado só se `SetTorPort` já recebeu a porta. Não inicia o Tor. `tor_required` sem porta continua esperando. `auto_tor_on_limit` só entra depois de `rate_limited`. Commit 1d4f2d5 confere o arquivo ao terminar: vazio, HTML de erro e hash `#sha256=` (também md5, sha1, crc32). Hash errado fica `corrupted` e não entra na retentativa. Commit 422dab2 agrupa na hora de adicionar: mesma pasta (URL sem fragmento) ou o mesmo volume (`.partN.rar`, `.r00`, `.z01`, `.001`) entram no mesmo pacote. Um item sozinho não ganha grupo. O `package_id` continua fora do UPDATE de progresso e vai no evento de progresso quando existe. Falta o reconnect.
+  nem o reconnect (que já está em Go) ligado ao motor.
+- **Captcha:** commit 395c6bc grava o token no motor e volta o item para pendente. O `POST /captcha/submit` do working tree manda o token ao motor quando o id é dele, e ao Rust nos outros. Falta o solver:stage.
+- **Pastas:** sem `children`/`selected_children` (hosts que listam arquivos).
+- **Metadados:** sem `thumbnail_url/data`, `channel_*`, `duration_secs`, `request_headers`.
+- **Modelo:** `engine.Item` tem 27 campos; o `Download` do Rust tem 43.
+- **Pós-download:** sem ação pós-download, limpeza de temporários, extração de arquivos.
+- **Pacotes:** não agrupa automaticamente ao adicionar (o Rust agrupa por pasta raiz).
+
+Um host só entra em `ENGINE_PROVIDERS` quando o motor cobrir o que esse host usa de
+verdade hoje no Rust, com teste. Comparar com `routes/downloads.rs` (mapa das funções
+nesta mesma doc).
+
+### Testes da porta de entrada
+
+- `go test -race ./internal/front/ ./internal/ws/ ./internal/engine/`
+- `python3 tools/e2e/front_e2e.py` (Rust+Go reais, banco temporário, download com WebSocket,
+  CORS, queda e volta do Rust). `E2E_ENGINE="Direct HTTP"` roda com o motor baixando.
+- `python3 tools/e2e/detect_compare.py` compara `/detect` do Rust e do Go.
+
+---
+
+(O inventário abaixo é o do Grok; vale para o que ainda falta portar.)
+
 Atualizado depois de ler o código (não só o inventário anterior).
 Legenda: **COMPLETO** = paridade coberta por teste e a rota já é do Go.
 **PARCIAL** = Go faz uma parte e o Rust ainda faz o resto.
