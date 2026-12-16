@@ -171,7 +171,7 @@ func (s *Service) run(id string) {
 	_ = Save(context.Background(), s.db, snapshot)
 	s.publish(newStatus(id, "downloading"))
 
-	planned, planErr := s.plan(ctx, snapshot.URL)
+	planned, planErr := s.plan(ctx, withCaptchaToken(snapshot.URL, snapshot.CaptchaToken))
 	if planErr != nil {
 		s.finish(id, snapshot.BytesDownloaded, ctx, planErr)
 		return
