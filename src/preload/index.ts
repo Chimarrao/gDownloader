@@ -11,7 +11,7 @@ import type {
   TorrentStatus,
 } from "../shared/types";
 
-// Porta do backend Rust (obtida via IPC e cacheada)
+// Porta do backend (a do Go, ou a do Rust se o Go não subiu), obtida via IPC e cacheada
 let cachedPort: number | null = null;
 
 let cachedGoPort: number | null = null;
@@ -29,79 +29,31 @@ async function getGoPort(): Promise<number | null> {
   } catch {}
   return null;
 }
+// Todas as chamadas vão para a mesma porta: a do Go, que é a porta de entrada do
+// backend. É ele quem decide o que atende sozinho e o que repassa ao Rust
+// (backend/go/internal/front). Se o Go não subiu, `backend:getPort` já devolve
+// a porta do Rust, e as rotas que só existem no Go respondem 404, como antes.
 async function fetchBackend(
   path: string,
   options?: RequestInit,
 ): Promise<Response> {
-  // Rotas migradas para Go — tenta Go primeiro, fallback para Rust
-  // Para /file-info com YouTube, Go pode falhar com "Sign in" se cookies estiverem stale,
-  // então faz fallback para Rust que tem retry mais robusto com yt-dlp
-  const goRoutes = [
-    "/health",
-    "/config",
-    "/captcha",
-    "/history",
-    "/stats",
-    "/system",
-    "/hash",
-    "/integrity",
-    "/links",
-    "/packages",
-    "/providers",
-    "/detect",
-    "/intercept",
-    "/capture-state",
-  ];
-  // /file-info é migrado mas para YouTube faz fallback se Go der erro de sessão
-  // O token do captcha tem que cair no Rust: o scheduler guarda o download
-  // na memória. O Go só grava o SQLite e a fila não acorda.
-  const captchaSubmit = path.startsWith("/captcha/submit");
-  const isGoRoute = !captchaSubmit && goRoutes.some(
-    (prefix) =>
-      path === prefix ||
-      path.startsWith(prefix + "/") ||
-      path.startsWith(prefix + "?"),
-  );
-  // /file-info só vai ao Go nos hosts do switch que têm implementação de verdade
-  // (YouTube, Gofile, PixelDrain, Google Drive, MediaFire). Os outros caem num
-  // HEAD genérico que devolve "arquivo, 0 B" com HTTP 200, e o fallback abaixo
-  // só reage a status >= 400. Por isso o resto continua no Rust.
-  const GO_FILE_INFO_HOSTS =
-    /(?:^|\/\/|\.)(youtube\.com|youtu\.be|music\.youtube\.com|gofile\.io|pixeldrain\.com|drive\.google\.com|mediafire\.com)/i;
-  const fileInfoUrlParam = path.startsWith("/file-info")
-    ? (new URLSearchParams(path.split("?")[1] ?? "").get("url") ?? "")
-    : "";
-  const isFileInfo =
-    path.startsWith("/file-info") && GO_FILE_INFO_HOSTS.test(fileInfoUrlParam);
-  if (isGoRoute || isFileInfo) {
-    const goPort = await getGoPort();
-    if (goPort) {
-      try {
-        const res = await fetch(`http://127.0.0.1:${goPort}${path}`, options);
-        if (res.status === 404) {
-          // Rota não migrada em Go, cai para Rust
-        } else if (isFileInfo && res.status >= 400) {
-          // Para file-info, se Go deu erro de YouTube (ex: Sign in), tenta Rust como fallback
-          const clone = res.clone();
-          try {
-            const body = await clone.text();
-            if (
-              body.includes("Sign in") ||
-              body.includes("sessão válida") ||
-              body.includes("session")
-            ) {
-              throw new Error("fallback to Rust for YouTube session");
-            }
-          } catch {}
-          return res;
-        } else {
-          return res;
-        }
-      } catch {}
-    }
-  }
   const port = await getPort();
-  return fetch(`http://127.0.0.1:${port}${path}`, options);
+  try {
+    return await fetch(`http://127.0.0.1:${port}${path}`, options);
+  } catch (error) {
+    // A porta muda quando o Go ou o Rust reinicia (inclusive a cada recompilação
+    // no dev). Relê a porta e tenta de novo, mas só se ela mudou de verdade:
+    // com a mesma porta a falha foi outra, e repetir um POST poderia duplicá-lo.
+    invalidatePortCache();
+    const fresh = await getPort();
+    if (fresh === port) throw error;
+    return fetch(`http://127.0.0.1:${fresh}${path}`, options);
+  }
+}
+
+function invalidatePortCache(): void {
+  cachedPort = null;
+  cachedGoPort = null;
 }
 
 type DownloadChannel =
@@ -208,15 +160,10 @@ async function ensureDownloadsSocket(): Promise<void> {
   }
 
   downloadsSocketPromise = (async () => {
-    const goPort = await getGoPort();
-    const rustPort = await getPort();
-    // O scheduler de downloads (progresso, velocidade, status) só roda no Rust —
-    // o hub WS do Go aceita a conexão normalmente mas nunca emite eventos de
-    // progresso (backend/go/internal/ws/handler.go é só compatibilidade/keepalive).
-    // Conectar no Go primeiro fazia a UI nunca receber updates em tempo real,
-    // sobrevivendo só do hydrate REST a cada 15s — daí a velocidade "puxar e
-    // zerar" o tempo todo e o status ficar preso em "Conectando".
-    const tryPorts = goPort ? [rustPort, goPort] : [rustPort];
+    // O /ws do Go junta os eventos do Rust (repassados) com os do próprio Go,
+    // então uma conexão só basta.
+    invalidatePortCache(); // a porta pode ter mudado desde a última conexão
+    const tryPorts = [await getPort()];
     let connected = false;
     for (const port of tryPorts) {
       if (connected) break;

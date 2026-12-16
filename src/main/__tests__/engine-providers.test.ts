@@ -1,0 +1,17 @@
+import { describe, expect, it } from 'vitest'
+
+import { ENGINE_PROVIDERS, engineProvidersEnv } from '../engine-providers'
+
+describe('engineProvidersEnv', () => {
+  it('usa a lista do código quando a variável de ambiente não existe', () => {
+    expect(engineProvidersEnv({})).toBe(ENGINE_PROVIDERS.join(','))
+  })
+
+  it('deixa a variável de ambiente vencer, para testar um host sem editar o código', () => {
+    expect(engineProvidersEnv({ GDL_ENGINE_PROVIDERS: 'PixelDrain,Gofile' })).toBe('PixelDrain,Gofile')
+  })
+
+  it('aceita a variável vazia, que desliga o motor mesmo com a lista preenchida', () => {
+    expect(engineProvidersEnv({ GDL_ENGINE_PROVIDERS: '' })).toBe('')
+  })
+})

@@ -45,6 +45,7 @@ import { createSendNowService } from "./sendnow-service";
 import { createCaptchaWindowService } from "./captcha-window-service";
 import { logMain } from "./debug-log";
 import { createKatfileService } from "./katfile-service";
+import { engineProvidersEnv } from "./engine-providers";
 import {
   createRemoteAccessServer,
   generateRemoteAccessCredentials,
@@ -381,6 +382,41 @@ async function fetchBackendConfig<T>(
   return response.json() as Promise<T>;
 }
 
+/** Avisa o Go da porta nova do Rust. Sem isso ele repassaria ao processo antigo. */
+async function notifyGoOfLegacyPort(port: number | null): Promise<void> {
+  if (!goPort) return;
+  await fetch(`http://127.0.0.1:${goPort}/internal/legacy-port`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Helper-Token": helperProxyToken,
+    },
+    body: JSON.stringify({ port: port ?? 0 }),
+  }).catch((error) => {
+    logMain("go", "Falha ao avisar a porta do Rust ao Go", error);
+  });
+}
+
+/**
+ * Sobe o Rust (backend interno) e depois o Go (porta de entrada). Se o Go não
+ * subir, a interface fica falando direto com o Rust, como antes da migração.
+ */
+async function startBackendStack(): Promise<void> {
+  legacyPort = await backendRuntime.start();
+  rustPort = legacyPort;
+  try {
+    goPort = await goRuntime.start();
+    rustPort = goPort;
+    logMain("go", "Go sidecar pronto (porta de entrada)", {
+      goPort,
+      legacyPort,
+    });
+  } catch (err) {
+    goPort = null;
+    logMain("go", "Go sidecar falhou, Rust continua como fallback", err);
+  }
+}
+
 async function postBackend(path: string, payload?: unknown): Promise<void> {
   if (isHistoryPath(path)) return postGoBackendStrict(path, payload);
   if (!rustPort) {
@@ -689,8 +725,14 @@ async function solveCaptchaWithNopecha(params: {
   }
 }
 
+// Porta que a interface usa para falar com o backend. Aponta para o Go, que é a
+// porta de entrada: ele atende o que já migrou e repassa o resto ao Rust. O nome
+// ficou `rustPort` porque dezenas de chamadas já o usam; se o Go não subir, ela
+// aponta direto para o Rust e o app segue como antes da migração.
 let rustPort: number | null = null;
 let goPort: number | null = null;
+// Porta interna do Rust, escondido atrás do Go. Só o Go (e este arquivo) a usam.
+let legacyPort: number | null = null;
 let ytdlpService: ReturnType<typeof createYtdlpService> | null = null;
 let ffmpegService: ReturnType<typeof createFfmpegService> | null = null;
 let turnstileService: ReturnType<typeof createTurnstileService> | null = null;
@@ -727,14 +769,20 @@ const backendRuntime = createBackendRuntime({
       // Vazio quando nenhum ffmpeg foi resolvido: o backend só passa
       // --ffmpeg-location ao yt-dlp quando esta env não está vazia.
       GDOWNLOADER_FFMPEG_BIN: ffmpegBin,
+      // O Go é a porta de entrada: é ele que grava o api-port com a porta pública.
+      GDL_LEGACY_MODE: "1",
+      // Hosts que o motor Go assumiu: o Rust não restaura nem agenda esses.
+      GDL_ENGINE_PROVIDERS: engineProvidersEnv(),
     };
   },
   onStdErr: (message) => {
     void message;
   },
   onRestarted: async (port) => {
-    rustPort = port;
-    logMain("rust", "Backend reiniciado", { port });
+    legacyPort = port;
+    rustPort = goPort ?? port;
+    await notifyGoOfLegacyPort(port);
+    logMain("rust", "Backend reiniciado", { port, front: rustPort });
     await loadPublicSettings();
     await loadSecureSettings();
     await syncBackendConfig(storage.getPublicSettings().maxConcurrentDownloads);
@@ -763,6 +811,10 @@ const goRuntime = createGoRuntime({
       KATFILE_PROXY_PORT: String(teraboxProxyPort),
       SENDNOW_PROXY_PORT: String(teraboxProxyPort),
       GDOWNLOADER_HELPER_TOKEN: helperProxyToken,
+      // Para onde o Go repassa o que ainda não atende (o Rust, em porta interna).
+      GDL_LEGACY_PORT: String(legacyPort ?? 0),
+      // Hosts que o motor Go assume; sem nenhum, o motor nem é criado.
+      GDL_ENGINE_PROVIDERS: engineProvidersEnv(),
     };
   },
   onStdErr: (message) => {
@@ -770,7 +822,14 @@ const goRuntime = createGoRuntime({
   },
   onRestarted: async (port) => {
     goPort = port;
+    rustPort = port;
     logMain("go", "Go sidecar reiniciado", { port });
+  },
+  // O Go caiu: enquanto ele não volta, a interface fala direto com o Rust.
+  onExited: () => {
+    goPort = null;
+    rustPort = legacyPort;
+    logMain("go", "Go caiu; a interface usa o Rust direto até ele voltar");
   },
 });
 
@@ -2678,16 +2737,7 @@ app.whenReady().then(async () => {
 
   // Inicia o backend Rust antes de abrir a janela
   try {
-    rustPort = await backendRuntime.start();
-    // Inicia Go sidecar para os 6 módulos migrados (migrations, models, config, captcha, health, history)
-    // Go compartilha o mesmo SQLite em WAL, então Rust+Go coexistem no mesmo arquivo
-    try {
-      goPort = await goRuntime.start();
-      logMain("go", "Go sidecar pronto", { goPort });
-    } catch (err) {
-      logMain("go", "Go sidecar falhou, Rust continua como fallback", err);
-      // Não falha o app se Go não subir — Rust ainda serve as rotas legadas
-    }
+    await startBackendStack();
     // Inicia download/atualização do yt-dlp em background (não bloqueia)
     if (ytdlpService) {
       const settingsForYtdlp = storage.getPublicSettings();
@@ -2755,7 +2805,7 @@ app.whenReady().then(async () => {
     if (!rustPort) {
       void (async () => {
         try {
-          rustPort = await backendRuntime.start();
+          await startBackendStack();
           await loadPublicSettings();
           await loadSecureSettings();
           await clearStaleTorProxy();
@@ -2786,6 +2836,7 @@ function stopSidecars(): void {
   goRuntime.stop();
   rustPort = null;
   goPort = null;
+  legacyPort = null;
 }
 
 app.on("window-all-closed", () => {
@@ -2798,6 +2849,7 @@ app.on("window-all-closed", () => {
     goRuntime.stop();
     rustPort = null;
     goPort = null;
+    legacyPort = null;
   }
   void remoteAccessServer.stop();
   apiBridge.stop();

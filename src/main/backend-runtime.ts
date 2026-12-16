@@ -12,6 +12,8 @@ export interface BackendRuntimeOptions {
   createEnv: (dbPath: string) => NodeJS.ProcessEnv
   onStdErr?: (message: string) => void
   onRestarted?: (port: number) => Promise<void> | void
+  /** Chamado quando o processo morre sozinho (não quando o app o encerra). */
+  onExited?: () => void
 }
 
 function getRustBinaryName(): string {
@@ -308,15 +310,49 @@ export function createBackendRuntime(options: BackendRuntimeOptions) {
   }
 }
 
-// Go sidecar para os 6 módulos migrados (migrations, models, config, captcha, health, history)
-// Build: cd backend/go && go build -o ../../out/gdownloader-go .  (ou ../rust/target/debug/gdownloader-go)
-// O Go compartilha o mesmo SQLite em WAL, então Rust+Go podem coexistir no mesmo arquivo.
+// Backend Go: a porta de entrada. A interface fala só com ele; o que ele ainda
+// não atende é repassado ao Rust (ver backend/go/internal/front).
+// Build: cd backend/go && go build -o ../../out/gdownloader-go .
+// Go e Rust compartilham o mesmo SQLite em WAL.
 export function createGoRuntime(options: BackendRuntimeOptions) {
   let backend: ChildProcess | null = null
   let port: number | null = null
   let startPromise: Promise<number> | null = null
   let appIsQuitting = false
   let stopWatching: (() => void) | null = null
+  let restartTimer: ReturnType<typeof setTimeout> | null = null
+  let restartAttempts = 0
+
+  function clearRestartTimer(): void {
+    if (restartTimer !== null) {
+      clearTimeout(restartTimer)
+      restartTimer = null
+    }
+  }
+
+  // Como o Go é a porta de entrada, ele não pode ficar morto: tenta subir de
+  // novo com espera crescente (1s, 2s, 4s... até 15s), igual ao Rust.
+  function scheduleRestart(): void {
+    if (appIsQuitting || restartTimer !== null) return
+    const delayMs = Math.min(15_000, 1000 * 2 ** Math.min(restartAttempts, 4))
+    restartAttempts += 1
+    logMain('go-runtime', 'Agendando reinício do Go', { delayMs, restartAttempts })
+    restartTimer = setTimeout(() => {
+      restartTimer = null
+      void restart()
+    }, delayMs)
+  }
+
+  async function restart(): Promise<void> {
+    if (appIsQuitting || backend) return
+    try {
+      const nextPort = await start()
+      await options.onRestarted?.(nextPort)
+    } catch (error) {
+      logMain('go-runtime', 'Falha no reinício do Go', error)
+      scheduleRestart()
+    }
+  }
 
   function getPort(): number | null {
     return port
@@ -328,6 +364,7 @@ export function createGoRuntime(options: BackendRuntimeOptions) {
     appIsQuitting = true
   }
   function stop(): void {
+    clearRestartTimer()
     startPromise = null
     stopWatching?.()
     stopWatching = null
@@ -367,6 +404,8 @@ export function createGoRuntime(options: BackendRuntimeOptions) {
         if (readyPort && !settled) {
           settled = true
           port = readyPort
+          restartAttempts = 0
+          clearRestartTimer()
           clearTimeout(startupTimeout)
           logMain('go-runtime', 'Go sidecar pronto', { port: readyPort })
           if (!app.isPackaged) {
@@ -404,7 +443,9 @@ export function createGoRuntime(options: BackendRuntimeOptions) {
           return
         }
         if (!appIsQuitting) {
-          logMain('go-runtime', 'Go sidecar encerrou, não reinicia automático (Rust é primário)')
+          logMain('go-runtime', 'Go sidecar encerrou sozinho, vai reiniciar', { code })
+          options.onExited?.()
+          scheduleRestart()
         }
       })
     })

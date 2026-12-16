@@ -1,0 +1,23 @@
+/**
+ * Hosts cujo download o motor Go assumiu (a coluna `provider` do banco).
+ *
+ * É a ÚNICA lista, e vale para os dois backends: o Go cria o motor só se ela
+ * tiver algo, e o Rust deixa de restaurar e agendar esses downloads. Por isso
+ * ela vai pelas duas variáveis de ambiente `GDL_ENGINE_PROVIDERS`.
+ *
+ * Começa vazia: o Rust baixa tudo. Um host só entra aqui depois de baixar tão
+ * bem pelo motor quanto baixava pelo Rust (partes paralelas, retomada, limite
+ * de velocidade, retentativa, captcha, Tor...), com testes provando.
+ *
+ * Exemplo: `['PixelDrain', 'Gofile']`.
+ */
+export const ENGINE_PROVIDERS: readonly string[] = []
+
+/**
+ * Valor de GDL_ENGINE_PROVIDERS para os backends. A variável de ambiente do
+ * próprio processo, se existir, vence a lista acima: serve para testar um host
+ * sem editar o código (ex.: `GDL_ENGINE_PROVIDERS="Direct HTTP" npm run dev`).
+ */
+export function engineProvidersEnv(env: NodeJS.ProcessEnv = process.env): string {
+  return env.GDL_ENGINE_PROVIDERS ?? ENGINE_PROVIDERS.join(',')
+}
