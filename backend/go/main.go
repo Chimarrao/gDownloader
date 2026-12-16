@@ -259,14 +259,20 @@ func main() {
 	// dele e o motor Go aplica o mesmo número quando está ligado.
 	r.HandleFunc("/config/downloads", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
 		var body struct {
-			MaxConcurrentDownloads *int `json:"max_concurrent_downloads"`
+			MaxConcurrentDownloads *int    `json:"max_concurrent_downloads"`
+			SpeedLimitKib          *uint64 `json:"speed_limit_kib"`
 		}
 		_ = json.NewDecoder(req.Body).Decode(&body)
-		limit := 1
-		if body.MaxConcurrentDownloads != nil && *body.MaxConcurrentDownloads > 0 {
-			limit = *body.MaxConcurrentDownloads
+		if body.MaxConcurrentDownloads != nil {
+			limit := *body.MaxConcurrentDownloads
+			if limit < 1 {
+				limit = 1
+			}
+			gateway.ApplyMaxConcurrent(limit)
 		}
-		gateway.ApplyMaxConcurrent(limit)
+		if body.SpeedLimitKib != nil {
+			gateway.ApplySpeedLimit(*body.SpeedLimitKib * 1024)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})).Methods("POST")
 	r.Handle("/config/test-proxy", gateway.Legacy()).Methods("GET")

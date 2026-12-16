@@ -201,18 +201,29 @@ type fakeEngine struct {
 	owned map[string]bool
 	ids   map[string]bool
 	hits  []string
+	items []engine.Item
 }
 
 func (e *fakeEngine) OwnsURL(rawURL string) bool { return e.owned[rawURL] }
 func (e *fakeEngine) Has(id string) bool         { return e.ids[id] }
 func (e *fakeEngine) List() []engine.Item {
+	if e.items != nil {
+		return e.items
+	}
 	return []engine.Item{{ID: "go-1", Provider: "PixelDrain", Status: "downloading"}}
 }
 func (e *fakeEngine) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.hits = append(e.hits, r.Method+" "+r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"origem":"go"}`)
+		switch r.URL.Path {
+		case "/downloads/pause-all":
+			_, _ = io.WriteString(w, `{"paused":2}`)
+		case "/downloads/resume-all":
+			_, _ = io.WriteString(w, `{"resumed":1}`)
+		default:
+			_, _ = io.WriteString(w, `{"origem":"go"}`)
+		}
 	})
 }
 
@@ -295,8 +306,62 @@ func TestPausarTudoEIrParaOsDoisBackends(t *testing.T) {
 	if len(motor.hits) != 1 || rust.callCount() != 1 {
 		t.Fatalf("pause-all devia chegar aos dois: motor=%v rust=%v", motor.hits, rust.calls)
 	}
-	if !strings.Contains(rec.Body.String(), `"paused":3`) {
-		t.Fatalf("a resposta devia ser a do Rust: %s", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), `"paused":5`) {
+		t.Fatalf("a resposta devia somar motor (2) e Rust (3): %s", rec.Body.String())
+	}
+}
+
+func TestPausarTudoSomaAsContagensDosDoisBackends(t *testing.T) {
+	rust := newFakeRust(t, replyJSON(http.StatusOK, `{"paused":3}`))
+	motor := &fakeEngine{ids: map[string]bool{}}
+	router := downloadsRouter(t, rust, motor)
+
+	rec := do(router, http.MethodPost, "/downloads/pause-all", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"paused":5`) {
+		t.Fatalf("esperava paused somado 3+2=5, veio %d %s", rec.Code, rec.Body.String())
+	}
+
+	resumeRust := newFakeRust(t, replyJSON(http.StatusOK, `{"resumed":4}`))
+	router = downloadsRouter(t, resumeRust, motor)
+	rec = do(router, http.MethodPost, "/downloads/resume-all", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"resumed":5`) {
+		t.Fatalf("esperava resumed somado 4+1=5, veio %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestKnownURLsJuntaAFilaDoMotorComAFilaDoRust(t *testing.T) {
+	rust := newFakeRust(t, replyJSON(http.StatusOK, `{"known":{"https://mega.nz/file/a":{"location":"queue","status":"Pending","filename":"a.bin"},"https://exemplo.com/x":{"location":"history","status":"Complete","filename":"antigo.bin"}}}`))
+	motor := &fakeEngine{ids: map[string]bool{}, items: []engine.Item{
+		{ID: "go-1", URL: "https://exemplo.com/x#sha256=abc", Status: "downloading", Filename: "x.bin"},
+	}}
+	router := downloadsRouter(t, rust, motor)
+
+	body := `{"urls":["https://mega.nz/file/a","https://exemplo.com/x","https://novo.com/y"]}`
+	rec := do(router, http.MethodPost, "/downloads/known-urls", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var parsed struct {
+		Known map[string]struct {
+			Location string `json:"location"`
+			Status   string `json:"status"`
+			Filename string `json:"filename"`
+		} `json:"known"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	mega := parsed.Known["https://mega.nz/file/a"]
+	if mega.Location != "queue" || mega.Filename != "a.bin" {
+		t.Fatalf("item da fila do Rust devia ficar: %+v", mega)
+	}
+	// O motor tem o mesmo link em queue (sem fragmento); vence o histórico do Rust.
+	motorEntry := parsed.Known["https://exemplo.com/x"]
+	if motorEntry.Location != "queue" || motorEntry.Status != "Downloading" || motorEntry.Filename != "x.bin" {
+		t.Fatalf("fila do motor devia vencer o histórico: %+v", motorEntry)
+	}
+	if _, found := parsed.Known["https://novo.com/y"]; found {
+		t.Fatal("URL desconhecida não devia aparecer")
 	}
 }
 

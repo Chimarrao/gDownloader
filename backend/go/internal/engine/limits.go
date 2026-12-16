@@ -17,6 +17,15 @@ func (s *Service) SetMaxConcurrent(maxConcurrent int) {
 	s.SetLimits(maxConcurrent, global)
 }
 
+// SetGlobalSpeedLimit muda só o teto total de banda, em bytes/s (0 = livre).
+// Mantém o máximo de downloads simultâneos que já estava valendo.
+func (s *Service) SetGlobalSpeedLimit(bytesPerSec uint64) {
+	s.mu.Lock()
+	maxActive := s.maxActive
+	s.mu.Unlock()
+	s.SetLimits(maxActive, bytesPerSec)
+}
+
 // SetLimits aplica o máximo de downloads simultâneos e o teto total de banda.
 // maxConcurrent menor que 1 vira 1, o mesmo piso do Rust. globalBytesPerSec 0
 // deixa a banda livre, e aí vale só o limite de cada download.

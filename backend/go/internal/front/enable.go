@@ -63,6 +63,14 @@ func (f *Front) ApplyMaxConcurrent(maxConcurrent int) {
 	f.motor.SetMaxConcurrent(maxConcurrent)
 }
 
+// ApplySpeedLimit muda só o teto total de banda (bytes/s; 0 = livre).
+func (f *Front) ApplySpeedLimit(bytesPerSec uint64) {
+	if f.motor == nil {
+		return
+	}
+	f.motor.SetGlobalSpeedLimit(bytesPerSec)
+}
+
 func splitProviders(raw string) []string {
 	var names []string
 	for _, name := range strings.Split(raw, ",") {
