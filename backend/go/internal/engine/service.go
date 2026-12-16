@@ -4,14 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
-
-	"gdownloader-go/internal/ws"
 )
 
 // Service guarda a fila na memória e no SQLite.
@@ -31,6 +28,9 @@ type Service struct {
 	torPort uint16
 	// apiBase troca o host de um provider nos testes. O main.go não preenche.
 	apiBase map[string]string
+	// globalBps é o teto total de banda, em bytes/s. 0 não limita.
+	// O valor é dividido entre os downloads ativos.
+	globalBps uint64
 }
 
 // New cria a fila. maxActive 0 vira 3, o mesmo padrão do Rust.
@@ -178,7 +178,10 @@ func (s *Service) run(id string) {
 	}
 	started := time.Now()
 	done, err := transfer(ctx, s.db, nil, planned.fetchURL, snapshot.DestPath, snapshot.ParallelParts, planned.header, func(got, total uint64) {
+		s.pace(id, started, got)
 		s.report(id, got, total, started)
+	}, func(got uint64) {
+		s.pace(id, started, got)
 	})
 	s.finish(id, done, ctx, err)
 }
@@ -269,29 +272,4 @@ func finishStatus(current *Item, ctx context.Context, err error) (*Event, bool) 
 	current.ErrorKind = nil
 	event := newComplete(current.ID, current.DestPath)
 	return &event, true
-}
-
-func (s *Service) publish(event Event) {
-	select {
-	case s.events <- event:
-	default:
-	}
-	// O hub é global. Sem a fila registrada no main, o processo em execução
-	// não emite estes eventos.
-	ws.Broadcast(event)
-}
-
-func filenameFromRequest(req AddRequest) string {
-	if req.Filename != nil && *req.Filename != "" {
-		return *req.Filename
-	}
-	parsed, err := url.Parse(req.URL)
-	if err != nil {
-		return "arquivo"
-	}
-	base := filepath.Base(parsed.Path)
-	if base == "." || base == "/" || base == "" {
-		return "arquivo"
-	}
-	return base
 }

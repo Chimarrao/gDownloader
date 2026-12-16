@@ -19,17 +19,17 @@ import (
 // transfer baixa a URL para dest. Com mais de uma parte e servidor que aceita
 // Range, grava dest.part0, dest.part1... e junta no final. Sem Range, usa um
 // fluxo só. Os nomes batem com o Rust para um parcial poder ser retomado.
-func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL, dest string, partCount uint32, headers http.Header, onProgress ProgressFunc) (uint64, error) {
+func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL, dest string, partCount uint32, headers http.Header, onProgress ProgressFunc, pace func(uint64)) (uint64, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 0}
 	}
 	meta, err := probeTransfer(ctx, client, rawURL, headers)
 	if err != nil || !meta.ranges || meta.size == 0 || partCount < 2 {
-		return Fetch(ctx, client, rawURL, dest, onProgress, headers)
+		return Fetch(ctx, client, rawURL, dest, onProgress, headers, pace)
 	}
 	parts := providers.BuildParts(meta.size, int(partCount))
 	if len(parts) < 2 {
-		return Fetch(ctx, client, rawURL, dest, onProgress, headers)
+		return Fetch(ctx, client, rawURL, dest, onProgress, headers, pace)
 	}
 	key := providers.DirectHTTPProvider{}.DownloadKey(rawURL, dest)
 	if err := dropStaleParts(ctx, database, key, dest, parts, meta.etag, meta.lastModified); err != nil {
@@ -46,8 +46,12 @@ func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL
 			defer group.Done()
 			err := copyPart(partCtx, client, rawURL, partFile(dest, part.Index), part, headers, func(got uint64) {
 				savePart(ctx, database, key, rawURL, meta, part, got)
+				total := sumParts(dest, parts)
+				if pace != nil {
+					pace(total)
+				}
 				if onProgress != nil {
-					onProgress(sumParts(dest, parts), meta.size)
+					onProgress(total, meta.size)
 				}
 			})
 			if err != nil {

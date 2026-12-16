@@ -18,7 +18,7 @@ type ProgressFunc func(done, total uint64)
 
 // Fetch baixa a URL para dest. Se o arquivo já existe, pede Range e continua.
 // Cancelar ctx interrompe a cópia e deixa o parcial no disco para a retomada.
-func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProgress ProgressFunc, headers http.Header) (uint64, error) {
+func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProgress ProgressFunc, headers http.Header, pace func(uint64)) (uint64, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 0}
 	}
@@ -82,6 +82,9 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 				return done, fmt.Errorf("gravar %s: %w", dest, err)
 			}
 			done += uint64(n)
+			if pace != nil {
+				pace(done)
+			}
 			if onProgress != nil && time.Since(lastReport) >= 100*time.Millisecond {
 				onProgress(done, total)
 				lastReport = time.Now()
