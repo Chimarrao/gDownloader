@@ -41,13 +41,13 @@ const progressReportInterval = 120 * time.Millisecond
 
 // ResumeStore simplificado — em Go compartilhamos o mesmo arquivo SQLite em WAL, mas para simplicidade usamos filesystem
 type ResumeStore struct {
-	DBPath      *string
-	DownloadKey string
-	URL         string
-	ETag        *string
+	DBPath       *string
+	DownloadKey  string
+	URL          string
+	ETag         *string
 	LastModified *string
-	mu          sync.Mutex
-	offsets     map[int]uint64
+	mu           sync.Mutex
+	offsets      map[int]uint64
 }
 
 func (p DirectHTTPProvider) Matches(rawURL string) bool {
@@ -233,7 +233,10 @@ func (p DirectHTTPProvider) Probe(client *http.Client, rawURL string, headers ht
 
 func BuildParts(totalBytes uint64, parallelParts int) []PartRange {
 	const minPartSize uint64 = 2 * 1024 * 1024
-	usefulParts := int(totalBytes/minPartSize) + 1
+	// Mesma regra do Rust (direct_http.rs build_parts): floor(total/minPart),
+	// mínimo 1. Isso garante o mesmo número de .partN nas duas pontas, para um
+	// download pausado no Rust continuar no motor Go.
+	usefulParts := int(totalBytes / minPartSize)
 	if usefulParts < 1 {
 		usefulParts = 1
 	}
