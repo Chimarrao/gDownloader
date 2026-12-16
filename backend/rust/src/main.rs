@@ -182,8 +182,12 @@ async fn async_main() -> anyhow::Result<()> {
 
     let listener = tokio::net::TcpListener::bind(format!("{api_host}:{api_port}")).await?;
     let port = listener.local_addr()?.port();
-    // Descoberta para scripts: grava a porta ao lado do banco.
-    std::fs::write(db_parent.join("api-port"), port.to_string()).ok();
+    // Descoberta para scripts: grava a porta ao lado do banco. Quando o Go é a
+    // porta de entrada (GDL_LEGACY_MODE=1), é ELE quem grava o arquivo, com a
+    // porta pública; este processo vira um backend interno e não deve sobrescrever.
+    if std::env::var("GDL_LEGACY_MODE").as_deref() != Ok("1") {
+        std::fs::write(db_parent.join("api-port"), port.to_string()).ok();
+    }
 
     println!(
         "READY:{}",

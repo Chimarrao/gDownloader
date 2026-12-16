@@ -4315,12 +4315,42 @@ async fn update_error(state: &AppState, id: &str, message: &str) {
     });
 }
 
+/// Lê GDL_ENGINE_PROVIDERS: nomes de provider (como gravados na coluna
+/// `provider`, ex.: "PixelDrain") que agora pertencem ao motor Go. A lista é
+/// separada por vírgula; vazia por padrão, e então o Rust cuida de tudo.
+fn engine_owned_providers() -> Vec<String> {
+    parse_provider_list(&env::var("GDL_ENGINE_PROVIDERS").unwrap_or_default())
+}
+
+fn parse_provider_list(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+fn is_engine_owned(provider: &str, owned: &[String]) -> bool {
+    owned.iter().any(|name| name == provider)
+}
+
+/// Tira da lista os downloads cujo provider o motor Go assumiu. Sem isso o
+/// Rust restauraria e agendaria o mesmo arquivo que o Go também está baixando.
+fn without_engine_owned(downloads: Vec<Download>, owned: &[String]) -> Vec<Download> {
+    if owned.is_empty() {
+        return downloads;
+    }
+    downloads
+        .into_iter()
+        .filter(|download| !is_engine_owned(&download.provider, owned))
+        .collect()
+}
+
 /// Carrega downloads interrompidos do SQLite e tenta retomá-los.
 pub async fn recover_downloads_from_db(state: AppState) {
     let downloads = {
         let Ok(db) = state.db.lock() else { return };
         match crate::db::load_all_downloads(&db) {
-            Ok(list) => list,
+            Ok(list) => without_engine_owned(list, &engine_owned_providers()),
             Err(error) => {
                 warn!(
                     target: "gdownloader_backend::downloads",
@@ -5260,6 +5290,25 @@ pub async fn set_tor_required(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_list_ignora_espacos_e_itens_vazios() {
+        assert_eq!(parse_provider_list(""), Vec::<String>::new());
+        assert_eq!(
+            parse_provider_list(" PixelDrain, ,Google Drive ,"),
+            vec!["PixelDrain".to_string(), "Google Drive".to_string()]
+        );
+    }
+
+    #[test]
+    fn so_o_provider_listado_pertence_ao_motor_go() {
+        let owned = parse_provider_list("PixelDrain,Gofile");
+        assert!(is_engine_owned("PixelDrain", &owned));
+        assert!(is_engine_owned("Gofile", &owned));
+        assert!(!is_engine_owned("Mega", &owned));
+        assert!(!is_engine_owned("pixeldrain", &owned), "comparação é exata");
+        assert!(!is_engine_owned("Mega", &[]), "lista vazia: o Rust cuida de tudo");
+    }
 
     fn candidate(id: &str, provider: &str, created_at: u64, priority: i32) -> QueueCandidate {
         QueueCandidate {
