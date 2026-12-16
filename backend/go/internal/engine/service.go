@@ -177,9 +177,9 @@ func (s *Service) run(id string) {
 		return
 	}
 	started := time.Now()
-	done, err := Fetch(ctx, nil, planned.fetchURL, snapshot.DestPath, func(got, total uint64) {
+	done, err := transfer(ctx, s.db, nil, planned.fetchURL, snapshot.DestPath, snapshot.ParallelParts, planned.header, func(got, total uint64) {
 		s.report(id, got, total, started)
-	}, planned.header)
+	})
 	s.finish(id, done, ctx, err)
 }
 
