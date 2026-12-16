@@ -74,7 +74,7 @@ func detectProviderName(rawURL string) string {
 		{[]string{"brfiles.com", "www.brfiles.com"}, "BRFiles"},
 		{[]string{"moondl.com", "www.moondl.com"}, "MoonDL"},
 		{[]string{"akirabox.to", "www.akirabox.to"}, "AkiraBox"},
-		{[]string{"katfile.com", "katfile.ws"}, "Katfile"},
+		{[]string{"katfile.com", "katfile.ws", "katfile.space"}, "Katfile"},
 		{[]string{"onedrive.live.com", "1drv.ms"}, "OneDrive"},
 	}
 	for _, c := range rest {
@@ -564,3 +564,10 @@ func fetchYouTubeInfo(rawURL string, database *sql.DB, cachedThumb *string) (mod
 }
 
 var _ = fmt.Sprintf
+
+// DetectProviderName devolve o nome do provider de uma URL ("PixelDrain",
+// "MediaFire"...) ou "" quando nenhum reconhece. É o mesmo nome gravado na
+// coluna `provider` da tabela downloads.
+func DetectProviderName(rawURL string) string {
+	return detectProviderName(rawURL)
+}

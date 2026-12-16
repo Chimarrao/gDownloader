@@ -31,6 +31,8 @@ type Service struct {
 	// globalBps é o teto total de banda, em bytes/s. 0 não limita.
 	// O valor é dividido entre os downloads ativos.
 	globalBps uint64
+	// owned são os providers que este motor assume (ver SetProviders).
+	owned map[string]bool
 }
 
 // New cria a fila. maxActive 0 vira 3, o mesmo padrão do Rust.
