@@ -51,7 +51,6 @@ export function getGoBinaryPath(): string {
       join(__dirname, '../backend/go/bin', binaryName),
       join(__dirname, '../../out', binaryName),
       join(__dirname, '../out', binaryName),
-      '/tmp/gdownloader-go',
     ]
       .filter((candidate) => existsSync(candidate))
       .sort((left, right) => lstatSync(right).mtimeMs - lstatSync(left).mtimeMs)
