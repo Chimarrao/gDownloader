@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"gdownloader-go/internal/ws"
 )
 
 // Service guarda a fila na memória e no SQLite.
@@ -27,6 +29,8 @@ type Service struct {
 	running   map[string]bool
 	// torPort 0 = o usuário não ligou o Tor. Este campo nunca dispara o processo.
 	torPort uint16
+	// apiBase troca o host de um provider nos testes. O main.go não preenche.
+	apiBase map[string]string
 }
 
 // New cria a fila. maxActive 0 vira 3, o mesmo padrão do Rust.
@@ -45,18 +49,26 @@ func New(database *sql.DB, maxActive int) *Service {
 	}
 }
 
-// Events devolve o canal dos eventos de progresso. A UI ainda não escuta
-// este canal: o WebSocket do processo Rust continua no ar até a troca.
+// Events devolve o canal dos eventos de progresso. O mesmo JSON também
+// vai para o hub /ws. A interface continua no Rust até a fila ser trocada.
 func (s *Service) Events() <-chan Event {
 	return s.events
 }
 
-// Add cria um download HTTP direto e começa a baixar.
+// Add cria um download e começa a baixar. Uma URL /u/id do Pixeldrain
+// baixa o arquivo da API. Lista ainda é recusada.
 func (s *Service) Add(ctx context.Context, req AddRequest) (Item, error) {
 	if req.URL == "" || req.DestDir == "" {
 		return Item{}, fmt.Errorf("url e dest_dir são obrigatórios")
 	}
+	planned, err := s.plan(ctx, req.URL)
+	if err != nil {
+		return Item{}, err
+	}
 	filename := filenameFromRequest(req)
+	if planned.filename != "" && (req.Filename == nil || *req.Filename == "") {
+		filename = planned.filename
+	}
 	now := uint64(time.Now().Unix())
 	retries := uint32(3)
 	if req.MaxRetries != nil {
@@ -69,10 +81,11 @@ func (s *Service) Add(ctx context.Context, req AddRequest) (Item, error) {
 	item := Item{
 		ID:            uuid.NewString(),
 		URL:           req.URL,
-		Provider:      "HTTP",
-		IdentityKey:   "HTTP\n" + req.URL,
+		Provider:      planned.provider,
+		IdentityKey:   planned.identity,
 		Filename:      filename,
 		DestPath:      filepath.Join(req.DestDir, filename),
+		Size:          planned.size,
 		Status:        "pending",
 		MaxRetries:    retries,
 		ParallelParts: parts,
@@ -158,8 +171,13 @@ func (s *Service) run(id string) {
 	_ = Save(context.Background(), s.db, snapshot)
 	s.publish(newStatus(id, "downloading"))
 
+	fetchURL, planErr := s.bytesURL(ctx, snapshot.URL)
+	if planErr != nil {
+		s.finish(id, snapshot.BytesDownloaded, ctx, planErr)
+		return
+	}
 	started := time.Now()
-	done, err := Fetch(ctx, nil, snapshot.URL, snapshot.DestPath, func(got, total uint64) {
+	done, err := Fetch(ctx, nil, fetchURL, snapshot.DestPath, func(got, total uint64) {
 		s.report(id, got, total, started)
 	})
 	s.finish(id, done, ctx, err)
@@ -258,6 +276,9 @@ func (s *Service) publish(event Event) {
 	case s.events <- event:
 	default:
 	}
+	// O hub é global. Sem a fila registrada no main, o processo em execução
+	// não emite estes eventos.
+	ws.Broadcast(event)
 }
 
 func filenameFromRequest(req AddRequest) string {

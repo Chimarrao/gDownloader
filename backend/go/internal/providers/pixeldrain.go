@@ -1,9 +1,12 @@
 package providers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"path/filepath"
 	"strings"
 )
 
@@ -96,4 +99,53 @@ func (p PixelDrainProvider) FetchListInfo(client *http.Client, id string) (map[s
 		return nil, err
 	}
 	return data, nil
+}
+
+// PlanDownload resolve uma URL /u/{id} para o arquivo da API.
+// apiBase vazio usa https://pixeldrain.com. Uma lista não baixa aqui:
+// cada item teria a própria URL e esse passo ainda não existe.
+func (p PixelDrainProvider) PlanDownload(ctx context.Context, client *http.Client, rawURL, apiBase string) (string, uint64, string, error) {
+	target := p.ParseTarget(rawURL)
+	if target == nil || target.ID == "" {
+		return "", 0, "", fmt.Errorf("URL do PixelDrain inválida")
+	}
+	if target.Type == PixelDrainList {
+		return "", 0, "", fmt.Errorf("lista do PixelDrain ainda não baixa arquivo por arquivo")
+	}
+	if client == nil {
+		client = http.DefaultClient
+	}
+	base := strings.TrimRight(strings.TrimSpace(apiBase), "/")
+	if base == "" {
+		base = "https://pixeldrain.com"
+	}
+	infoURL := base + "/api/file/" + url.PathEscape(target.ID) + "/info"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, infoURL, nil)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("montar info do PixelDrain: %w", err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("consultar PixelDrain: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return "", 0, "", fmt.Errorf("pixeldrain file info %d", resp.StatusCode)
+	}
+	var info struct {
+		Name string `json:"name"`
+		Size uint64 `json:"size"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		return "", 0, "", fmt.Errorf("ler info do PixelDrain: %w", err)
+	}
+	return safePixelName(info.Name), info.Size, base + "/api/file/" + url.PathEscape(target.ID), nil
+}
+
+func safePixelName(name string) string {
+	name = filepath.Base(strings.TrimSpace(name))
+	if name == "" || name == "." || name == ".." || name == string(filepath.Separator) {
+		return "arquivo_pixeldrain"
+	}
+	return name
 }
