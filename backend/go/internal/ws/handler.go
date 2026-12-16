@@ -1,3 +1,9 @@
+// Package ws entrega os eventos de download à interface pelo WebSocket /ws.
+//
+// A interface abre UMA conexão com o Go. Por ela chegam os eventos do motor
+// Go e, enquanto o Rust ainda for dono da maior parte da fila, também os
+// eventos do Rust, repassados por aqui. Assim a interface não precisa saber
+// quem está baixando o quê.
 package ws
 
 import (
@@ -10,122 +16,184 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// Portado de backend/src/ws.rs — WebSocket handler para eventos de download
-// Mantém um hub simples com broadcast para múltiplos clientes.
-// Em Go sidecar, não há scheduler de downloads, mas mantemos o canal para compatibilidade
-// e para que a UI possa conectar em Go quando Rust estiver indisponível.
+const (
+	// writeWait é quanto esperamos para entregar uma mensagem a um cliente.
+	writeWait = 5 * time.Second
+	// readWait é quanto esperamos sem ouvir o cliente antes de dar a conexão
+	// por morta. Cada pong renova o prazo.
+	readWait = 60 * time.Second
+	// pingEvery é o intervalo dos pings que mantêm a conexão viva.
+	pingEvery = 30 * time.Second
+	// sendBuffer é quantas mensagens cada cliente pode ter na fila de saída.
+	sendBuffer = 256
+)
 
 var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
-	ReadBufferSize: 1024,
+	CheckOrigin:     func(r *http.Request) bool { return true },
+	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
 }
 
-type Hub struct {
-	mu      sync.RWMutex
-	clients map[*websocket.Conn]bool
-	broadcast chan []byte
+// UpstreamURL devolve o endereço do /ws do Rust, ou "" se ele não está no ar.
+// O main.go preenche; nos testes e sem Rust fica nil e só o motor Go emite.
+var UpstreamURL func() string
+
+// client é uma conexão da interface. Só a goroutine writePump escreve nela,
+// porque a biblioteca não aceita dois escritores ao mesmo tempo.
+type client struct {
+	conn *websocket.Conn
+	send chan []byte
+	once sync.Once
+	done chan struct{}
 }
 
-var globalHub = &Hub{
-	clients: make(map[*websocket.Conn]bool),
-	broadcast: make(chan []byte, 256),
+func newClient(conn *websocket.Conn) *client {
+	return &client{conn: conn, send: make(chan []byte, sendBuffer), done: make(chan struct{})}
 }
 
-func init() {
-	go globalHub.run()
+// close encerra o cliente uma única vez, de qualquer goroutine.
+func (c *client) close() {
+	c.once.Do(func() {
+		close(c.done)
+		_ = c.conn.Close()
+	})
 }
 
-func (h *Hub) run() {
-	for msg := range h.broadcast {
-		h.mu.RLock()
-		for c := range h.clients {
-			// Set write deadline to avoid blocking
-			_ = c.SetWriteDeadline(time.Now().Add(5 * time.Second))
-			if err := c.WriteMessage(websocket.TextMessage, msg); err != nil {
-				// will be cleaned up on next read failure
-				log.Printf("ws broadcast write error: %v", err)
-			}
-		}
-		h.mu.RUnlock()
+// enqueue põe uma mensagem na fila de saída sem travar quem envia.
+// Cliente lento perde mensagem em vez de atrasar todos os outros.
+func (c *client) enqueue(data []byte) {
+	select {
+	case c.send <- data:
+	default:
 	}
 }
 
-func (h *Hub) register(conn *websocket.Conn) {
+// writePump escreve as mensagens da fila e os pings na conexão.
+func (c *client) writePump() {
+	ticker := time.NewTicker(pingEvery)
+	defer ticker.Stop()
+	defer c.close()
+	for {
+		select {
+		case data := <-c.send:
+			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := c.conn.WriteMessage(websocket.TextMessage, data); err != nil {
+				return
+			}
+		case <-ticker.C:
+			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				return
+			}
+		case <-c.done:
+			return
+		}
+	}
+}
+
+// hub guarda os clientes conectados e entrega a todos o que for emitido.
+type hub struct {
+	mu      sync.RWMutex
+	clients map[*client]struct{}
+}
+
+var globalHub = &hub{clients: map[*client]struct{}{}}
+
+func (h *hub) add(c *client) {
 	h.mu.Lock()
-	h.clients[conn] = true
+	h.clients[c] = struct{}{}
 	h.mu.Unlock()
 }
 
-func (h *Hub) unregister(conn *websocket.Conn) {
+func (h *hub) remove(c *client) {
 	h.mu.Lock()
-	delete(h.clients, conn)
+	delete(h.clients, c)
 	h.mu.Unlock()
-	_ = conn.Close()
+	c.close()
 }
 
-// Broadcast envia JSON para todos os clientes conectados
+func (h *hub) broadcast(data []byte) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for c := range h.clients {
+		c.enqueue(data)
+	}
+}
+
+// Broadcast serializa um valor em JSON e o envia a todos os clientes.
 func Broadcast(v interface{}) {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return
 	}
-	select {
-	case globalHub.broadcast <- data:
-	default:
-		// drop if full, like Rust's broadcast with capacity
-	}
+	globalHub.broadcast(data)
 }
 
+// BroadcastRaw envia bytes já prontos a todos os clientes.
 func BroadcastRaw(data []byte) {
-	select {
-	case globalHub.broadcast <- data:
-	default:
-	}
+	globalHub.broadcast(data)
 }
 
-// Handler GET /ws — upgrade para WebSocket
+// Handler atende GET /ws: abre a conexão e a mantém até o cliente sair.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
-		log.Printf("ws upgrade failed: %v", err)
+		log.Printf("ws: falha no upgrade: %v", err)
 		return
 	}
-	globalHub.register(conn)
-	defer globalHub.unregister(conn)
+	c := newClient(conn)
+	globalHub.add(c)
+	defer globalHub.remove(c)
 
-	// Keep connection alive, echo pings, and discard incoming messages (as Rust does)
-	conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+	go c.writePump()
+	relayFromUpstream(c)
+
+	// O Rust ignora o que o cliente manda; o Go também. Só lemos para
+	// detectar a desconexão e renovar o prazo quando chega um pong.
+	_ = conn.SetReadDeadline(time.Now().Add(readWait))
 	conn.SetPongHandler(func(string) error {
-		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-		return nil
+		return conn.SetReadDeadline(time.Now().Add(readWait))
 	})
-	// Ping ticker
+	for {
+		if _, _, err := conn.ReadMessage(); err != nil {
+			return
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(readWait))
+	}
+}
+
+// relayFromUpstream liga o cliente ao /ws do Rust, quando há Rust. Se a
+// ligação com o Rust cair, fecha o cliente de propósito: a interface
+// reconecta sozinha, e voltar a conectar é melhor que ficar numa conexão
+// aberta que nunca mais recebe progresso.
+func relayFromUpstream(c *client) {
+	if UpstreamURL == nil {
+		return
+	}
+	address := UpstreamURL()
+	if address == "" {
+		return
+	}
+	upstream, _, err := websocket.DefaultDialer.Dial(address, nil)
+	if err != nil {
+		log.Printf("ws: não conectou ao backend interno: %v", err)
+		c.close()
+		return
+	}
+	// Quando o cliente sai, fecha a ligação com o Rust: é o que destrava o
+	// ReadMessage da goroutine abaixo.
 	go func() {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
+		<-c.done
+		_ = upstream.Close()
+	}()
+	go func() {
+		defer c.close()
 		for {
-			time.Sleep(30 * time.Second)
-			// check if still registered
-			globalHub.mu.RLock()
-			_, ok := globalHub.clients[conn]
-			globalHub.mu.RUnlock()
-			if !ok {
+			_, data, err := upstream.ReadMessage()
+			if err != nil {
 				return
 			}
-			_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-				return
-			}
+			c.enqueue(data)
 		}
 	}()
-
-	for {
-		_, _, err := conn.ReadMessage()
-		if err != nil {
-			break
-		}
-		// Rust ignores client messages; we do same
-		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-	}
 }
