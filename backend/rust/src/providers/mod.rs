@@ -160,7 +160,6 @@ pub mod moondl;
 pub mod akirabox;
 pub mod archive;
 pub mod katfile;
-pub mod direct_http;
 pub mod mediafire;
 pub mod mega;
 pub mod gofile;
@@ -1156,9 +1155,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if katfile::KatfileProvider::matches(url) {
         return Some(Box::new(katfile::KatfileProvider));
-    }
-    if direct_http::DirectHttpProvider::matches(url) {
-        return Some(Box::new(direct_http::DirectHttpProvider));
     }
     // URL não reconhecida por nenhum provider suportado
     None

@@ -3430,7 +3430,7 @@ async fn rotate_download_tor_route(
 
 async fn refresh_download_tor_exit(state: AppState, id: String, route: DownloadNetworkRoute) {
     let result = tokio::time::timeout(std::time::Duration::from_secs(15), async {
-        let client = <crate::providers::direct_http::DirectHttpProvider as crate::providers::ProviderDefaults>::http_client_with_proxy(
+        let client = <crate::providers::mediafire::MediaFireProvider as crate::providers::ProviderDefaults>::http_client_with_proxy(
             &route.mode,
             &route.proxy_host,
             route.proxy_port,

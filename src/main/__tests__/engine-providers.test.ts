@@ -14,4 +14,9 @@ describe('engineProvidersEnv', () => {
   it('aceita a variável vazia, que desliga o motor mesmo com a lista preenchida', () => {
     expect(engineProvidersEnv({ GDL_ENGINE_PROVIDERS: '' })).toBe('')
   })
+
+  it('liga o Direct HTTP no motor Go', () => {
+    expect(ENGINE_PROVIDERS).toContain('Direct HTTP')
+    expect(engineProvidersEnv({})).toBe('Direct HTTP')
+  })
 })

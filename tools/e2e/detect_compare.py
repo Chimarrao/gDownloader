@@ -125,9 +125,15 @@ try:
     diff=0
     for u in urls:
         a,b=detect(rp,u),detect(gp,u)
-        # exceção documentada: pCloud (Rust sem descritor devolve Unknown/HTTP 200 "Unknown")
+        # Exceções documentadas:
+        # - pCloud: Rust reconhece mas devolve "Unknown" (falta descritor); Go devolve "pCloud".
+        # - Direct HTTP: desde a Etapa 2.2 esse host é do motor Go e saiu do Rust;
+        #   o Rust recusa links soltos http/https com HTTP 400 (esperado).
         if a=="Unknown" and b=="pCloud":
             print(f"~~ rust={a!s:18} go={b!s:18} {u}  (exceção: descritor de pCloud ausente no Rust)")
+            continue
+        if b=="Direct HTTP" and a=="HTTP 400":
+            print(f"~~ rust={a!s:18} go={b!s:18} {u}  (exceção: Direct HTTP é só do motor Go)")
             continue
         flag="  " if a==b else "!!"; diff+= a!=b
         print(f"{flag} rust={a!s:18} go={b!s:18} {u}")

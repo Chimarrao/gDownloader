@@ -46,6 +46,31 @@ func TestRestoreCarregaSoOsProvidersDoMotor(t *testing.T) {
 	}
 }
 
+// Direct HTTP só vale para http/https: um texto solto ou ftp:// não é do motor
+// e precisa continuar indo ao Rust, que responde 400 como sempre fez.
+func TestOwnsURLDirectHTTPApenasHTTPouHTTPS(t *testing.T) {
+	service := New(openEngineDB(t), 1)
+	service.SetProviders([]string{"Direct HTTP"})
+	tests := []struct {
+		name string
+		url  string
+		want bool
+	}{
+		{name: "http direto é do motor", url: "https://exemplo.com/a.zip", want: true},
+		{name: "http sem tls é do motor", url: "http://exemplo.com/a.zip", want: true},
+		{name: "ftp não é do motor", url: "ftp://exemplo.com/a.zip", want: false},
+		{name: "texto solto não é do motor", url: "não é url", want: false},
+		{name: "host do Rust não é do motor", url: "https://mega.nz/file/AbCdEfGh#key", want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := service.OwnsURL(tc.url); got != tc.want {
+				t.Errorf("OwnsURL(%q) = %v, quer %v", tc.url, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestOwnsURLSoParaProviderHabilitado(t *testing.T) {
 	service := New(openEngineDB(t), 1)
 	if service.OwnsURL("https://pixeldrain.com/u/abc") {

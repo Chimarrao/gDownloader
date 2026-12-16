@@ -5,13 +5,12 @@
  * tiver algo, e o Rust deixa de restaurar e agendar esses downloads. Por isso
  * ela vai pelas duas variáveis de ambiente `GDL_ENGINE_PROVIDERS`.
  *
- * Começa vazia: o Rust baixa tudo. Um host só entra aqui depois de baixar tão
- * bem pelo motor quanto baixava pelo Rust (partes paralelas, retomada, limite
- * de velocidade, retentativa, captcha, Tor...), com testes provando.
- *
- * Exemplo: `['PixelDrain', 'Gofile']`.
+ * Um host só entra aqui depois de baixar tão bem pelo motor quanto baixava pelo
+ * Rust (partes paralelas, retomada, limite de velocidade, retentativa, captcha,
+ * Tor...), com testes provando. O primeiro é o "Direct HTTP" (links soltos
+ * http/https), que já saiu do Rust.
  */
-export const ENGINE_PROVIDERS: readonly string[] = []
+export const ENGINE_PROVIDERS: readonly string[] = ['Direct HTTP']
 
 /**
  * Valor de GDL_ENGINE_PROVIDERS para os backends. A variável de ambiente do

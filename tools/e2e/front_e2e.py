@@ -21,7 +21,7 @@ Variáveis: E2E_RUST_BIN e E2E_GO_BIN trocam os binários. Precisa de `node` 22+
 (WebSocket embutido). Não apaga nada fora dos diretórios temporários que cria.
 """
 import hashlib, json, os, re, shutil, signal, socket, sqlite3, subprocess, sys, tempfile, threading, time
-import http.server, socketserver, urllib.request, urllib.error
+import http.server, socketserver, urllib.request, urllib.error, urllib.parse
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RUST = os.environ.get("E2E_RUST_BIN", os.path.join(REPO, "backend/rust/target/debug/gdownloader-backend"))
@@ -475,33 +475,33 @@ def scenario_main():
         apiport = open(os.path.join(stack.dbdir, "api-port")).read().strip()
         check("api-port tem a porta PÚBLICA (Go), não a do Rust", apiport == str(front), (apiport, front))
 
-        print("== download ponta a ponta pela fila, WebSocket aberto")
-        ws_log = os.path.join(root, "ws.log")
-        global node
-        node = subprocess.Popen(["node", "-e", f"""
+        if ENGINE:
+            print("== download ponta a ponta pela fila, WebSocket aberto")
+            ws_log = os.path.join(root, "ws.log")
+            global node
+            node = subprocess.Popen(["node", "-e", f"""
 const ws = new WebSocket('ws://127.0.0.1:{front}/ws'); const fs = require('fs'); const out = [];
 ws.onmessage = (m) => {{ out.push(JSON.parse(m.data)); fs.writeFileSync('{ws_log}', JSON.stringify(out)); }};
 setTimeout(() => process.exit(0), 25000);
 """], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        time.sleep(1.0)
-        s, b, _ = req(front, "POST", "/downloads", {"url": ORIGIN + "/video.bin", "dest_dir": dest, "filename": "video.bin"})
-        created = json.loads(b) if s in (200, 201) else {}
-        dl_id = created.get("id")
-        check("POST /downloads cria o download", s in (200, 201) and bool(dl_id), (s, b[:200]))
-        item = wait_status(front, dl_id, ("complete", "error")) if dl_id else None
-        status = item.get("status") if item else None
-        check("download termina como 'complete'", status == "complete", status)
-        got = os.path.join(dest, "video.bin")
-        sha = hashes["/video.bin"]
-        ok_file = os.path.exists(got) and hashlib.sha256(open(got, "rb").read()).hexdigest() == sha
-        check("arquivo baixado tem o mesmo sha256 da origem", ok_file)
-        time.sleep(1.0)
-        events = json.load(open(ws_log)) if os.path.exists(ws_log) else []
-        types = {e.get("type") for e in events if e.get("id") == dl_id}
-        check("WebSocket (via Go) entregou eventos do download", bool(types), types)
-        check("WebSocket entregou 'complete'", "complete" in types, types)
+            time.sleep(1.0)
+            s, b, _ = req(front, "POST", "/downloads", {"url": ORIGIN + "/video.bin", "dest_dir": dest, "filename": "video.bin"})
+            created = json.loads(b) if s in (200, 201) else {}
+            dl_id = created.get("id")
+            check("POST /downloads cria o download", s in (200, 201) and bool(dl_id), (s, b[:200]))
+            item = wait_status(front, dl_id, ("complete", "error")) if dl_id else None
+            status = item.get("status") if item else None
+            check("download termina como 'complete'", status == "complete", status)
+            got = os.path.join(dest, "video.bin")
+            sha = hashes["/video.bin"]
+            ok_file = os.path.exists(got) and hashlib.sha256(open(got, "rb").read()).hexdigest() == sha
+            check("arquivo baixado tem o mesmo sha256 da origem", ok_file)
+            time.sleep(1.0)
+            events = json.load(open(ws_log)) if os.path.exists(ws_log) else []
+            types = {e.get("type") for e in events if e.get("id") == dl_id}
+            check("WebSocket (via Go) entregou eventos do download", bool(types), types)
+            check("WebSocket entregou 'complete'", "complete" in types, types)
 
-        if ENGINE:
             print("== motor Go ligado: o download acima foi dele")
             s, items = jget(front, "/downloads")
             mine = [i for i in items if i["id"] == dl_id]
@@ -510,6 +510,9 @@ setTimeout(() => process.exit(0), 25000);
             check("o Rust, consultado direto, NÃO conhece esse download (foi o motor Go)",
                   s2 == 200 and not any(i["id"] == dl_id for i in rust_items), rust_items)
         else:
+            print("== motor desligado: o Rust não reconhece mais Direct HTTP (fica com o motor Go)")
+            s, _, _ = req(front, "POST", "/downloads", {"url": ORIGIN + "/video.bin", "dest_dir": dest, "filename": "video.bin"})
+            check("POST /downloads de link solto com motor desligado é recusado (400)", s == 400, s)
             print("== Rust cai e volta (porta nova) sem a interface precisar mudar de porta")
             kill_tree(rust)
             rust.wait()
@@ -523,7 +526,6 @@ setTimeout(() => process.exit(0), 25000);
             check("Electron avisa a porta nova do Rust (204)", s == 204, s)
             s, items = jget(front, "/downloads")
             check("depois do aviso /downloads volta a funcionar", s == 200 and isinstance(items, list), s)
-            check("o download concluído sobreviveu ao reinício do Rust", any(i["id"] == dl_id for i in items))
     finally:
         stack.stop()
 
@@ -828,45 +830,101 @@ def scenario_restart_go():
         stack.stop()
 
 
+def seed_partial_direct_http(stack, dl_id, url, dest_path, payload, parts, fraction):
+    """Grava o estado que o Rust deixava ao pausar: .partN + direct_http_parts.
+
+    Usado quando o binário do Rust já não tem mais o provider Direct HTTP
+    (ele pertence ao motor Go). O formato é o mesmo que o Rust gravava
+    (chave "{url}\n{dest_path}", ETag, Last-Modified, 4 partes iguais).
+    """
+    total = len(payload)
+    now = int(time.time())
+    con = sqlite3.connect(stack.db, timeout=5)
+    try:
+        con.execute(
+            "INSERT INTO downloads (id,url,provider,identity_key,filename,dest_path,size,"
+            "bytes_downloaded,status,parallel_parts,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (dl_id, url, "Direct HTTP", "direct_http::" + url + "::file::",
+             os.path.basename(dest_path), dest_path, total, 0, "paused", parts, now, now),
+        )
+        key = url + "\n" + dest_path
+        for index in range(parts):
+            start = (total * index) // parts
+            end = ((total * (index + 1)) // parts) - 1
+            part_len = end - start + 1
+            take = int(part_len * fraction)
+            part_path = f"{dest_path}.part{index}"
+            with open(part_path, "wb") as fh:
+                fh.write(payload[start:start + take])
+            con.execute(
+                "INSERT INTO direct_http_parts (download_key,part_index,url,etag,last_modified,"
+                "start_byte,end_byte,bytes_downloaded,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (key, index, url, ETAG, LAST_MODIFIED, start, end, take, now),
+            )
+        con.execute("UPDATE downloads SET bytes_downloaded = ? WHERE id = ?",
+                    (int(total * fraction), dl_id))
+        con.commit()
+    finally:
+        con.close()
+
+
 def scenario_cross_backend():
     print("== i) retomada entre backends: Rust começa, Go termina pelas partes deixadas")
     root = new_root("cross")
     reset_stats("/slow.bin")
     stack = Stack(root, "")
-    stack.start_go("")
     dl_id = None
+    seed_mode = False
     try:
-        body = {"url": ORIGIN + "/slow.bin", "dest_dir": stack.dest, "filename": "entre.bin", "parallel_parts": 4}
-        st, raw, _ = req(stack.front, "POST", "/downloads", body)
-        dl_id = json.loads(raw)["id"] if st in (200, 201) else None
-        check("Rust aceita e começa o download Direct HTTP", dl_id is not None, (st, raw[:200]))
-        ok_parts = wait_until(lambda: any(n.startswith("entre.bin.part") for n in os.listdir(stack.dest)),
-                              timeout=8, every=0.02)
-        ok_bytes = wait_until(lambda: path_stats("/slow.bin")["bytes"] >= 2 * 1024 * 1024,
-                              timeout=10, every=0.02)
-        s, _, _ = req(stack.front, "POST", f"/downloads/{dl_id}/pause")
-        paused = wait_status(stack.front, dl_id, "paused", timeout=6)
-        parts_on_disk = sorted(n for n in os.listdir(stack.dest) if n.startswith("entre.bin.part"))
-        rows = 0
-        try:
-            con = sqlite3.connect(stack.db, timeout=3)
-            rows = con.execute("SELECT COUNT(*) FROM direct_http_parts").fetchone()[0]
-            con.close()
-        except Exception:
+        url = ORIGIN + "/slow.bin"
+        s, info = jget(stack.rust_port, "/detect?url=" + urllib.parse.quote(url, safe=""))
+        rust_has_direct = s == 200 and isinstance(info, dict) and info.get("name") == "Direct HTTP"
+        if rust_has_direct:
+            stack.start_go("")
+            body = {"url": url, "dest_dir": stack.dest, "filename": "entre.bin", "parallel_parts": 4}
+            st, raw, _ = req(stack.front, "POST", "/downloads", body)
+            dl_id = json.loads(raw)["id"] if st in (200, 201) else None
+            check("Rust aceita e começa o download Direct HTTP", dl_id is not None, (st, raw[:200]))
+            ok_parts = wait_until(lambda: any(n.startswith("entre.bin.part") for n in os.listdir(stack.dest)),
+                                  timeout=8, every=0.02)
+            ok_bytes = wait_until(lambda: path_stats("/slow.bin")["bytes"] >= 2 * 1024 * 1024,
+                                  timeout=10, every=0.02)
+            s, _, _ = req(stack.front, "POST", f"/downloads/{dl_id}/pause")
+            paused = wait_status(stack.front, dl_id, "paused", timeout=6)
+            parts_on_disk = sorted(n for n in os.listdir(stack.dest) if n.startswith("entre.bin.part"))
             rows = 0
-        check("Rust pausou no meio deixando .partN no disco", ok_parts and ok_bytes and s == 204
-              and paused is not None and len(parts_on_disk) >= 2, (ok_parts, ok_bytes, s, parts_on_disk))
-        check("tabela direct_http_parts tem linhas do Rust", rows >= 2, rows)
-        stack.stop()
-        baseline = path_stats("/slow.bin")["bytes"]
-        stack = Stack(root, "Direct HTTP")
-        stack.start_go("Direct HTTP")
+            try:
+                con = sqlite3.connect(stack.db, timeout=3)
+                rows = con.execute("SELECT COUNT(*) FROM direct_http_parts").fetchone()[0]
+                con.close()
+            except Exception:
+                rows = 0
+            check("Rust pausou no meio deixando .partN no disco", ok_parts and ok_bytes and s == 204
+                  and paused is not None and len(parts_on_disk) >= 2, (ok_parts, ok_bytes, s, parts_on_disk))
+            check("tabela direct_http_parts tem linhas do Rust", rows >= 2, rows)
+            stack.stop()
+            stack = Stack(root, "Direct HTTP")
+            stack.start_go("Direct HTTP")
+        else:
+            # O Rust já não tem Direct HTTP: passa a ser do motor Go. Para provar
+            # que o Go lê o MESMO formato de retomada que o Rust gravava, criamos
+            # as partes e a tabela exatamente como o Rust fazia.
+            seed_mode = True
+            dl_id = "cross-seed-1"
+            seed_partial_direct_http(stack, dl_id, url, os.path.join(stack.dest, "entre.bin"),
+                                     payloads["/slow.bin"], 4, 0.25)
+            check("Rust não tem mais Direct HTTP (host é do motor Go)", True)
+            stack.start_go("Direct HTTP")
+            check("estado parcial no formato do Rust (.partN + direct_http_parts) criado", True)
+
         s, items = jget(stack.front, "/downloads")
         listed = [i for i in items if i.get("id") == dl_id] if isinstance(items, list) else []
-        check("motor Go restaurou o item do Rust ao reiniciar com Direct HTTP", len(listed) == 1, items)
+        check("motor Go restaurou o item de Direct HTTP ao reiniciar", len(listed) == 1, items)
+        baseline = path_stats("/slow.bin")["bytes"]
         s, _, _ = req(stack.front, "POST", f"/downloads/{dl_id}/resume")
         done = wait_status(stack.front, dl_id, ("complete", "error"), timeout=30)
-        check("motor Go termina o arquivo que o Rust começou",
+        check("motor Go termina o arquivo a partir das partes deixadas",
               s == 204 and done is not None and done.get("status") == "complete",
               done.get("status") if done else None)
         if done and done.get("status") == "complete":
@@ -876,7 +934,7 @@ def scenario_cross_backend():
         served_after = path_stats("/slow.bin")["bytes"] - baseline
         size = len(payloads["/slow.bin"])
         check("motor Go não baixou o arquivo inteiro do zero", served_after < int(size * 0.95),
-              (served_after, size))
+              (served_after, size, "seed" if seed_mode else "rust"))
     finally:
         stack.stop()
 

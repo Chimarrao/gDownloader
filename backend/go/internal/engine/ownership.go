@@ -8,10 +8,6 @@ import (
 	"gdownloader-go/internal/providers"
 )
 
-// directHTTPProvider é o nome que o motor usa para uma URL que nenhum host
-// conhecido reconhece: um arquivo servido direto por HTTP.
-const directHTTPProvider = "Direct HTTP"
-
 // SetProviders define quais providers o motor Go assume. Os nomes são os da
 // coluna `provider` do banco (ex.: "PixelDrain"). A lista começa vazia: com
 // ela vazia o motor não recebe nenhum download e o Rust continua dono de
@@ -27,10 +23,13 @@ func (s *Service) SetProviders(names []string) {
 }
 
 // OwnsURL diz se um link novo deve ser baixado por este motor.
+// O nome vem de DetectProviderName, que só devolve "Direct HTTP" para URLs
+// http/https sem host conhecido. Texto solto ou ftp:// (que o /detect também
+// recusa) NÃO são do motor: vão ao Rust, que responde HTTP 400.
 func (s *Service) OwnsURL(rawURL string) bool {
 	name := providers.DetectProviderName(rawURL)
 	if name == "" {
-		name = directHTTPProvider
+		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

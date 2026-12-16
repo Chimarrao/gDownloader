@@ -61,7 +61,7 @@ pub async fn test_proxy(
         .ok()
         .and_then(|db| crate::db::load_public_settings(&db).ok())
         .unwrap_or_default();
-    let client = <crate::providers::direct_http::DirectHttpProvider as crate::providers::ProviderDefaults>::http_client_with_proxy(
+    let client = <crate::providers::mediafire::MediaFireProvider as crate::providers::ProviderDefaults>::http_client_with_proxy(
         &settings.proxy_mode,
         &settings.proxy_host,
         settings.proxy_port,
