@@ -91,6 +91,7 @@ func (s *Service) Add(ctx context.Context, req AddRequest) (Item, error) {
 		ParallelParts: parts,
 		CreatedAt:     now,
 		TorRequired:   req.TorRequired != nil && *req.TorRequired,
+		ExpectedHash:  hashFromFragment(req.URL),
 	}
 	if err := Save(ctx, s.db, item); err != nil {
 		return Item{}, err
@@ -226,6 +227,22 @@ func (s *Service) finish(id string, done uint64, ctx context.Context, err error)
 		return
 	}
 	current.BytesDownloaded = done
+	if err == nil && current.Status != "paused" && current.Status != "cancelled" && !current.IsFolder {
+		path, size, hash := current.DestPath, current.Size, current.ExpectedHash
+		s.mu.Unlock()
+		if hash != nil {
+			s.publish(newStatus(id, "verifying"))
+		}
+		err = checkCompleted(path, size, hash)
+		s.mu.Lock()
+		current = s.items[id]
+		if current == nil {
+			s.mu.Unlock()
+			s.schedule()
+			return
+		}
+		current.BytesDownloaded = done
+	}
 	event, schedule, retryAfter := finishStatus(current, ctx, err)
 	snapshot := *current
 	s.mu.Unlock()
@@ -258,6 +275,9 @@ func finishStatus(current *Item, ctx context.Context, err error) (*Event, bool, 
 	if err != nil {
 		if current.Status == "paused" || current.Status == "pending" || current.Status == "cancelled" {
 			return nil, true, 0
+		}
+		if event, schedule, ok := corruptedStatus(current, err); ok {
+			return event, schedule, 0
 		}
 		return applyFailure(current, err.Error())
 	}

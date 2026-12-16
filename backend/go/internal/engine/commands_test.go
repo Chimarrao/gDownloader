@@ -59,7 +59,7 @@ func TestPrioridadeEscolheQuemComeca(t *testing.T) {
 			if hits != nil {
 				hits.Add(1)
 			}
-			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("x"))
 			select {
 			case <-release:
 			case <-r.Context().Done():
