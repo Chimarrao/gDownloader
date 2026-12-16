@@ -61,6 +61,7 @@ func savePublicSettings(db *sql.DB, s models.PublicSettings) error {
 	return err
 }
 
+// loadSecureSettings (12 linhas) implementa loadSecureSettings (12 linhas) no pacote db, conforme o contrato de db.go.
 func loadSecureSettings(db *sql.DB) (models.SecureSettings, error) {
 	var raw string
 	err := db.QueryRow(`SELECT value FROM app_kv WHERE key='secure_settings'`).Scan(&raw)
@@ -82,11 +83,18 @@ func saveSecureSettings(db *sql.DB, s models.SecureSettings) error {
 
 // Wrapper exportado para handlers
 func LoadPublicSettings(db *sql.DB) (models.PublicSettings, error) { return loadPublicSettings(db) }
+
+// SavePublicSettings grava e public settings no armazenamento ou na fila.
 func SavePublicSettings(db *sql.DB, s models.PublicSettings) error { return savePublicSettings(db, s) }
+
+// LoadSecureSettings carrega secure settings do armazenamento.
 func LoadSecureSettings(db *sql.DB) (models.SecureSettings, error) { return loadSecureSettings(db) }
+
+// SaveSecureSettings grava e secure settings no armazenamento ou na fila.
 func SaveSecureSettings(db *sql.DB, s models.SecureSettings) error { return saveSecureSettings(db, s) }
 
-func GetDBPath(db *sql.DB) *string { return nil }
+// DBPath implementa dBPath no pacote db, conforme o contrato de db.go.
+func DBPath(db *sql.DB) *string { return nil }
 
 // Packages helpers — portado de routes/packages.rs + migrations 9
 func ListPackages(db *sql.DB) ([]models.Package, error) {
@@ -122,11 +130,13 @@ func ListPackages(db *sql.DB) ([]models.Package, error) {
 	return out, nil
 }
 
+// InsertPackage implementa insertPackage no pacote db, conforme o contrato de db.go.
 func InsertPackage(db *sql.DB, p models.Package) error {
 	_, err := db.Exec(`INSERT INTO packages (id, name, color, comment, dest_dir_override, priority, created_at) VALUES (?,?,?,?,?,?,?)`, p.ID, p.Name, p.Color, p.Comment, p.DestDirOverride, p.Priority, int64(p.CreatedAt))
 	return err
 }
 
+// DeletePackage apaga package.
 func DeletePackage(db *sql.DB, id string) error {
 	if _, err := db.Exec(`UPDATE downloads SET package_id = NULL WHERE package_id = ?`, id); err != nil {
 		return err
@@ -135,11 +145,13 @@ func DeletePackage(db *sql.DB, id string) error {
 	return err
 }
 
+// AssignDownloadToPackage implementa assignDownloadToPackage no pacote db, conforme o contrato de db.go.
 func AssignDownloadToPackage(db *sql.DB, packageID, downloadID string) error {
 	_, err := db.Exec(`UPDATE downloads SET package_id = ? WHERE id = ?`, packageID, downloadID)
 	return err
 }
 
+// UnassignDownloadFromPackage implementa unassignDownloadFromPackage no pacote db, conforme o contrato de db.go.
 func UnassignDownloadFromPackage(db *sql.DB, downloadID string) error {
 	_, err := db.Exec(`UPDATE downloads SET package_id = NULL WHERE id = ?`, downloadID)
 	return err
@@ -151,6 +163,7 @@ func InsertInterceptHistory(db *sql.DB, id, url, filename, mimeType string, size
 	return err
 }
 
+// ListInterceptHistory lista intercept history.
 func ListInterceptHistory(db *sql.DB, limit int) ([]map[string]interface{}, error) {
 	rows, err := db.Query(`SELECT id, url, filename, mime_type, size, status, created_at FROM intercept_history ORDER BY created_at DESC LIMIT ?`, limit)
 	if err != nil {
@@ -245,6 +258,7 @@ func LoadCachedFileInfo(db *sql.DB, rawURL string) (*models.CachedFileInfo, erro
 	return &c, nil
 }
 
+// SaveCachedFileInfo grava e cached file info no armazenamento ou na fila.
 func SaveCachedFileInfo(db *sql.DB, url, providerID, name string, size uint64, durationSecs *uint64, mimeType *string, isFolder bool, children *[]models.FileChildInfo, thumbnailURL *string, channelName *string, channelThumbnailURL *string) error {
 	childrenJSON, _ := json.Marshal(children)
 	var mime interface{}
@@ -260,6 +274,7 @@ func SaveCachedFileInfo(db *sql.DB, url, providerID, name string, size uint64, d
 	return err
 }
 
+// FileInfoCacheStats implementa fileInfoCacheStats no pacote db, conforme o contrato de db.go.
 func FileInfoCacheStats(db *sql.DB) (uint64, uint64, error) {
 	var count int64
 	var bytes sql.NullInt64
@@ -277,6 +292,7 @@ func FileInfoCacheStats(db *sql.DB) (uint64, uint64, error) {
 	return uint64(count), b, nil
 }
 
+// ClearFileInfoCache apaga ile info cache.
 func ClearFileInfoCache(db *sql.DB) (uint64, error) {
 	res, err := db.Exec(`DELETE FROM file_info_cache`)
 	if err != nil {
@@ -300,6 +316,7 @@ func boolToInt(b bool) int {
 	return 0
 }
 
+// LoadLegacyMigrations carrega legacy migrations do armazenamento.
 func LoadLegacyMigrations(db *sql.DB) ([]models.LegacyConfigMigration, error) {
 	rows, err := db.Query(`SELECT version, name, applied_at FROM legacy_config_migrations ORDER BY version`)
 	if err != nil {
@@ -321,11 +338,13 @@ func LoadLegacyMigrations(db *sql.DB) ([]models.LegacyConfigMigration, error) {
 	return out, nil
 }
 
+// MarkLegacyMigration implementa markLegacyMigration no pacote db, conforme o contrato de db.go.
 func MarkLegacyMigration(db *sql.DB, version int64, name string) error {
 	_, err := db.Exec(`INSERT INTO legacy_config_migrations(version,name,applied_at) VALUES(?,?,strftime('%s','now')) ON CONFLICT(version) DO NOTHING`, version, name)
 	return err
 }
 
+// ListHistoryHosts lista history hosts.
 func ListHistoryHosts(db *sql.DB) ([]string, error) {
 	rows, err := db.Query(`SELECT DISTINCT host FROM download_history WHERE host != '' ORDER BY host`)
 	if err != nil {
@@ -343,6 +362,7 @@ func ListHistoryHosts(db *sql.DB) ([]string, error) {
 	return out, nil
 }
 
+// ReplaceHistory implementa replaceHistory no pacote db, conforme o contrato de db.go.
 func ReplaceHistory(db *sql.DB, items []models.HistoryItem) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -361,30 +381,34 @@ func ReplaceHistory(db *sql.DB, items []models.HistoryItem) error {
 	return tx.Commit()
 }
 
+// UpsertHistoryItem implementa upsertHistoryItem no pacote db, conforme o contrato de db.go.
 func UpsertHistoryItem(db *sql.DB, h models.HistoryItem) error {
 	_, err := db.Exec(`INSERT INTO download_history(id,url,title,host,thumbnail,date,format_id,output_path,sha256_hash) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url, title=excluded.title, host=excluded.host, thumbnail=excluded.thumbnail, date=excluded.date, format_id=excluded.format_id, output_path=excluded.output_path, sha256_hash=excluded.sha256_hash`,
 		h.ID, h.URL, h.Title, h.Host, h.Thumbnail, h.Date, h.FormatID, h.OutputPath, h.Sha256Hash)
 	return err
 }
 
+// DeleteHistoryItem apaga history item.
 func DeleteHistoryItem(db *sql.DB, id string) error {
 	_, err := db.Exec(`DELETE FROM download_history WHERE id=?`, id)
 	return err
 }
 
+// ClearHistory apaga istory.
 func ClearHistory(db *sql.DB) error {
 	_, err := db.Exec(`DELETE FROM download_history`)
 	return err
 }
 
+// SaveRawSettings grava e raw settings no armazenamento ou na fila.
 func SaveRawSettings(db *sql.DB, key string, raw json.RawMessage) error {
 	_, err := db.Exec(`INSERT INTO app_kv(key,value,updated_at) VALUES(?,?,strftime('%s','now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, key, string(raw))
 	return err
 }
 
-// GetKV/SetKV — acesso genérico à app_kv pra estado simples (ex.: texto bruto
+// KV/SetKV — acesso genérico à app_kv pra estado simples (ex.: texto bruto
 // do Capturador de Links) que não precisa de tabela própria.
-func GetKV(db *sql.DB, key string) (string, bool, error) {
+func KV(db *sql.DB, key string) (string, bool, error) {
 	var value string
 	err := db.QueryRow(`SELECT value FROM app_kv WHERE key=?`, key).Scan(&value)
 	if err == sql.ErrNoRows {
@@ -396,11 +420,13 @@ func GetKV(db *sql.DB, key string) (string, bool, error) {
 	return value, true, nil
 }
 
+// SetKV grava k v no armazenamento ou na fila.
 func SetKV(db *sql.DB, key, value string) error {
 	_, err := db.Exec(`INSERT INTO app_kv(key,value,updated_at) VALUES(?,?,strftime('%s','now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, key, value)
 	return err
 }
 
+// ReplaceHistoryRaw implementa replaceHistoryRaw no pacote db, conforme o contrato de db.go.
 func ReplaceHistoryRaw(db *sql.DB, raw json.RawMessage) error {
 	var items []models.HistoryItem
 	if err := json.Unmarshal(raw, &items); err != nil {
@@ -409,6 +435,7 @@ func ReplaceHistoryRaw(db *sql.DB, raw json.RawMessage) error {
 	return ReplaceHistory(db, items)
 }
 
+// UpsertHistoryItemRaw implementa upsertHistoryItemRaw no pacote db, conforme o contrato de db.go.
 func UpsertHistoryItemRaw(db *sql.DB, raw json.RawMessage) error {
 	var h models.HistoryItem
 	if err := json.Unmarshal(raw, &h); err != nil {

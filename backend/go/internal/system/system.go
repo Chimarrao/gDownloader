@@ -1,3 +1,4 @@
+// Package system informa o uso e a lista de discos.
 package system
 
 import (
@@ -11,6 +12,7 @@ import (
 
 // Portado de backend/src/routes/system.rs — DiskUsage e DiskEntry mantêm mesma forma JSON
 
+// DiskUsage é o tipo de dados de system usado por system.go.
 type DiskUsage struct {
 	Total     uint64 `json:"total"`
 	Available uint64 `json:"available"`
@@ -18,6 +20,7 @@ type DiskUsage struct {
 	Mount     string `json:"mount"`
 }
 
+// DiskEntry é o tipo de dados de system usado por system.go.
 type DiskEntry struct {
 	Name      string `json:"name"`
 	Mount     string `json:"mount"`
@@ -48,6 +51,7 @@ func statvfsUsage(path string) (uint64, uint64, bool) {
 	return total, available, true
 }
 
+// mountPointFor (26 linhas) implementa mountPointFor (26 linhas) no pacote system, conforme o contrato de system.go.
 func mountPointFor(path string) string {
 	// Best-effort: resolve absolute path and try to return its mount via Statfs comparison
 	// Simplificado: retorna "/" se não conseguir resolver melhor
@@ -75,6 +79,7 @@ func mountPointFor(path string) string {
 	return "/"
 }
 
+// indexByte (8 linhas) implementa indexByte (8 linhas) no pacote system, conforme o contrato de system.go.
 func indexByte(s string, c byte) int {
 	for i := 0; i < len(s); i++ {
 		if s[i] == c {
@@ -238,6 +243,7 @@ func ListDisksHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(entries)
 }
 
+// splitLines (14 linhas) implementa splitLines (14 linhas) no pacote system, conforme o contrato de system.go.
 func splitLines(s string) []string {
 	var out []string
 	start := 0
@@ -253,6 +259,7 @@ func splitLines(s string) []string {
 	return out
 }
 
+// splitFields (18 linhas) implementa splitFields (18 linhas) no pacote system, conforme o contrato de system.go.
 func splitFields(s string) []string {
 	var fields []string
 	start := -1

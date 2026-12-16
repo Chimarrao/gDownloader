@@ -58,11 +58,12 @@ func (p GofileProvider) PlanDownload(ctx context.Context, client *http.Client, r
 
 func (p GofileProvider) gofileToken(ctx context.Context, client *http.Client, base string, custom bool) (string, error) {
 	if !custom {
-		return p.GetToken(client)
+		return p.Token(client)
 	}
 	return createGofileToken(ctx, client, base)
 }
 
+// createGofileToken (31 linhas) implementa createGofileToken (31 linhas) no pacote providers, conforme o contrato de gofile_plan.go.
 func createGofileToken(ctx context.Context, client *http.Client, base string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/accounts", nil)
 	if err != nil {
@@ -95,6 +96,7 @@ func createGofileToken(ctx context.Context, client *http.Client, base string) (s
 	return data.Data.Token, nil
 }
 
+// gofileContents (41 linhas) implementa gofileContents (41 linhas) no pacote providers, conforme o contrato de gofile_plan.go.
 func (p GofileProvider) gofileContents(ctx context.Context, client *http.Client, base, token, contentID string) (map[string]interface{}, error) {
 	endpoint := base + "/contents/" + contentID + "?contentFilter=&page=1&pageSize=1000&sortField=name&sortDirection=1"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)

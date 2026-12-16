@@ -72,6 +72,7 @@ func (s *Service) Move(id, destDir string) error {
 	return nil
 }
 
+// cleanupTempArtifacts (19 linhas) implementa cleanupTempArtifacts (19 linhas) no pacote engine, conforme o contrato de files.go.
 func cleanupTempArtifacts(dest string) {
 	_ = os.Remove(dest + ".merging")
 	_ = os.RemoveAll(dest + ".parts")
@@ -92,6 +93,7 @@ func cleanupTempArtifacts(dest string) {
 	}
 }
 
+// removeFinalFile (11 linhas) implementa removeFinalFile (11 linhas) no pacote engine, conforme o contrato de files.go.
 func removeFinalFile(dest string) {
 	info, err := os.Stat(dest)
 	if err != nil {
@@ -104,6 +106,7 @@ func removeFinalFile(dest string) {
 	_ = os.Remove(dest)
 }
 
+// deleteArtifacts (16 linhas) implementa deleteArtifacts (16 linhas) no pacote engine, conforme o contrato de files.go.
 func deleteArtifacts(dest string, _ bool, preserve bool) error {
 	if preserve {
 		return nil
@@ -121,6 +124,7 @@ func deleteArtifacts(dest string, _ bool, preserve bool) error {
 	return os.Remove(dest)
 }
 
+// moveDownloadFiles (26 linhas) implementa moveDownloadFiles (26 linhas) no pacote engine, conforme o contrato de files.go.
 func moveDownloadFiles(oldPath, newPath string) error {
 	base := filepath.Base(oldPath)
 	parent := filepath.Dir(oldPath)
@@ -148,6 +152,7 @@ func moveDownloadFiles(oldPath, newPath string) error {
 	return nil
 }
 
+// moveOneFile (22 linhas) implementa moveOneFile (22 linhas) no pacote engine, conforme o contrato de files.go.
 func moveOneFile(from, to string) error {
 	if err := os.Rename(from, to); err == nil {
 		return nil

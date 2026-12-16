@@ -10,8 +10,10 @@ import (
 
 // Portado de backend/src/providers/moondl.rs
 
+// MoonDLProvider é o tipo de dados de providers usado por moondl.go.
 type MoonDLProvider struct{}
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p MoonDLProvider) Matches(rawURL string) bool {
 	if !HostMatches(rawURL, []string{"moondl.com", "www.moondl.com"}) {
 		return false
@@ -23,6 +25,7 @@ func (p MoonDLProvider) Matches(rawURL string) bool {
 	return moondlLooksLikeCode(segs[0])
 }
 
+// moondlLooksLikeCode (11 linhas) implementa moondlLooksLikeCode (11 linhas) no pacote providers, conforme o contrato de moondl.go.
 func moondlLooksLikeCode(value string) bool {
 	if len(value) < 8 {
 		return false
@@ -35,6 +38,7 @@ func moondlLooksLikeCode(value string) bool {
 	return true
 }
 
+// FileCode implementa fileCode no pacote providers, conforme o contrato de moondl.go.
 func (p MoonDLProvider) FileCode(rawURL string) *string {
 	segs := PathSegments(rawURL)
 	if len(segs) > 0 && moondlLooksLikeCode(segs[0]) {
@@ -49,6 +53,7 @@ func moondlDecodeHTML(value string) string {
 	return strings.TrimSpace(replacer.Replace(value))
 }
 
+// moondlParseHiddenInputs (11 linhas) implementa moondlParseHiddenInputs (11 linhas) no pacote providers, conforme o contrato de moondl.go.
 func moondlParseHiddenInputs(html string) [][2]string {
 	re := regexp.MustCompile(`(?is)<input[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["'][^>]*>`)
 	if re == nil {
@@ -61,6 +66,7 @@ func moondlParseHiddenInputs(html string) [][2]string {
 	return out
 }
 
+// moondlHiddenInput (9 linhas) implementa moondlHiddenInput (9 linhas) no pacote providers, conforme o contrato de moondl.go.
 func moondlHiddenInput(html, name string) *string {
 	for _, kv := range moondlParseHiddenInputs(html) {
 		if kv[0] == name {
@@ -71,6 +77,7 @@ func moondlHiddenInput(html, name string) *string {
 	return nil
 }
 
+// ExtractFilename lê o nome do arquivo no HTML.
 func (p MoonDLProvider) ExtractFilename(html string) *string {
 	if v := moondlHiddenInput(html, "fname"); v != nil && strings.TrimSpace(*v) != "" {
 		return v
@@ -85,6 +92,7 @@ func (p MoonDLProvider) ExtractFilename(html string) *string {
 	return nil
 }
 
+// ExtractSize lê o tamanho do arquivo no HTML.
 func (p MoonDLProvider) ExtractSize(html string) uint64 {
 	patterns := []string{
 		`(?is)File size[^0-9]{0,40}([0-9]+(?:[.,][0-9]+)?\s*(?:KB|MB|GB|TB))`,
@@ -102,6 +110,7 @@ func (p MoonDLProvider) ExtractSize(html string) uint64 {
 	return 0
 }
 
+// ExtractError lê a mensagem de erro que o site devolveu.
 func (p MoonDLProvider) ExtractError(html string) *string {
 	re := regexp.MustCompile(`(?is)<div class="err">\s*(.*?)\s*</div>`)
 	m := re.FindStringSubmatch(html)
@@ -120,11 +129,13 @@ func (p MoonDLProvider) ExtractError(html string) *string {
 	return &msg
 }
 
+// IsPremiumRequiredMessage informa se a condição descrita no nome é verdadeira.
 func (p MoonDLProvider) IsPremiumRequiredMessage(msg string) bool {
 	lower := strings.ToLower(msg)
 	return strings.Contains(lower, "upgrade your account") || strings.Contains(lower, "premium") || strings.Contains(lower, "1000 mb only") || strings.Contains(lower, "download files up to 1000 mb only")
 }
 
+// ExtractWaitSeconds lê o tempo de espera pedido pelo site.
 func (p MoonDLProvider) ExtractWaitSeconds(html string) *uint64 {
 	patterns := []string{
 		`class=["']seconds["'][^>]*>\s*(\d+)\s*<`,
@@ -147,6 +158,7 @@ func (p MoonDLProvider) ExtractWaitSeconds(html string) *uint64 {
 	return nil
 }
 
+// DetectRecaptchaSitekey implementa detectRecaptchaSitekey no pacote providers, conforme o contrato de moondl.go.
 func (p MoonDLProvider) DetectRecaptchaSitekey(html string) *string {
 	re := regexp.MustCompile(`g-recaptcha[^>]+data-sitekey=["']([^"']+)["']`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -155,6 +167,7 @@ func (p MoonDLProvider) DetectRecaptchaSitekey(html string) *string {
 	return nil
 }
 
+// ExtractDirectDownloadURL extrai direct download u r l do conteúdo do site.
 func (p MoonDLProvider) ExtractDirectDownloadURL(html string) *string {
 	patterns := []string{
 		`(?is)href=["'](https?://[^"']+)["'][^>]*id=["']downloadbtn`,
@@ -171,6 +184,7 @@ func (p MoonDLProvider) ExtractDirectDownloadURL(html string) *string {
 	return nil
 }
 
+// ExtractCaptchaToken lê o token de captcha já presente na URL.
 func (p MoonDLProvider) ExtractCaptchaToken(rawURL string) *string {
 	u := ParseURL(rawURL)
 	frag := ""
@@ -191,6 +205,7 @@ func (p MoonDLProvider) ExtractCaptchaToken(rawURL string) *string {
 	return nil
 }
 
+// BuildDownload1Payload monta download1 payload a partir dos dados recebidos.
 func (p MoonDLProvider) BuildDownload1Payload(html, code, referer string) map[string]string {
 	payload := map[string]string{
 		"op":          "download1",
@@ -209,6 +224,7 @@ func (p MoonDLProvider) BuildDownload1Payload(html, code, referer string) map[st
 	return payload
 }
 
+// BuildDownload2Payload monta download2 payload a partir dos dados recebidos.
 func (p MoonDLProvider) BuildDownload2Payload(html, referer string, captchaToken *string) map[string]string {
 	payload := map[string]string{}
 	for _, kv := range moondlParseHiddenInputs(html) {
@@ -227,6 +243,7 @@ func (p MoonDLProvider) BuildDownload2Payload(html, referer string, captchaToken
 	return payload
 }
 
+// IsBinaryDownloadResponse informa se a condição descrita no nome é verdadeira.
 func (p MoonDLProvider) IsBinaryDownloadResponse(resp *http.Response) bool {
 	if resp.Header.Get("Content-Disposition") != "" {
 		return true
@@ -238,11 +255,13 @@ func (p MoonDLProvider) IsBinaryDownloadResponse(resp *http.Response) bool {
 	return !strings.HasPrefix(ct, "text/html") && !strings.HasPrefix(ct, "text/plain") && !strings.HasPrefix(ct, "application/json")
 }
 
+// IsRemovedPage informa se a condição descrita no nome é verdadeira.
 func (p MoonDLProvider) IsRemovedPage(html string) bool {
 	lower := strings.ToLower(html)
 	return strings.Contains(lower, "file was deleted") || strings.Contains(lower, "file not found") || strings.Contains(lower, "404 not found")
 }
 
+// FetchFileInfo busca file info no servidor remoto.
 func (p MoonDLProvider) FetchFileInfo(client *http.Client, rawURL string) (string, uint64, error) {
 	resp, err := client.Get(rawURL)
 	if err != nil {

@@ -10,9 +10,13 @@ import (
 
 // Portado de backend/src/providers/mod.rs — helpers compartilhados
 
+// DefaultUserAgent implementa defaultUserAgent no pacote providers, conforme o contrato de common.go.
 const DefaultUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136 Safari/537.36"
+
+// DefaultAcceptLanguage implementa defaultAcceptLanguage no pacote providers, conforme o contrato de common.go.
 const DefaultAcceptLanguage = "pt-BR,pt;q=0.9,en;q=0.8"
 
+// ProviderCapabilities é o tipo de dados de providers usado por common.go.
 type ProviderCapabilities struct {
 	MaxParallelDownloadsFree     *int    `json:"maxParallelDownloadsFree,omitempty"`
 	RequiresBrowserHelper        bool    `json:"requiresBrowserHelper"`
@@ -24,6 +28,7 @@ type ProviderCapabilities struct {
 	SupportsParallelParts        bool    `json:"supportsParallelParts"`
 }
 
+// ProviderDescriptor é o tipo de dados de providers usado por common.go.
 type ProviderDescriptor struct {
 	ID           string               `json:"id"`
 	Name         string               `json:"name"`
@@ -31,6 +36,7 @@ type ProviderDescriptor struct {
 	Capabilities ProviderCapabilities `json:"capabilities"`
 }
 
+// SanitizeFilename implementa sanitizeFilename no pacote providers, conforme o contrato de common.go.
 func SanitizeFilename(name, fallback string) string {
 	trimmed := strings.TrimSpace(name)
 	candidate := trimmed
@@ -49,6 +55,7 @@ func SanitizeFilename(name, fallback string) string {
 	return strings.TrimSpace(b.String())
 }
 
+// ParseHumanSize interpreta human size e devolve o valor estruturado.
 func ParseHumanSize(value string) uint64 {
 	normalized := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(value), ",", "."))
 	re := regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)\s*(B|KB|MB|GB|TB)`)
@@ -73,6 +80,7 @@ func ParseHumanSize(value string) uint64 {
 	return uint64(num * mult)
 }
 
+// ParseURL interpreta u r l e devolve o valor estruturado.
 func ParseURL(raw string) *url.URL {
 	clean := strings.Split(raw, "#")[0]
 	u, err := url.Parse(clean)
@@ -82,6 +90,7 @@ func ParseURL(raw string) *url.URL {
 	return u
 }
 
+// HostMatches implementa hostMatches no pacote providers, conforme o contrato de common.go.
 func HostMatches(raw string, hosts []string) bool {
 	u := ParseURL(raw)
 	if u == nil {
@@ -96,6 +105,7 @@ func HostMatches(raw string, hosts []string) bool {
 	return false
 }
 
+// PathSegments implementa pathSegments no pacote providers, conforme o contrato de common.go.
 func PathSegments(raw string) []string {
 	u := ParseURL(raw)
 	if u == nil {
@@ -117,6 +127,7 @@ func ProviderID(name string) string {
 	return providerIDFromName(name)
 }
 
+// providerIDFromName (48 linhas) implementa providerIDFromName (48 linhas) no pacote providers, conforme o contrato de common.go.
 func providerIDFromName(name string) string {
 	switch name {
 	case "Mega":
@@ -166,6 +177,7 @@ func providerIDFromName(name string) string {
 	}
 }
 
+// capabilitiesForProviderName (34 linhas) implementa capabilitiesForProviderName (34 linhas) no pacote providers, conforme o contrato de common.go.
 func capabilitiesForProviderName(name string) ProviderCapabilities {
 	switch name {
 	case "BRFiles":
@@ -201,6 +213,7 @@ func capabilitiesForProviderName(name string) ProviderCapabilities {
 	}
 }
 
+// ExtractWaitSecondsFromText extrai wait seconds from text do conteúdo do site.
 func ExtractWaitSecondsFromText(value string) *uint64 {
 	lower := strings.ToLower(value)
 	patterns := []struct {
@@ -240,6 +253,7 @@ func ExtractWaitSecondsFromText(value string) *uint64 {
 func intPtr(v int) *int       { return &v }
 func u64Ptr(v uint64) *uint64 { return &v }
 
+// AllProviderDescriptors implementa allProviderDescriptors no pacote providers, conforme o contrato de common.go.
 func AllProviderDescriptors() []ProviderDescriptor {
 	names := []struct {
 		name  string

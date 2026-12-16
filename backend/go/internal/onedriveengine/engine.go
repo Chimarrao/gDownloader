@@ -121,6 +121,7 @@ func parseSPLength(s string) uint64 {
 	return n
 }
 
+// apiGet (21 linhas) implementa apiGet (21 linhas) no pacote main, conforme o contrato de engine.go.
 func apiGet(client *http.Client, siteBase, endpoint string) (*spListResponse, error) {
 	req, err := http.NewRequest("GET", siteBase+endpoint, nil)
 	if err != nil {
@@ -188,9 +189,9 @@ func listRecursive(client *http.Client, siteBase, relPath, rootBase string) ([]C
 	return out, nil
 }
 
-// GetFileInfo resolve nome da pasta raiz + lista completa e achatada de
+// FileInfo resolve nome da pasta raiz + lista completa e achatada de
 // arquivos (com tamanho total), usada pela prévia no Capturador de Links.
-func GetFileInfo(rawURL string) (name string, totalSize uint64, children []ChildInfo, err error) {
+func FileInfo(rawURL string) (name string, totalSize uint64, children []ChildInfo, err error) {
 	client, err := newClient()
 	if err != nil {
 		return "", 0, nil, err
@@ -216,6 +217,7 @@ func GetFileInfo(rawURL string) (name string, totalSize uint64, children []Child
 
 // --- Motor de download (jobs em background, consultados por polling) ---
 
+// Job é o tipo de dados de main usado por engine.go.
 type Job struct {
 	mu              sync.Mutex
 	Status          string // running|done|error
@@ -233,6 +235,7 @@ type Job struct {
 	CurrentTotal    int64
 }
 
+// JobSnapshot é o tipo de dados de main usado por engine.go.
 type JobSnapshot struct {
 	Status          string
 	BytesDownloaded int64
@@ -244,6 +247,7 @@ type JobSnapshot struct {
 	CurrentTotal    int64
 }
 
+// snapshot (14 linhas) implementa snapshot (14 linhas) no pacote main, conforme o contrato de engine.go.
 func (j *Job) snapshot() JobSnapshot {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -272,6 +276,7 @@ func (j *Job) addBytes(n int64) {
 	j.BytesDownloaded += n
 }
 
+// setCurrentFile (8 linhas) implementa setCurrentFile (8 linhas) no pacote main, conforme o contrato de engine.go.
 func (j *Job) setCurrentFile(path, filename string, total int64) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -304,7 +309,8 @@ var (
 	jobs   = map[string]*Job{}
 )
 
-func GetJob(id string) *Job {
+// JobByID implementa jobByID no pacote main, conforme o contrato de engine.go.
+func JobByID(id string) *Job {
 	jobsMu.Lock()
 	defer jobsMu.Unlock()
 	return jobs[id]
@@ -320,6 +326,7 @@ func GetJob(id string) *Job {
 // de um só, com tamanho/velocidade errados pro outro).
 var jobSeq uint64
 
+// StartDownload controla o ciclo de vida de download.
 func StartDownload(rawURL, destPath string, selectedChildren []string) string {
 	id := fmt.Sprintf("od-%d-%d", time.Now().UnixNano(), atomic.AddUint64(&jobSeq, 1))
 	job := &Job{Status: "running"}
@@ -336,6 +343,7 @@ func StartDownload(rawURL, destPath string, selectedChildren []string) string {
 	return id
 }
 
+// runDownload (52 linhas) implementa runDownload (52 linhas) no pacote main, conforme o contrato de engine.go.
 func runDownload(job *Job, rawURL, destPath string, selected map[string]bool) {
 	client, err := newClient()
 	if err != nil {
@@ -389,6 +397,7 @@ func runDownload(job *Job, rawURL, destPath string, selected map[string]bool) {
 	job.finish()
 }
 
+// downloadOneFile (80 linhas) implementa downloadOneFile (80 linhas) no pacote main, conforme o contrato de engine.go.
 func downloadOneFile(client *http.Client, siteBase, destPath string, c ChildInfo, job *Job) error {
 	target := filepath.Join(destPath, filepath.FromSlash(c.Path))
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -482,13 +491,14 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+// FileInfoHandler implementa fileInfoHandler no pacote main, conforme o contrato de engine.go.
 func FileInfoHandler(w http.ResponseWriter, r *http.Request) {
 	rawURL := r.URL.Query().Get("url")
 	if strings.TrimSpace(rawURL) == "" {
 		writeErr(w, http.StatusBadRequest, "url obrigatório")
 		return
 	}
-	name, size, children, err := GetFileInfo(rawURL)
+	name, size, children, err := FileInfo(rawURL)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
@@ -507,6 +517,7 @@ type startDownloadRequest struct {
 	SelectedChildren []string `json:"selectedChildren"`
 }
 
+// StartDownloadHandler controla o ciclo de vida de download handler.
 func StartDownloadHandler(w http.ResponseWriter, r *http.Request) {
 	var req startDownloadRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -521,9 +532,10 @@ func StartDownloadHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"jobId": id})
 }
 
+// JobStatusHandler implementa jobStatusHandler no pacote main, conforme o contrato de engine.go.
 func JobStatusHandler(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/onedrive/jobs/")
-	job := GetJob(id)
+	job := JobByID(id)
 	if job == nil {
 		writeErr(w, http.StatusNotFound, "job não encontrado")
 		return

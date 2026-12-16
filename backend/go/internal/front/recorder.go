@@ -18,14 +18,17 @@ func newRecorder() *recorder {
 	return &recorder{header: http.Header{}}
 }
 
+// Header implementa header no pacote front, conforme o contrato de recorder.go.
 func (r *recorder) Header() http.Header { return r.header }
 
+// WriteHeader escreve header na resposta.
 func (r *recorder) WriteHeader(status int) {
 	if r.status == 0 {
 		r.status = status
 	}
 }
 
+// Write escreve os dados na resposta.
 func (r *recorder) Write(data []byte) (int, error) {
 	if r.status == 0 {
 		r.status = http.StatusOK

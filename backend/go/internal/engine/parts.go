@@ -87,6 +87,7 @@ type probeResult struct {
 	lastModified string
 }
 
+// probeTransfer (16 linhas) implementa probeTransfer (16 linhas) no pacote engine, conforme o contrato de parts.go.
 func probeTransfer(ctx context.Context, client *http.Client, rawURL string, headers http.Header) (probeResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
 	if err != nil {
@@ -104,6 +105,7 @@ func probeTransfer(ctx context.Context, client *http.Client, rawURL string, head
 	return readProbe(resp), nil
 }
 
+// probeRange (17 linhas) implementa probeRange (17 linhas) no pacote engine, conforme o contrato de parts.go.
 func probeRange(ctx context.Context, client *http.Client, rawURL string, headers http.Header) (probeResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -122,6 +124,7 @@ func probeRange(ctx context.Context, client *http.Client, rawURL string, headers
 	return readProbe(resp), nil
 }
 
+// readProbe (16 linhas) implementa readProbe (16 linhas) no pacote engine, conforme o contrato de parts.go.
 func readProbe(resp *http.Response) probeResult {
 	result := probeResult{
 		etag:         resp.Header.Get("ETag"),
@@ -139,6 +142,7 @@ func readProbe(resp *http.Response) probeResult {
 	return result
 }
 
+// copyPart (57 linhas) implementa copyPart (57 linhas) no pacote engine, conforme o contrato de parts.go.
 func copyPart(ctx context.Context, client *http.Client, rawURL, path string, part providers.PartRange, headers http.Header, onChunk func(uint64)) error {
 	var already uint64
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
@@ -197,6 +201,7 @@ func copyPart(ctx context.Context, client *http.Client, rawURL, path string, par
 	}
 }
 
+// savePart (16 linhas) implementa savePart (16 linhas) no pacote engine, conforme o contrato de parts.go.
 func savePart(ctx context.Context, database *sql.DB, key, rawURL string, meta probeResult, part providers.PartRange, got uint64) {
 	if database == nil {
 		return
@@ -214,6 +219,7 @@ func savePart(ctx context.Context, database *sql.DB, key, rawURL string, meta pr
 	)
 }
 
+// dropStaleParts (29 linhas) implementa dropStaleParts (29 linhas) no pacote engine, conforme o contrato de parts.go.
 func dropStaleParts(ctx context.Context, database *sql.DB, key, dest string, parts []providers.PartRange, etag, lastModified string) error {
 	if database == nil {
 		return nil
@@ -251,6 +257,7 @@ func clearParts(ctx context.Context, database *sql.DB, key string) {
 	_, _ = database.ExecContext(ctx, `DELETE FROM direct_http_parts WHERE download_key = ?`, key)
 }
 
+// sumParts (10 linhas) implementa sumParts (10 linhas) no pacote engine, conforme o contrato de parts.go.
 func sumParts(dest string, parts []providers.PartRange) uint64 {
 	var total uint64
 	for _, part := range parts {

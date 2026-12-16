@@ -155,6 +155,7 @@ func torRequiredMessage(enabled bool) string {
 	return "Tor obrigatório: desativado para este download"
 }
 
+// restart (42 linhas) implementa restart (42 linhas) no pacote engine, conforme o contrato de actions.go.
 func (s *Service) restart(id string, deleteExisting, resetProgress bool) error {
 	s.mu.Lock()
 	item := s.items[id]
@@ -198,6 +199,7 @@ func (s *Service) restart(id string, deleteExisting, resetProgress bool) error {
 	return nil
 }
 
+// update (12 linhas) implementa update (12 linhas) no pacote engine, conforme o contrato de actions.go.
 func (s *Service) update(id string, change func(*Item), kind, message string) error {
 	s.mu.Lock()
 	item := s.items[id]
@@ -211,6 +213,7 @@ func (s *Service) update(id string, change func(*Item), kind, message string) er
 	return s.persist(id, snapshot, snapshot.Status, kind, message)
 }
 
+// take (14 linhas) implementa take (14 linhas) no pacote engine, conforme o contrato de actions.go.
 func (s *Service) take(id string, allow func(*Item) error) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -226,6 +229,7 @@ func (s *Service) take(id string, allow func(*Item) error) (string, error) {
 	return dest, nil
 }
 
+// persist (8 linhas) implementa persist (8 linhas) no pacote engine, conforme o contrato de actions.go.
 func (s *Service) persist(id string, item Item, status, kind, message string) error {
 	if err := Save(context.Background(), s.db, item); err != nil {
 		return err
@@ -239,6 +243,7 @@ func (s *Service) record(id, kind, message string) {
 	_ = insertEvent(context.Background(), s.db, id, kind, message)
 }
 
+// waitIdle (12 linhas) implementa waitIdle (12 linhas) no pacote engine, conforme o contrato de actions.go.
 func (s *Service) waitIdle(id string) {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -252,6 +257,7 @@ func (s *Service) waitIdle(id string) {
 	}
 }
 
+// seed (13 linhas) implementa seed (13 linhas) no pacote engine, conforme o contrato de actions.go.
 func (s *Service) seed(item Item) {
 	if item.Status == "" {
 		item.Status = "pending"

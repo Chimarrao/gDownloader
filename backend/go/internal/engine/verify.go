@@ -16,6 +16,7 @@ type checkError struct {
 	msg string
 }
 
+// Error implementa error no pacote engine, conforme o contrato de verify.go.
 func (e *checkError) Error() string { return e.msg }
 
 // checkCompleted olha o arquivo depois da cópia. Sem hash esperado, só a
@@ -41,6 +42,7 @@ func checkCompleted(path string, size uint64, hash *ExpectedHash) error {
 	return &checkError{msg: fmt.Sprintf("Hash inválido (%s): esperado %s, obtido %s", strings.ToUpper(hash.Algorithm), result.Expected, result.Actual)}
 }
 
+// corruptedStatus (16 linhas) implementa corruptedStatus (16 linhas) no pacote engine, conforme o contrato de verify.go.
 func corruptedStatus(current *Item, err error) (*Event, bool, bool) {
 	var bad *checkError
 	if !errors.As(err, &bad) {

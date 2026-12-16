@@ -1,3 +1,4 @@
+// Package health atende GET /health.
 package health
 
 import (

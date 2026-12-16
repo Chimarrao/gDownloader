@@ -15,16 +15,20 @@ import (
 
 // Portado de backend/src/providers/mediafire.rs
 
+// MediaFireProvider é o tipo de dados de providers usado por mediafire.go.
 type MediaFireProvider struct{}
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p MediaFireProvider) Matches(rawURL string) bool {
 	return HostMatches(rawURL, []string{"mediafire.com", "www.mediafire.com"})
 }
 
+// IsFolderURL informa se a condição descrita no nome é verdadeira.
 func (p MediaFireProvider) IsFolderURL(rawURL string) bool {
 	return strings.Contains(rawURL, "/folder/")
 }
 
+// ExtractFolderKey extrai folder key do conteúdo do site.
 func (p MediaFireProvider) ExtractFolderKey(rawURL string) *string {
 	pos := strings.Index(rawURL, "/folder/")
 	if pos < 0 {
@@ -44,6 +48,7 @@ func (p MediaFireProvider) ExtractFolderKey(rawURL string) *string {
 	return &key
 }
 
+// ExtractSelectedSubfolderKey extrai selected subfolder key do conteúdo do site.
 func (p MediaFireProvider) ExtractSelectedSubfolderKey(rawURL string) *string {
 	parts := strings.Split(rawURL, "#")
 	if len(parts) < 2 {
@@ -56,6 +61,7 @@ func (p MediaFireProvider) ExtractSelectedSubfolderKey(rawURL string) *string {
 	return &fragment
 }
 
+// ExtractFilenameFromURL extrai filename from u r l do conteúdo do site.
 func (p MediaFireProvider) ExtractFilenameFromURL(rawURL string) *string {
 	pos := strings.Index(rawURL, "/file/")
 	if pos < 0 {
@@ -82,6 +88,7 @@ func (p MediaFireProvider) ExtractFilenameFromURL(rawURL string) *string {
 var downloadButtonRe = regexp.MustCompile(`id="downloadButton"[^>]*href="([^"]+)"`)
 var anchorRe = regexp.MustCompile(`<a[^>]+href="([^"]+)"`)
 
+// ExtractDirectLink encontra o link direto de download no HTML.
 func (p MediaFireProvider) ExtractDirectLink(html string) *string {
 	if m := downloadButtonRe.FindStringSubmatch(html); len(m) > 1 {
 		if strings.HasPrefix(m[1], "http") {
@@ -107,6 +114,7 @@ func (p MediaFireProvider) ExtractDirectLink(html string) *string {
 	return nil
 }
 
+// ResolveDirectDownloadURL resolve direct download u r l até o endereço final.
 func (p MediaFireProvider) ResolveDirectDownloadURL(client *http.Client, pageURL string) (string, error) {
 	resp, err := client.Get(pageURL)
 	if err != nil {
@@ -122,6 +130,7 @@ func (p MediaFireProvider) ResolveDirectDownloadURL(client *http.Client, pageURL
 	return "", fmt.Errorf("Link de download não encontrado na página do MediaFire")
 }
 
+// FetchFolderInfo busca folder info no servidor remoto.
 func (p MediaFireProvider) FetchFolderInfo(client *http.Client, folderKey string) (map[string]interface{}, error) {
 	u := fmt.Sprintf("https://www.mediafire.com/api/1.4/folder/get_info.php?folder_key=%s&response_format=json", folderKey)
 	resp, err := client.Get(u)
@@ -136,6 +145,7 @@ func (p MediaFireProvider) FetchFolderInfo(client *http.Client, folderKey string
 	return data, nil
 }
 
+// FetchFolderFiles busca folder files no servidor remoto.
 func (p MediaFireProvider) FetchFolderFiles(client *http.Client, folderKey string) ([]map[string]interface{}, error) {
 	var files []map[string]interface{}
 	chunk := 1
@@ -169,6 +179,7 @@ func (p MediaFireProvider) FetchFolderFiles(client *http.Client, folderKey strin
 	return files, nil
 }
 
+// ResolveEffectiveFolderKey resolve effective folder key até o endereço final.
 func (p MediaFireProvider) ResolveEffectiveFolderKey(client *http.Client, rawURL string) (string, error) {
 	rootKey := p.ExtractFolderKey(rawURL)
 	if rootKey == nil {
@@ -203,6 +214,7 @@ func (p MediaFireProvider) ResolveEffectiveFolderKey(client *http.Client, rawURL
 	return *rootKey, nil
 }
 
+// FetchFolderSubfolders busca folder subfolders no servidor remoto.
 func (p MediaFireProvider) FetchFolderSubfolders(client *http.Client, folderKey string) ([]map[string]interface{}, error) {
 	var folders []map[string]interface{}
 	chunk := 1
@@ -250,6 +262,7 @@ type mediafireEntry struct {
 	sourceURL string
 }
 
+// collectFolderEntries (50 linhas) implementa collectFolderEntries (50 linhas) no pacote providers, conforme o contrato de mediafire.go.
 func (p MediaFireProvider) collectFolderEntries(client *http.Client, folderKey, prefix string) ([]mediafireEntry, error) {
 	type pendingFolder struct {
 		key    string
@@ -373,6 +386,7 @@ func (p MediaFireProvider) FileInfo(rawURL string) (models.FileInfo, error) {
 	return models.FileInfo{Filename: filename, Size: size, MimeType: mimePtr, IsFolder: false}, nil
 }
 
+// probeMediaFireSize (33 linhas) implementa probeMediaFireSize (33 linhas) no pacote providers, conforme o contrato de mediafire.go.
 func probeMediaFireSize(client *http.Client, directURL string) (uint64, string) {
 	req, err := http.NewRequest(http.MethodHead, directURL, nil)
 	if err != nil {

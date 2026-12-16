@@ -20,29 +20,34 @@ import (
 
 // Portado de backend/src/providers/youtube.rs — 100% compatible
 
+// YouTubeProvider é o tipo de dados de providers usado por youtube.go.
 type YouTubeProvider struct{}
 
+// SyntheticProgressTotal implementa syntheticProgressTotal no pacote providers, conforme o contrato de youtube.go.
 const SyntheticProgressTotal uint64 = 10_000
 
 // --- Ytdlp structs — mirror Rust Deserialize structs ---
 
+// YtdlpInfo é o tipo de dados de providers usado por youtube.go.
 type YtdlpInfo struct {
-	ID         *string       `json:"id"`
-	Title      *string       `json:"title"`
-	Thumbnail  *string       `json:"thumbnail"`
-	Duration   *float64      `json:"duration"`
-	WebpageURL *string       `json:"webpage_url"`
-	Entries    *[]YtdlpEntry `json:"entries"`
+	ID         *string        `json:"id"`
+	Title      *string        `json:"title"`
+	Thumbnail  *string        `json:"thumbnail"`
+	Duration   *float64       `json:"duration"`
+	WebpageURL *string        `json:"webpage_url"`
+	Entries    *[]YtdlpEntry  `json:"entries"`
 	Formats    *[]YtdlpFormat `json:"formats"`
-	Uploader   *string       `json:"uploader"`
-	ChannelID  *string       `json:"channel_id"`
+	Uploader   *string        `json:"uploader"`
+	ChannelID  *string        `json:"channel_id"`
 }
 
+// YtdlpChannelInfo é o tipo de dados de providers usado por youtube.go.
 type YtdlpChannelInfo struct {
 	Thumbnail *string `json:"thumbnail"`
 	Title     *string `json:"title"`
 }
 
+// YtdlpEntry é o tipo de dados de providers usado por youtube.go.
 type YtdlpEntry struct {
 	ID         *string  `json:"id"`
 	Title      *string  `json:"title"`
@@ -52,42 +57,44 @@ type YtdlpEntry struct {
 	Thumbnail  *string  `json:"thumbnail"`
 }
 
+// YtdlpFormat é o tipo de dados de providers usado por youtube.go.
 type YtdlpFormat struct {
-	FormatID      *string  `json:"format_id"`
-	Ext           *string  `json:"ext"`
-	Resolution    *string  `json:"resolution"`
-	Width         *uint64  `json:"width"`
-	Height        *uint64  `json:"height"`
-	FPS           *float64 `json:"fps"`
-	Filesize      *uint64  `json:"filesize"`
-	FilesizeApprox *uint64 `json:"filesize_approx"`
-	VCodec        *string  `json:"vcodec"`
-	ACodec        *string  `json:"acodec"`
-	TBR           *float64 `json:"tbr"`
-	FormatNote    *string  `json:"format_note"`
+	FormatID       *string  `json:"format_id"`
+	Ext            *string  `json:"ext"`
+	Resolution     *string  `json:"resolution"`
+	Width          *uint64  `json:"width"`
+	Height         *uint64  `json:"height"`
+	FPS            *float64 `json:"fps"`
+	Filesize       *uint64  `json:"filesize"`
+	FilesizeApprox *uint64  `json:"filesize_approx"`
+	VCodec         *string  `json:"vcodec"`
+	ACodec         *string  `json:"acodec"`
+	TBR            *float64 `json:"tbr"`
+	FormatNote     *string  `json:"format_note"`
 }
 
 // DownloadContext mirrors Rust crate::providers::DownloadContext (subset relevant for youtube)
 type DownloadContext struct {
-	DbPath                      *string
-	ProxyMode                   string
-	ProxyHost                   string
-	ProxyPort                   uint16
-	ProxyUsername               *string
-	ProxyPassword               *string
-	YoutubeUseCookies           bool
-	YoutubeCookieBrowser        string
-	YoutubeCookiesFile          string
-	YoutubeMergeFormat          string
-	YoutubeDownloadSubs         bool
-	YoutubeSubLangs             string
-	YoutubeEmbedSubs            bool
-	YoutubeSplitChapters        bool
-	YoutubeDownloadPack         bool
-	RequestHeaders              map[string]string
-	CachedChannelThumbnailURL   *string
+	DbPath                    *string
+	ProxyMode                 string
+	ProxyHost                 string
+	ProxyPort                 uint16
+	ProxyUsername             *string
+	ProxyPassword             *string
+	YoutubeUseCookies         bool
+	YoutubeCookieBrowser      string
+	YoutubeCookiesFile        string
+	YoutubeMergeFormat        string
+	YoutubeDownloadSubs       bool
+	YoutubeSubLangs           string
+	YoutubeEmbedSubs          bool
+	YoutubeSplitChapters      bool
+	YoutubeDownloadPack       bool
+	RequestHeaders            map[string]string
+	CachedChannelThumbnailURL *string
 }
 
+// DefaultDownloadContext implementa defaultDownloadContext no pacote providers, conforme o contrato de youtube.go.
 func DefaultDownloadContext() DownloadContext {
 	return DownloadContext{
 		ProxyMode:            "none",
@@ -135,6 +142,7 @@ func cleanURL(raw string) string {
 	return strings.TrimSpace(parts[0])
 }
 
+// fragmentValue (29 linhas) implementa fragmentValue (29 linhas) no pacote providers, conforme o contrato de youtube.go.
 func fragmentValue(rawURL, key string) *string {
 	idx := strings.Index(rawURL, "#")
 	if idx < 0 {
@@ -165,6 +173,7 @@ func fragmentValue(rawURL, key string) *string {
 	return nil
 }
 
+// selectedFormat (11 linhas) implementa selectedFormat (11 linhas) no pacote providers, conforme o contrato de youtube.go.
 func selectedFormat(selectedChildren *[]string) *string {
 	if selectedChildren == nil {
 		return nil
@@ -177,6 +186,7 @@ func selectedFormat(selectedChildren *[]string) *string {
 	return nil
 }
 
+// resolveFormatSelector (13 linhas) implementa resolveFormatSelector (13 linhas) no pacote providers, conforme o contrato de youtube.go.
 func resolveFormatSelector(format string) string {
 	trimmed := strings.TrimSpace(format)
 	if trimmed == "" {
@@ -191,6 +201,7 @@ func resolveFormatSelector(format string) string {
 	return trimmed
 }
 
+// selectedValue (11 linhas) implementa selectedValue (11 linhas) no pacote providers, conforme o contrato de youtube.go.
 func selectedValue(selectedChildren *[]string, key string) *string {
 	if selectedChildren == nil {
 		return nil
@@ -203,6 +214,7 @@ func selectedValue(selectedChildren *[]string, key string) *string {
 	return nil
 }
 
+// selectedFlag (12 linhas) implementa selectedFlag (12 linhas) no pacote providers, conforme o contrato de youtube.go.
 func selectedFlag(selectedChildren *[]string, key string) bool {
 	v := selectedValue(selectedChildren, key)
 	if v == nil {
@@ -216,6 +228,7 @@ func selectedFlag(selectedChildren *[]string, key string) bool {
 	}
 }
 
+// normalizeMergeFormat (9 linhas) implementa normalizeMergeFormat (9 linhas) no pacote providers, conforme o contrato de youtube.go.
 func normalizeMergeFormat(value string) *string {
 	normalized := strings.ToLower(strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(value), ".")))
 	switch normalized {
@@ -226,6 +239,7 @@ func normalizeMergeFormat(value string) *string {
 	}
 }
 
+// selectedPlaylistURLs (16 linhas) implementa selectedPlaylistURLs (16 linhas) no pacote providers, conforme o contrato de youtube.go.
 func selectedPlaylistURLs(selectedChildren *[]string) *[]string {
 	if selectedChildren == nil {
 		return nil
@@ -243,6 +257,7 @@ func selectedPlaylistURLs(selectedChildren *[]string) *[]string {
 	return &urls
 }
 
+// outputTemplate (12 linhas) implementa outputTemplate (12 linhas) no pacote providers, conforme o contrato de youtube.go.
 func outputTemplate(destPath string, outputIsFolder bool) string {
 	if !outputIsFolder {
 		return destPath
@@ -260,6 +275,7 @@ func chapterOutputTemplate(destPath string) string {
 	return filepath.Join(destPath, "%(title)s - %(section_number)03d %(section_title)s.%(ext)s")
 }
 
+// formatLabel (53 linhas) implementa formatLabel (53 linhas) no pacote providers, conforme o contrato de youtube.go.
 func formatLabel(f YtdlpFormat) string {
 	id := "best"
 	if f.FormatID != nil && *f.FormatID != "" {
@@ -314,6 +330,7 @@ func formatLabel(f YtdlpFormat) string {
 	return strings.Join(filtered, " · ")
 }
 
+// resolutionLabel (19 linhas) implementa resolutionLabel (19 linhas) no pacote providers, conforme o contrato de youtube.go.
 func resolutionLabel(f YtdlpFormat) string {
 	var base string
 	if f.Width != nil && f.Height != nil && *f.Width > 0 && *f.Height > 0 {
@@ -334,6 +351,7 @@ func resolutionLabel(f YtdlpFormat) string {
 	return base + fps
 }
 
+// formatSize (20 linhas) implementa formatSize (20 linhas) no pacote providers, conforme o contrato de youtube.go.
 func formatSize(f YtdlpFormat, durationSecs uint64) uint64 {
 	if f.Filesize != nil {
 		return *f.Filesize
@@ -355,6 +373,7 @@ func formatSize(f YtdlpFormat, durationSecs uint64) uint64 {
 	return 0
 }
 
+// bestAudioFormat (39 linhas) implementa bestAudioFormat (39 linhas) no pacote providers, conforme o contrato de youtube.go.
 func bestAudioFormat(formats []YtdlpFormat, durationSecs uint64) *YtdlpFormat {
 	var best *YtdlpFormat
 	for i := range formats {
@@ -395,6 +414,7 @@ func bestAudioFormat(formats []YtdlpFormat, durationSecs uint64) *YtdlpFormat {
 	return best
 }
 
+// bestVideoFormat (50 linhas) implementa bestVideoFormat (50 linhas) no pacote providers, conforme o contrato de youtube.go.
 func bestVideoFormat(formats []YtdlpFormat, durationSecs uint64) *YtdlpFormat {
 	var best *YtdlpFormat
 	for i := range formats {
@@ -446,6 +466,7 @@ func bestVideoFormat(formats []YtdlpFormat, durationSecs uint64) *YtdlpFormat {
 	return best
 }
 
+// buildFormatChildren (118 linhas) implementa buildFormatChildren (118 linhas) no pacote providers, conforme o contrato de youtube.go.
 func buildFormatChildren(rawURL string, formats []YtdlpFormat, durationSecs uint64) []models.FileChildInfo {
 	bestVideo := bestVideoFormat(formats, durationSecs)
 	bestAudio := bestAudioFormat(formats, durationSecs)
@@ -473,12 +494,12 @@ func buildFormatChildren(rawURL string, formats []YtdlpFormat, durationSecs uint
 
 	children := []models.FileChildInfo{
 		{
-			Filename:  fmt.Sprintf("Melhor qualidade - %s", bestResolution),
-			Size:      bestSize,
-			MimeType:  strPtr("video/*"),
-			IsFolder:  false,
-			Path:      strPtr("bestvideo+bestaudio"),
-			SourceURL: strPtr(fmt.Sprintf("%s#ytdlp_format=%s", clean, encodedBest)),
+			Filename:        fmt.Sprintf("Melhor qualidade - %s", bestResolution),
+			Size:            bestSize,
+			MimeType:        strPtr("video/*"),
+			IsFolder:        false,
+			Path:            strPtr("bestvideo+bestaudio"),
+			SourceURL:       strPtr(fmt.Sprintf("%s#ytdlp_format=%s", clean, encodedBest)),
 			BytesDownloaded: u64Ptr(0),
 			SpeedBps:        u64Ptr(0),
 			EtaSecs:         u64Ptr(0),
@@ -550,12 +571,12 @@ func buildFormatChildren(rawURL string, formats []YtdlpFormat, durationSecs uint
 			mime = "audio/*"
 		}
 		children = append(children, models.FileChildInfo{
-			Filename:  formatLabel(f),
-			Size:      formatSize(f, durationSecs),
-			MimeType:  strPtr(mime),
-			IsFolder:  false,
-			Path:      strPtr(id),
-			SourceURL: strPtr(fmt.Sprintf("%s#ytdlp_format=%s", clean, encode(resolved))),
+			Filename:        formatLabel(f),
+			Size:            formatSize(f, durationSecs),
+			MimeType:        strPtr(mime),
+			IsFolder:        false,
+			Path:            strPtr(id),
+			SourceURL:       strPtr(fmt.Sprintf("%s#ytdlp_format=%s", clean, encode(resolved))),
 			BytesDownloaded: u64Ptr(0),
 			SpeedBps:        u64Ptr(0),
 			EtaSecs:         u64Ptr(0),
@@ -565,6 +586,7 @@ func buildFormatChildren(rawURL string, formats []YtdlpFormat, durationSecs uint
 	return children
 }
 
+// encodeFragment (13 linhas) implementa encodeFragment (13 linhas) no pacote providers, conforme o contrato de youtube.go.
 func encodeFragment(s string) string {
 	// Mimic Rust urlencoding::encode — percent-encode all except ALPHA / DIGIT / "-" / "_" / "." / "~"
 	var b strings.Builder
@@ -579,6 +601,7 @@ func encodeFragment(s string) string {
 	return b.String()
 }
 
+// playlistEntryURL (18 linhas) implementa playlistEntryURL (18 linhas) no pacote providers, conforme o contrato de youtube.go.
 func playlistEntryURL(entry YtdlpEntry) *string {
 	if entry.WebpageURL != nil && *entry.WebpageURL != "" {
 		return entry.WebpageURL
@@ -598,6 +621,7 @@ func playlistEntryURL(entry YtdlpEntry) *string {
 	return nil
 }
 
+// isChannelURL (18 linhas) implementa isChannelURL (18 linhas) no pacote providers, conforme o contrato de youtube.go.
 func isChannelURL(rawURL string) bool {
 	parsed := ParseURL(rawURL)
 	if parsed == nil {
@@ -617,6 +641,7 @@ func isChannelURL(rawURL string) bool {
 		strings.HasSuffix(lower, "/streams")
 }
 
+// channelLimit (39 linhas) implementa channelLimit (39 linhas) no pacote providers, conforme o contrato de youtube.go.
 func channelLimit(rawURL string) *uint32 {
 	if v := fragmentValue(rawURL, "ytdlp_channel_limit"); v != nil {
 		if n, err := strconv.ParseUint(*v, 10, 32); err == nil {
@@ -665,6 +690,7 @@ func isSessionRequiredError(err error) bool {
 	return strings.Contains(msg, "sessão válida") || strings.Contains(msg, "session") || strings.Contains(msg, "sign in") || strings.Contains(msg, "confirm you're not a bot") || strings.Contains(msg, "cookies") || strings.Contains(msg, "confirm you") || strings.Contains(msg, "bot")
 }
 
+// infoWithCookiesRetry (34 linhas) implementa infoWithCookiesRetry (34 linhas) no pacote providers, conforme o contrato de youtube.go.
 func infoWithCookiesRetry(cleanURL string, isPlaylist bool, limit *uint32, ctx *DownloadContext) (*YtdlpInfo, error) {
 	info, err := readInfoSeparated(cleanURL, isPlaylist, limit, ctx)
 	if err != nil && isSessionRequiredError(err) {
@@ -700,6 +726,7 @@ func infoWithCookiesRetry(cleanURL string, isPlaylist bool, limit *uint32, ctx *
 	return info, err
 }
 
+// isPublicEntry (15 linhas) implementa isPublicEntry (15 linhas) no pacote providers, conforme o contrato de youtube.go.
 func isPublicEntry(entry YtdlpEntry) bool {
 	title := ""
 	if entry.Title != nil {
@@ -716,6 +743,7 @@ func isPublicEntry(entry YtdlpEntry) bool {
 	return playlistEntryURL(entry) != nil
 }
 
+// applyCookiesArgs (15 linhas) implementa applyCookiesArgs (15 linhas) no pacote providers, conforme o contrato de youtube.go.
 func applyCookiesArgs(args *[]string, ctx DownloadContext) {
 	if !ctx.YoutubeUseCookies {
 		return
@@ -732,6 +760,7 @@ func applyCookiesArgs(args *[]string, ctx DownloadContext) {
 	*args = append(*args, browser)
 }
 
+// applyProxyArgs (32 linhas) implementa applyProxyArgs (32 linhas) no pacote providers, conforme o contrato de youtube.go.
 func applyProxyArgs(args *[]string, ctx DownloadContext) {
 	var proxy string
 	switch ctx.ProxyMode {
@@ -765,6 +794,7 @@ func applyProxyArgs(args *[]string, ctx DownloadContext) {
 	}
 }
 
+// readInfo (50 linhas) implementa readInfo (50 linhas) no pacote providers, conforme o contrato de youtube.go.
 func readInfo(ctx context.Context, rawURL string, flatPlaylist bool, playlistEnd *uint32, dctx *DownloadContext) (*YtdlpInfo, error) {
 	var args []string
 	if dctx != nil {
@@ -819,6 +849,7 @@ func readInfo(ctx context.Context, rawURL string, flatPlaylist bool, playlistEnd
 // readInfoStrict uses separate stdout/stderr like Rust to give better errors — we keep alternate impl for non-combined.
 // But above Combined suffices. We'll keep helper to re-issue with correct exec if JSON parse fails due to interleaving.
 
+// readInfoSeparated (39 linhas) implementa readInfoSeparated (39 linhas) no pacote providers, conforme o contrato de youtube.go.
 func readInfoSeparated(rawURL string, flatPlaylist bool, playlistEnd *uint32, dctx *DownloadContext) (*YtdlpInfo, error) {
 	var args []string
 	if dctx != nil {
@@ -859,8 +890,14 @@ func readInfoSeparated(rawURL string, flatPlaylist bool, playlistEnd *uint32, dc
 	return &info, nil
 }
 
-func ytMin(a, b int) int { if a < b { return a }; return b }
+func ytMin(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
 
+// readChannelInfo (15 linhas) implementa readChannelInfo (15 linhas) no pacote providers, conforme o contrato de youtube.go.
 func readChannelInfo(channelID string) *YtdlpChannelInfo {
 	channelURL := fmt.Sprintf("https://www.youtube.com/channel/%s", channelID)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -930,12 +967,12 @@ func (p YouTubeProvider) InfoFor(rawURL string, dctx *DownloadContext) (models.F
 				pathPtr = &idCopy
 			}
 			children = append(children, models.FileChildInfo{
-				Filename:  filename,
-				Size:      0,
-				MimeType:  strPtr("video/*"),
-				IsFolder:  false,
-				Path:      pathPtr,
-				SourceURL: src,
+				Filename:        filename,
+				Size:            0,
+				MimeType:        strPtr("video/*"),
+				IsFolder:        false,
+				Path:            pathPtr,
+				SourceURL:       src,
 				BytesDownloaded: u64Ptr(0),
 				SpeedBps:        u64Ptr(0),
 				EtaSecs:         u64Ptr(0),
@@ -1037,18 +1074,19 @@ func (p YouTubeProvider) InfoFor(rawURL string, dctx *DownloadContext) (models.F
 	}, nil
 }
 
-// GetFileInfo is convenience wrapper without context (like Rust Provider::get_file_info)
-func (p YouTubeProvider) GetFileInfo(rawURL string) (models.FileInfo, error) {
+// FileInfo is convenience wrapper without context (like Rust Provider::get_file_info)
+func (p YouTubeProvider) FileInfo(rawURL string) (models.FileInfo, error) {
 	return p.InfoFor(rawURL, nil)
 }
 
-// GetFileInfoWithContext mirrors Rust Provider::get_file_info_with_context
-func (p YouTubeProvider) GetFileInfoWithContext(rawURL string, ctx DownloadContext) (models.FileInfo, error) {
+// FileInfoWithContext mirrors Rust Provider::get_file_info_with_context
+func (p YouTubeProvider) FileInfoWithContext(rawURL string, ctx DownloadContext) (models.FileInfo, error) {
 	return p.InfoFor(rawURL, &ctx)
 }
 
 // --- Download helpers ---
 
+// parseSpeedBps (27 linhas) implementa parseSpeedBps (27 linhas) no pacote providers, conforme o contrato de youtube.go.
 func parseSpeedBps(value string) uint64 {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" || trimmed == "N/A" || trimmed == "--" {
@@ -1077,6 +1115,7 @@ func parseSpeedBps(value string) uint64 {
 	return uint64(num*mult + 0.5)
 }
 
+// parseEtaSecs (25 linhas) implementa parseEtaSecs (25 linhas) no pacote providers, conforme o contrato de youtube.go.
 func parseEtaSecs(value string) uint64 {
 	v := strings.TrimSpace(value)
 	if v == "" || v == "N/A" || v == "--" {
@@ -1103,6 +1142,7 @@ func parseEtaSecs(value string) uint64 {
 	}
 }
 
+// parseProgress (28 linhas) implementa parseProgress (28 linhas) no pacote providers, conforme o contrato de youtube.go.
 func parseProgress(line string) *YouTubeProgressUpdate {
 	// Rust regex: GDLPROG\s*([0-9.]+)%\s+(.+?)\s+(\S+)\s*$
 	re := regexp.MustCompile(`GDLPROG\s*([0-9.]+)%\s+(.+?)\s+(\S+)\s*$`)
@@ -1132,6 +1172,7 @@ func parseProgress(line string) *YouTubeProgressUpdate {
 	}
 }
 
+// phaseBounds (13 linhas) implementa phaseBounds (13 linhas) no pacote providers, conforme o contrato de youtube.go.
 func phaseBounds(phaseCount uint32, hasSplitMedia bool) (uint64, uint64) {
 	if !hasSplitMedia {
 		return 0, 9500
@@ -1146,6 +1187,7 @@ func phaseBounds(phaseCount uint32, hasSplitMedia bool) (uint64, uint64) {
 	}
 }
 
+// phaseProgress (10 linhas) implementa phaseProgress (10 linhas) no pacote providers, conforme o contrato de youtube.go.
 func phaseProgress(downloaded uint64, phaseCount uint32, hasSplitMedia bool) uint64 {
 	base, span := phaseBounds(phaseCount, hasSplitMedia)
 	if span == 0 {
@@ -1645,6 +1687,7 @@ func maxU64(a, b uint64) uint64 {
 	return b
 }
 
+// outputSize (62 linhas) implementa outputSize (62 linhas) no pacote providers, conforme o contrato de youtube.go.
 func outputSize(destPath string, startedAt time.Time) uint64 {
 	info, err := os.Stat(destPath)
 	if err == nil {
@@ -1708,6 +1751,7 @@ func outputSize(destPath string, startedAt time.Time) uint64 {
 	return newestSize
 }
 
+// hasVideoOutput (28 linhas) implementa hasVideoOutput (28 linhas) no pacote providers, conforme o contrato de youtube.go.
 func hasVideoOutput(destPath string) bool {
 	videoExts := map[string]bool{"mp4": true, "mkv": true, "webm": true, "mov": true, "avi": true, "m4v": true}
 	checkIsVideo := func(p string) bool {
@@ -1745,21 +1789,76 @@ func statusPtr(s models.DownloadStatus) *models.DownloadStatus { return &s }
 
 // Exposed helpers for testing — wrappers around private funcs to allow external test access via same package
 
+// CleanURL implementa cleanURL no pacote providers, conforme o contrato de youtube.go.
 func (p YouTubeProvider) CleanURL(raw string) string { return cleanURL(raw) }
+
+// FragmentValue implementa fragmentValue no pacote providers, conforme o contrato de youtube.go.
 func (p YouTubeProvider) FragmentValue(rawURL, key string) *string { return fragmentValue(rawURL, key) }
-func (p YouTubeProvider) ResolveFormatSelector(format string) string { return resolveFormatSelector(format) }
-func (p YouTubeProvider) NormalizeMergeFormat(value string) *string { return normalizeMergeFormat(value) }
+
+// ResolveFormatSelector resolve format selector até o endereço final.
+func (p YouTubeProvider) ResolveFormatSelector(format string) string {
+	return resolveFormatSelector(format)
+}
+
+// NormalizeMergeFormat implementa normalizeMergeFormat no pacote providers, conforme o contrato de youtube.go.
+func (p YouTubeProvider) NormalizeMergeFormat(value string) *string {
+	return normalizeMergeFormat(value)
+}
+
+// SelectedFormat implementa selectedFormat no pacote providers, conforme o contrato de youtube.go.
 func (p YouTubeProvider) SelectedFormat(children *[]string) *string { return selectedFormat(children) }
-func (p YouTubeProvider) SelectedValue(children *[]string, key string) *string { return selectedValue(children, key) }
-func (p YouTubeProvider) SelectedFlag(children *[]string, key string) bool { return selectedFlag(children, key) }
-func (p YouTubeProvider) SelectedPlaylistURLs(children *[]string) *[]string { return selectedPlaylistURLs(children) }
-func (p YouTubeProvider) OutputTemplate(dest string, isFolder bool) string { return outputTemplate(dest, isFolder) }
-func (p YouTubeProvider) ChapterOutputTemplate(dest string) string { return chapterOutputTemplate(dest) }
+
+// SelectedValue implementa selectedValue no pacote providers, conforme o contrato de youtube.go.
+func (p YouTubeProvider) SelectedValue(children *[]string, key string) *string {
+	return selectedValue(children, key)
+}
+
+// SelectedFlag implementa selectedFlag no pacote providers, conforme o contrato de youtube.go.
+func (p YouTubeProvider) SelectedFlag(children *[]string, key string) bool {
+	return selectedFlag(children, key)
+}
+
+// SelectedPlaylistURLs implementa selectedPlaylistURLs no pacote providers, conforme o contrato de youtube.go.
+func (p YouTubeProvider) SelectedPlaylistURLs(children *[]string) *[]string {
+	return selectedPlaylistURLs(children)
+}
+
+// OutputTemplate implementa outputTemplate no pacote providers, conforme o contrato de youtube.go.
+func (p YouTubeProvider) OutputTemplate(dest string, isFolder bool) string {
+	return outputTemplate(dest, isFolder)
+}
+
+// ChapterOutputTemplate implementa chapterOutputTemplate no pacote providers, conforme o contrato de youtube.go.
+func (p YouTubeProvider) ChapterOutputTemplate(dest string) string {
+	return chapterOutputTemplate(dest)
+}
+
+// IsChannelURL informa se a condição descrita no nome é verdadeira.
 func (p YouTubeProvider) IsChannelURL(raw string) bool { return isChannelURL(raw) }
+
+// ChannelLimit implementa channelLimit no pacote providers, conforme o contrato de youtube.go.
 func (p YouTubeProvider) ChannelLimit(raw string) *uint32 { return channelLimit(raw) }
+
+// ParseSpeedBps interpreta speed bps e devolve o valor estruturado.
 func (p YouTubeProvider) ParseSpeedBps(v string) uint64 { return parseSpeedBps(v) }
+
+// ParseEtaSecs interpreta eta secs e devolve o valor estruturado.
 func (p YouTubeProvider) ParseEtaSecs(v string) uint64 { return parseEtaSecs(v) }
-func (p YouTubeProvider) ParseProgress(line string) *YouTubeProgressUpdate { return parseProgress(line) }
-func (p YouTubeProvider) PhaseBounds(c uint32, hasSplit bool) (uint64, uint64) { return phaseBounds(c, hasSplit) }
-func (p YouTubeProvider) PhaseProgress(d uint64, c uint32, hasSplit bool) uint64 { return phaseProgress(d, c, hasSplit) }
+
+// ParseProgress interpreta progress e devolve o valor estruturado.
+func (p YouTubeProvider) ParseProgress(line string) *YouTubeProgressUpdate {
+	return parseProgress(line)
+}
+
+// PhaseBounds implementa phaseBounds no pacote providers, conforme o contrato de youtube.go.
+func (p YouTubeProvider) PhaseBounds(c uint32, hasSplit bool) (uint64, uint64) {
+	return phaseBounds(c, hasSplit)
+}
+
+// PhaseProgress implementa phaseProgress no pacote providers, conforme o contrato de youtube.go.
+func (p YouTubeProvider) PhaseProgress(d uint64, c uint32, hasSplit bool) uint64 {
+	return phaseProgress(d, c, hasSplit)
+}
+
+// MergeProgress implementa mergeProgress no pacote providers, conforme o contrato de youtube.go.
 func (p YouTubeProvider) MergeProgress(hasSplit bool) uint64 { return mergeProgress(hasSplit) }

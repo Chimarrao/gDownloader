@@ -7,6 +7,7 @@ import (
 	"gdownloader-go/internal/ws"
 )
 
+// publish (9 linhas) implementa publish (9 linhas) no pacote engine, conforme o contrato de names.go.
 func (s *Service) publish(event Event) {
 	select {
 	case s.events <- event:
@@ -17,6 +18,7 @@ func (s *Service) publish(event Event) {
 	ws.Broadcast(event)
 }
 
+// filenameFromRequest (14 linhas) implementa filenameFromRequest (14 linhas) no pacote engine, conforme o contrato de names.go.
 func filenameFromRequest(req AddRequest) string {
 	if req.Filename != nil && *req.Filename != "" {
 		return *req.Filename

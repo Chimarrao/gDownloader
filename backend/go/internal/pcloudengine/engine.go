@@ -46,6 +46,7 @@ func Matches(rawURL string) bool {
 	return strings.Contains(u.Path, "/publink/show") && u.Query().Get("code") != ""
 }
 
+// extractCode (11 linhas) implementa extractCode (11 linhas) no pacote main, conforme o contrato de engine.go.
 func extractCode(rawURL string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -58,6 +59,7 @@ func extractCode(rawURL string) (string, error) {
 	return code, nil
 }
 
+// ChildInfo é o tipo de dados de main usado por engine.go.
 type ChildInfo struct {
 	Filename  string `json:"filename"`
 	Size      uint64 `json:"size"`
@@ -77,7 +79,7 @@ type pcloudItem struct {
 }
 
 type publinkData struct {
-	Result   int    `json:"result"`
+	Result   int `json:"result"`
 	Metadata struct {
 		Name     string       `json:"name"`
 		IsFolder bool         `json:"isfolder"`
@@ -87,6 +89,7 @@ type publinkData struct {
 
 var publinkDataRe = regexp.MustCompile(`(?s)var publinkData\s*=\s*(\{.*?\});`)
 
+// fetchPublinkData (30 linhas) implementa fetchPublinkData (30 linhas) no pacote main, conforme o contrato de engine.go.
 func fetchPublinkData(code string) (*publinkData, error) {
 	pageURL := fmt.Sprintf("https://u.pcloud.link/publink/show?code=%s", url.QueryEscape(code))
 	req, err := http.NewRequest("GET", pageURL, nil)
@@ -118,6 +121,7 @@ func fetchPublinkData(code string) (*publinkData, error) {
 	return &data, nil
 }
 
+// flattenItems (21 linhas) implementa flattenItems (21 linhas) no pacote main, conforme o contrato de engine.go.
 func flattenItems(items []pcloudItem, prefix string) []ChildInfo {
 	var out []ChildInfo
 	for _, item := range items {
@@ -140,9 +144,9 @@ func flattenItems(items []pcloudItem, prefix string) []ChildInfo {
 	return out
 }
 
-// GetFileInfo resolve nome da pasta raiz + lista completa e achatada de
+// FileInfo resolve nome da pasta raiz + lista completa e achatada de
 // arquivos (com tamanho total), usada pela prévia no Capturador de Links.
-func GetFileInfo(rawURL string) (name string, totalSize uint64, children []ChildInfo, err error) {
+func FileInfo(rawURL string) (name string, totalSize uint64, children []ChildInfo, err error) {
 	code, err := extractCode(rawURL)
 	if err != nil {
 		return "", 0, nil, err
@@ -198,6 +202,7 @@ func resolveDownloadURL(code string, fileID string) (string, error) {
 // --- Motor de download (mesmo padrão do onedriveengine: jobs em background,
 // consultados por polling pelo Rust) ---
 
+// Job é o tipo de dados de main usado por engine.go.
 type Job struct {
 	mu              sync.Mutex
 	Status          string
@@ -210,6 +215,7 @@ type Job struct {
 	CurrentTotal    int64
 }
 
+// JobSnapshot é o tipo de dados de main usado por engine.go.
 type JobSnapshot struct {
 	Status          string
 	BytesDownloaded int64
@@ -221,6 +227,7 @@ type JobSnapshot struct {
 	CurrentTotal    int64
 }
 
+// snapshot (14 linhas) implementa snapshot (14 linhas) no pacote main, conforme o contrato de engine.go.
 func (j *Job) snapshot() JobSnapshot {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -261,6 +268,7 @@ func (j *Job) finish() {
 	j.Status = "done"
 }
 
+// setCurrentFile (8 linhas) implementa setCurrentFile (8 linhas) no pacote main, conforme o contrato de engine.go.
 func (j *Job) setCurrentFile(path, filename string, total int64) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -282,12 +290,14 @@ var (
 	jobSeq uint64
 )
 
-func GetJob(id string) *Job {
+// JobByID implementa jobByID no pacote main, conforme o contrato de engine.go.
+func JobByID(id string) *Job {
 	jobsMu.Lock()
 	defer jobsMu.Unlock()
 	return jobs[id]
 }
 
+// StartDownload controla o ciclo de vida de download.
 func StartDownload(rawURL, destPath string, selectedChildren []string) string {
 	id := fmt.Sprintf("pc-%d-%d", time.Now().UnixNano(), atomic.AddUint64(&jobSeq, 1))
 	job := &Job{Status: "running"}
@@ -304,6 +314,7 @@ func StartDownload(rawURL, destPath string, selectedChildren []string) string {
 	return id
 }
 
+// runDownload (48 linhas) implementa runDownload (48 linhas) no pacote main, conforme o contrato de engine.go.
 func runDownload(job *Job, rawURL, destPath string, selected map[string]bool) {
 	code, err := extractCode(rawURL)
 	if err != nil {
@@ -353,6 +364,7 @@ func runDownload(job *Job, rawURL, destPath string, selected map[string]bool) {
 	job.finish()
 }
 
+// downloadOneFile (81 linhas) implementa downloadOneFile (81 linhas) no pacote main, conforme o contrato de engine.go.
 func downloadOneFile(code, destPath string, c ChildInfo, job *Job) error {
 	target := filepath.Join(destPath, filepath.FromSlash(c.Path))
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -447,13 +459,14 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+// FileInfoHandler implementa fileInfoHandler no pacote main, conforme o contrato de engine.go.
 func FileInfoHandler(w http.ResponseWriter, r *http.Request) {
 	rawURL := r.URL.Query().Get("url")
 	if strings.TrimSpace(rawURL) == "" {
 		writeErr(w, http.StatusBadRequest, "url obrigatório")
 		return
 	}
-	name, size, children, err := GetFileInfo(rawURL)
+	name, size, children, err := FileInfo(rawURL)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
@@ -472,6 +485,7 @@ type startDownloadRequest struct {
 	SelectedChildren []string `json:"selectedChildren"`
 }
 
+// StartDownloadHandler controla o ciclo de vida de download handler.
 func StartDownloadHandler(w http.ResponseWriter, r *http.Request) {
 	var req startDownloadRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -486,9 +500,10 @@ func StartDownloadHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"jobId": id})
 }
 
+// JobStatusHandler implementa jobStatusHandler no pacote main, conforme o contrato de engine.go.
 func JobStatusHandler(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/pcloud/jobs/")
-	job := GetJob(id)
+	job := JobByID(id)
 	if job == nil {
 		writeErr(w, http.StatusNotFound, "job não encontrado")
 		return

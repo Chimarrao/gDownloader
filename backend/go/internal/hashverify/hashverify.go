@@ -1,3 +1,4 @@
+// Package hashverify confere hashes (md5, sha1, sha256, crc32) de arquivos.
 package hashverify
 
 import (
@@ -18,11 +19,13 @@ import (
 
 // Portado de backend/src/hash_verify.rs:11
 
+// VerificationProgress é o tipo de dados de hashverify usado por hashverify.go.
 type VerificationProgress struct {
 	BytesDone  uint64 `json:"bytesDone"`
 	BytesTotal uint64 `json:"bytesTotal"`
 }
 
+// VerificationResult é o tipo de dados de hashverify usado por hashverify.go.
 type VerificationResult struct {
 	Actual   string `json:"actual"`
 	Expected string `json:"expected"`

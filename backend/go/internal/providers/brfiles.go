@@ -10,8 +10,10 @@ import (
 
 // Portado de backend/src/providers/brfiles.rs
 
+// BrfilesProvider é o tipo de dados de providers usado por brfiles.go.
 type BrfilesProvider struct{}
 
+// BrfilesFolderEntry é o tipo de dados de providers usado por brfiles.go.
 type BrfilesFolderEntry struct {
 	Filename  string `json:"filename"`
 	Path      string `json:"path"`
@@ -19,6 +21,7 @@ type BrfilesFolderEntry struct {
 	SourceURL string `json:"sourceUrl"`
 }
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p BrfilesProvider) Matches(rawURL string) bool {
 	if !HostMatches(rawURL, []string{"brfiles.com", "www.brfiles.com"}) {
 		return false
@@ -30,6 +33,7 @@ func (p BrfilesProvider) Matches(rawURL string) bool {
 	return segs[0] == "f" || segs[0] == "d"
 }
 
+// IsFolderURL informa se a condição descrita no nome é verdadeira.
 func (p BrfilesProvider) IsFolderURL(rawURL string) bool {
 	segs := PathSegments(rawURL)
 	if len(segs) < 1 {
@@ -51,6 +55,7 @@ func brfilesStripHTML(value string) string {
 	return brfilesDecodeHTML(strings.ReplaceAll(withoutTags, "\n", " "))
 }
 
+// brfilesCollectCookieHeader (13 linhas) implementa brfilesCollectCookieHeader (13 linhas) no pacote providers, conforme o contrato de brfiles.go.
 func brfilesCollectCookieHeader(headers http.Header) *string {
 	var pairs []string
 	for _, v := range headers.Values("Set-Cookie") {
@@ -65,6 +70,7 @@ func brfilesCollectCookieHeader(headers http.Header) *string {
 	return &joined
 }
 
+// brfilesMergeCookieHeaders (28 linhas) implementa brfilesMergeCookieHeaders (28 linhas) no pacote providers, conforme o contrato de brfiles.go.
 func brfilesMergeCookieHeaders(left, right *string) *string {
 	cookies := map[string]string{}
 	for _, src := range []*string{left, right} {
@@ -94,6 +100,7 @@ func brfilesMergeCookieHeaders(left, right *string) *string {
 	return &joined
 }
 
+// ExtractFilename lê o nome do arquivo no HTML.
 func (p BrfilesProvider) ExtractFilename(html string) *string {
 	re := regexp.MustCompile(`(?is)<title>\s*([^<]+?)\s*-\s*BRFiles\s*</title>`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -105,6 +112,7 @@ func (p BrfilesProvider) ExtractFilename(html string) *string {
 	return nil
 }
 
+// ExtractSize lê o tamanho do arquivo no HTML.
 func (p BrfilesProvider) ExtractSize(html string) uint64 {
 	re := regexp.MustCompile(`(?is)<p[^>]*class=["'][^"']*tamanho-arquivo[^"']*["'][^>]*>\s*([^<]+)\s*</p>`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -113,6 +121,7 @@ func (p BrfilesProvider) ExtractSize(html string) uint64 {
 	return 0
 }
 
+// ExtractWaitSeconds lê o tempo de espera pedido pelo site.
 func (p BrfilesProvider) ExtractWaitSeconds(html string) *uint64 {
 	re := regexp.MustCompile(`var\s+seconds\s*=\s*(\d+)`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -123,6 +132,7 @@ func (p BrfilesProvider) ExtractWaitSeconds(html string) *uint64 {
 	return nil
 }
 
+// ExtractPtURL extrai pt u r l do conteúdo do site.
 func (p BrfilesProvider) ExtractPtURL(html string) *string {
 	re := regexp.MustCompile(`href=['"](https?://(?:www\.)?brfiles\.com[^'"]+\?pt=[^'"]+)['"]`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -131,6 +141,7 @@ func (p BrfilesProvider) ExtractPtURL(html string) *string {
 	return nil
 }
 
+// ExtractFreeButtonURL extrai free button u r l do conteúdo do site.
 func (p BrfilesProvider) ExtractFreeButtonURL(html string) *string {
 	re := regexp.MustCompile(`(?is)<a[^>]*class=['"][^'"]*btn-free[^'"]*['"][^>]*href=['"]([^'"]+)['"]`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -139,6 +150,7 @@ func (p BrfilesProvider) ExtractFreeButtonURL(html string) *string {
 	return nil
 }
 
+// ExtractFolderName lê o nome da pasta a partir do HTML.
 func (p BrfilesProvider) ExtractFolderName(html string) *string {
 	re := regexp.MustCompile(`(?is)<h2[^>]*>\s*Arquivos contidos na pasta\s*([^<]+)\s*</h2>`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -150,6 +162,7 @@ func (p BrfilesProvider) ExtractFolderName(html string) *string {
 	return nil
 }
 
+// ExtractFolderEntries lê os arquivos de uma página de pasta.
 func (p BrfilesProvider) ExtractFolderEntries(html string) []BrfilesFolderEntry {
 	re := regexp.MustCompile(`(?is)<a[^>]*class=["'][^"']*responsiveInfoTable[^"']*["'][^>]*href=["'](https?://(?:www\.)?brfiles\.com/f/[^"']+)["'][^>]*>\s*([^<]+)\s*</a>`)
 	if re == nil {
@@ -172,6 +185,7 @@ func (p BrfilesProvider) ExtractFolderEntries(html string) []BrfilesFolderEntry 
 	return out
 }
 
+// IsBinaryDownloadResponse informa se a condição descrita no nome é verdadeira.
 func (p BrfilesProvider) IsBinaryDownloadResponse(resp *http.Response) bool {
 	if resp.Header.Get("Content-Disposition") != "" {
 		return true
@@ -183,6 +197,7 @@ func (p BrfilesProvider) IsBinaryDownloadResponse(resp *http.Response) bool {
 	return !strings.HasPrefix(ct, "text/html") && !strings.HasPrefix(ct, "text/plain") && !strings.HasPrefix(ct, "application/json")
 }
 
+// ExtractRateLimitSeconds extrai rate limit seconds do conteúdo do site.
 func (p BrfilesProvider) ExtractRateLimitSeconds(html string) *uint64 {
 	text := strings.ToLower(brfilesStripHTML(html))
 	relevant := strings.Contains(text, "aguarde") || strings.Contains(text, "limite") || strings.Contains(text, "download simult") || strings.Contains(text, "outro download") || strings.Contains(text, "ip")
@@ -215,6 +230,7 @@ func (p BrfilesProvider) ExtractRateLimitSeconds(html string) *uint64 {
 	return nil
 }
 
+// ExtractRateLimitMessage extrai rate limit message do conteúdo do site.
 func (p BrfilesProvider) ExtractRateLimitMessage(html string) *string {
 	text := brfilesStripHTML(html)
 	lower := strings.ToLower(text)
@@ -224,6 +240,7 @@ func (p BrfilesProvider) ExtractRateLimitMessage(html string) *string {
 	return nil
 }
 
+// FetchFileInfo busca file info no servidor remoto.
 func (p BrfilesProvider) FetchFileInfo(client *http.Client, rawURL string) (string, uint64, bool, []BrfilesFolderEntry, error) {
 	resp, err := client.Get(rawURL)
 	if err != nil {

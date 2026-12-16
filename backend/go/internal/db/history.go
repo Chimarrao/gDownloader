@@ -1,3 +1,4 @@
+// Package db concentra o acesso ao SQLite compartilhado com o Rust.
 package db
 
 import (

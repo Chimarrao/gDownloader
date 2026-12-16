@@ -105,6 +105,7 @@ func detectProviderName(rawURL string) string {
 	return ""
 }
 
+// accountStateForProvider (8 linhas) implementa accountStateForProvider (8 linhas) no pacote providers, conforme o contrato de handler.go.
 func accountStateForProvider(providerName string, secure models.SecureSettings) *ProviderAccountState {
 	if providerName == "Terabox" && secure.TeraboxAccount != nil {
 		acc := secure.TeraboxAccount
@@ -120,6 +121,7 @@ type ProviderAccountState struct {
 	VerifiedAt *string `json:"verifiedAt,omitempty"`
 }
 
+// descriptorByName (9 linhas) implementa descriptorByName (9 linhas) no pacote providers, conforme o contrato de handler.go.
 func descriptorByName(name string) ProviderDescriptor {
 	descs := AllProviderDescriptors()
 	for _, d := range descs {
@@ -182,8 +184,8 @@ func DetectProvider(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	})
 }
 
-// GetFileInfo GET /file-info?url=...
-func GetFileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
+// FileInfo GET /file-info?url=...
+func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	rawURL := r.URL.Query().Get("url")
 	if strings.TrimSpace(rawURL) == "" {
 		writeError(w, http.StatusBadRequest, "url obrigatório")
@@ -240,8 +242,8 @@ func GetFileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	})
 }
 
-// GetCachedFileInfo GET /file-info/cache?url=...
-func GetCachedFileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
+// CachedFileInfo GET /file-info/cache?url=...
+func CachedFileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	rawURL := r.URL.Query().Get("url")
 	if strings.TrimSpace(rawURL) == "" {
 		writeError(w, http.StatusBadRequest, "url obrigatório")
@@ -283,6 +285,7 @@ func ClearFileInfoCache(w http.ResponseWriter, r *http.Request, database *sql.DB
 
 // --- FileInfo fetch helpers ---
 
+// fetchDirectHTTPInfo (70 linhas) implementa fetchDirectHTTPInfo (70 linhas) no pacote providers, conforme o contrato de handler.go.
 func fetchDirectHTTPInfo(rawURL string) (models.FileInfo, error) {
 	client := &http.Client{}
 	// Try HEAD first
@@ -354,6 +357,7 @@ func fetchDirectHTTPInfo(rawURL string) (models.FileInfo, error) {
 	}, nil
 }
 
+// handlerFilenameFromContentDisposition (30 linhas) implementa handlerFilenameFromContentDisposition (30 linhas) no pacote providers, conforme o contrato de handler.go.
 func handlerFilenameFromContentDisposition(v string) string {
 	for _, part := range strings.Split(v, ";") {
 		part = strings.TrimSpace(part)
@@ -385,6 +389,7 @@ func handlerFilenameFromContentDisposition(v string) string {
 	return ""
 }
 
+// handlerFilenameFromURL (23 linhas) implementa handlerFilenameFromURL (23 linhas) no pacote providers, conforme o contrato de handler.go.
 func handlerFilenameFromURL(raw string) string {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -409,11 +414,12 @@ func handlerFilenameFromURL(raw string) string {
 	return last
 }
 
+// fetchGofileInfo (33 linhas) implementa fetchGofileInfo (33 linhas) no pacote providers, conforme o contrato de handler.go.
 func fetchGofileInfo(rawURL string) (models.FileInfo, error) {
 	// Use Go provider if available
 	p := GofileProvider{}
 	client := &http.Client{}
-	name, size, isFolder, files, err := p.GetFileInfo(client, rawURL)
+	name, size, isFolder, files, err := p.FileInfo(client, rawURL)
 	if err != nil {
 		return models.FileInfo{}, err
 	}
@@ -443,6 +449,7 @@ func fetchGofileInfo(rawURL string) (models.FileInfo, error) {
 	return models.FileInfo{Filename: name, Size: size, IsFolder: isFolder, Children: children}, nil
 }
 
+// fetchPixelDrainInfo (69 linhas) implementa fetchPixelDrainInfo (69 linhas) no pacote providers, conforme o contrato de handler.go.
 func fetchPixelDrainInfo(rawURL string) (models.FileInfo, error) {
 	p := PixelDrainProvider{}
 	target := p.ParseTarget(rawURL)
@@ -517,6 +524,7 @@ func fetchMediaFireInfo(rawURL string) (models.FileInfo, error) {
 	return MediaFireProvider{}.FileInfo(rawURL)
 }
 
+// fetchGDriveInfo (30 linhas) implementa fetchGDriveInfo (30 linhas) no pacote providers, conforme o contrato de handler.go.
 func fetchGDriveInfo(rawURL string) (models.FileInfo, error) {
 	// Use GDrive provider parsing
 	p := GDriveProvider{}
@@ -548,6 +556,7 @@ func fetchGDriveInfo(rawURL string) (models.FileInfo, error) {
 	return fetchDirectHTTPInfo(rawURL)
 }
 
+// fetchYouTubeInfo (29 linhas) implementa fetchYouTubeInfo (29 linhas) no pacote providers, conforme o contrato de handler.go.
 func fetchYouTubeInfo(rawURL string, database *sql.DB, cachedThumb *string) (models.FileInfo, error) {
 	p := YouTubeProvider{}
 	// Build DownloadContext from PublicSettings like Rust does (DownloadContext::default + public settings)

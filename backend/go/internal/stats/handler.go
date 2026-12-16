@@ -7,7 +7,7 @@ import (
 
 // Handler portado de backend/src/routes/stats.rs:4 — GET /stats/realtime {ticks: RealtimeStats[]}
 func Handler(w http.ResponseWriter, r *http.Request) {
-	ticks := DefaultManager.GetRealtimeStats()
+	ticks := DefaultManager.LatestRealtimeStats()
 	if ticks == nil {
 		ticks = []RealtimeStats{}
 	}
@@ -19,7 +19,7 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 
 // Variant that allows injecting a manager (used in tests)
 func HandlerWithManager(w http.ResponseWriter, r *http.Request, m *StatsManager) {
-	ticks := m.GetRealtimeStats()
+	ticks := m.LatestRealtimeStats()
 	if ticks == nil {
 		ticks = []RealtimeStats{}
 	}

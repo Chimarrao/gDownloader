@@ -16,8 +16,10 @@ import (
 
 const fichierCacheTTLSeconds = 24 * 60 * 60
 
+// FichierProvider é o tipo de dados de providers usado por 1fichier.go.
 type FichierProvider struct{}
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p FichierProvider) Matches(rawURL string) bool {
 	u := ParseURL(rawURL)
 	if u == nil {
@@ -27,6 +29,7 @@ func (p FichierProvider) Matches(rawURL string) bool {
 	return host == "1fichier.com" || strings.HasSuffix(host, ".1fichier.com")
 }
 
+// ExtractDownloadPage extrai download page do conteúdo do site.
 func (p FichierProvider) ExtractDownloadPage(rawURL string) *string {
 	if !p.Matches(rawURL) {
 		return nil
@@ -38,6 +41,7 @@ func (p FichierProvider) ExtractDownloadPage(rawURL string) *string {
 	return &normalized
 }
 
+// fichierExtractBetween (14 linhas) implementa fichierExtractBetween (14 linhas) no pacote providers, conforme o contrato de 1fichier.go.
 func fichierExtractBetween(haystack, start, end string) *string {
 	startIdx := strings.Index(haystack, start)
 	if startIdx < 0 {
@@ -53,6 +57,7 @@ func fichierExtractBetween(haystack, start, end string) *string {
 	return &v
 }
 
+// fichierDecodeBasicHTMLEntities (11 linhas) implementa fichierDecodeBasicHTMLEntities (11 linhas) no pacote providers, conforme o contrato de 1fichier.go.
 func fichierDecodeBasicHTMLEntities(value string) string {
 	replacer := strings.NewReplacer(
 		"&amp;", "&",
@@ -73,6 +78,7 @@ func fichierHTMLToText(value string) string {
 	return strings.Join(fields, " ")
 }
 
+// ExtractFolderName lê o nome da pasta a partir do HTML.
 func (p FichierProvider) ExtractFolderName(html string) *string {
 	re := regexp.MustCompile(`(?is)<div\b[^>]*\bclass\s*=\s*["'][^"']*\bbh3\b[^"']*["'][^>]*>.*?<span\b[^>]*>(.*?)</span>`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -90,6 +96,7 @@ func (p FichierProvider) ExtractFolderName(html string) *string {
 	return nil
 }
 
+// ExtractFilenameAndSize extrai filename and size do conteúdo do site.
 func (p FichierProvider) ExtractFilenameAndSize(html, fallbackName string) (string, uint64) {
 	var filename string
 	if v := fichierExtractBetween(html, `<span style="font-weight:bold">`, `</span>`); v != nil {
@@ -118,6 +125,7 @@ func (p FichierProvider) ExtractFilenameAndSize(html, fallbackName string) (stri
 	return filename, size
 }
 
+// fichierParseHumanSize (31 linhas) implementa fichierParseHumanSize (31 linhas) no pacote providers, conforme o contrato de 1fichier.go.
 func fichierParseHumanSize(value string) uint64 {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -150,6 +158,7 @@ func fichierParseHumanSize(value string) uint64 {
 	return uint64(num * mult)
 }
 
+// ExtractWaitSeconds lê o tempo de espera pedido pelo site.
 func (p FichierProvider) ExtractWaitSeconds(html string) *uint64 {
 	marker := "var ct = "
 	if pos := strings.Index(html, marker); pos >= 0 {
@@ -202,21 +211,25 @@ func (p FichierProvider) ExtractWaitSeconds(html string) *uint64 {
 	return nil
 }
 
+// HasFreeSlotError informa se a condição descrita no nome é verdadeira.
 func (p FichierProvider) HasFreeSlotError(html string) bool {
 	return strings.Contains(html, "All free guest slots are currently in use") ||
 		strings.Contains(html, "Sign in instantly to continue your download")
 }
 
+// HasRestrictedAccessError informa se a condição descrita no nome é verdadeira.
 func (p FichierProvider) HasRestrictedAccessError(html string) bool {
 	return strings.Contains(html, "professional infrastructure detected") ||
 		strings.Contains(html, "Accès restreint") ||
 		strings.Contains(html, "professional network infrastructures")
 }
 
+// IsFolderPage informa se a condição descrita no nome é verdadeira.
 func (p FichierProvider) IsFolderPage(rawURL, html string) bool {
 	return strings.Contains(rawURL, "/dir/") || strings.Contains(html, "liste des fichiers") || strings.Contains(html, "file list")
 }
 
+// FichierChildInfo é o tipo de dados de providers usado por 1fichier.go.
 type FichierChildInfo struct {
 	Filename  string
 	Size      uint64
@@ -224,6 +237,7 @@ type FichierChildInfo struct {
 	Path      string
 }
 
+// ExtractFolderChildren extrai folder children do conteúdo do site.
 func (p FichierProvider) ExtractFolderChildren(html string) []FichierChildInfo {
 	re := regexp.MustCompile(`(?is)<td\b[^>]*\bclass\s*=\s*["'][^"']*\bfile-obj\b[^"']*["'][^>]*>\s*<a\b[^>]*\bhref\s*=\s*["'](https://1fichier\.com/\?[^"']+)["'][^>]*>(.*?)</a>\s*</td>\s*<td\b[^>]*>\s*([^<]+)`)
 	if re == nil {
@@ -250,6 +264,7 @@ func (p FichierProvider) ExtractFolderChildren(html string) []FichierChildInfo {
 	return out
 }
 
+// ExtractDirectLink encontra o link direto de download no HTML.
 func (p FichierProvider) ExtractDirectLink(html string) *string {
 	patterns := []string{
 		`(?is)<a\b[^>]*class="[^"]*btn-orange[^"]*"[^>]*href="(https?://[^"]+)"`,
@@ -284,6 +299,7 @@ func (p FichierProvider) ExtractDirectLink(html string) *string {
 	return nil
 }
 
+// fichierIsPlausibleDirectLink (32 linhas) implementa fichierIsPlausibleDirectLink (32 linhas) no pacote providers, conforme o contrato de 1fichier.go.
 func fichierIsPlausibleDirectLink(href string) bool {
 	lower := strings.ToLower(href)
 	badHosts := []string{"img.1fichier.com", "twitter.com", "facebook.com", "dstorage.fr"}
@@ -317,6 +333,7 @@ func fichierIsPlausibleDirectLink(href string) bool {
 	return hasPath || strings.Contains(rest, "?")
 }
 
+// IsBinaryResponse informa se a condição descrita no nome é verdadeira.
 func (p FichierProvider) IsBinaryResponse(resp *http.Response) bool {
 	if resp.Header.Get("Content-Disposition") != "" {
 		return true
@@ -345,6 +362,7 @@ func (p FichierProvider) LoadCachedDirectLink(db *sql.DB, pageURL string) *strin
 	return &directURL
 }
 
+// SaveCachedDirectLink grava e cached direct link no armazenamento ou na fila.
 func (p FichierProvider) SaveCachedDirectLink(db *sql.DB, pageURL, directURL string) {
 	if db == nil {
 		return
@@ -355,6 +373,7 @@ func (p FichierProvider) SaveCachedDirectLink(db *sql.DB, pageURL, directURL str
 		pageURL, directURL, pageURL, now, expires, now)
 }
 
+// TouchCachedDirectLink implementa touchCachedDirectLink no pacote providers, conforme o contrato de 1fichier.go.
 func (p FichierProvider) TouchCachedDirectLink(db *sql.DB, pageURL string) {
 	if db == nil {
 		return
@@ -362,6 +381,7 @@ func (p FichierProvider) TouchCachedDirectLink(db *sql.DB, pageURL string) {
 	_, _ = db.Exec(`UPDATE resolved_download_link_cache SET last_used_at=? WHERE provider_id='fichier' AND source_url=?`, time.Now().Unix(), pageURL)
 }
 
+// RemoveCachedDirectLink apaga cached direct link.
 func (p FichierProvider) RemoveCachedDirectLink(db *sql.DB, pageURL string) {
 	if db == nil {
 		return
@@ -369,6 +389,7 @@ func (p FichierProvider) RemoveCachedDirectLink(db *sql.DB, pageURL string) {
 	_, _ = db.Exec(`DELETE FROM resolved_download_link_cache WHERE provider_id='fichier' AND source_url=?`, pageURL)
 }
 
+// CachedLinkIsInvalid implementa cachedLinkIsInvalid no pacote providers, conforme o contrato de 1fichier.go.
 func (p FichierProvider) CachedLinkIsInvalid(errMsg string) bool {
 	lower := strings.ToLower(errMsg)
 	return strings.Contains(lower, "link temporário não retornou arquivo binário") ||
@@ -378,6 +399,7 @@ func (p FichierProvider) CachedLinkIsInvalid(errMsg string) bool {
 		strings.Contains(lower, "410 gone")
 }
 
+// ProbeFileInfo sonda o servidor para obter metadados do arquivo.
 func (p FichierProvider) ProbeFileInfo(client *http.Client, pageURL string) (string, uint64, bool, []FichierChildInfo, error) {
 	resp, err := client.Get(pageURL)
 	if err != nil {

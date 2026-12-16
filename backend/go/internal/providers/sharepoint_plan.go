@@ -52,6 +52,7 @@ func (p SharePointProvider) PlanDownload(ctx context.Context, client *http.Clien
 	return name, contentLength(resp), downloadURL.String(), nil
 }
 
+// sharePointPage (17 linhas) implementa sharePointPage (17 linhas) no pacote providers, conforme o contrato de sharepoint_plan.go.
 func sharePointPage(rawURL, apiBase string) (string, error) {
 	base := strings.TrimRight(strings.TrimSpace(apiBase), "/")
 	if base == "" {

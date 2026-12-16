@@ -15,21 +15,27 @@ const archiveHost = "archive.org"
 
 var archiveHosts = []string{"archive.org", "www.archive.org"}
 
+// ArchiveProvider é o tipo de dados de providers usado por archive.go.
 type ArchiveProvider struct{}
 
+// ArchiveTargetType é o tipo de dados de providers usado por archive.go.
 type ArchiveTargetType string
 
 const (
-	ArchiveItem     ArchiveTargetType = "item"
+	// ArchiveItem implementa archiveItem no pacote providers, conforme o contrato de archive.go.
+	ArchiveItem ArchiveTargetType = "item"
+	// ArchiveFileKind implementa archiveFileKind no pacote providers, conforme o contrato de archive.go.
 	ArchiveFileKind ArchiveTargetType = "file"
 )
 
+// ArchiveTarget é o tipo de dados de providers usado por archive.go.
 type ArchiveTarget struct {
 	Type       ArchiveTargetType
 	Identifier string
 	Filename   string
 }
 
+// ArchiveFile é o tipo de dados de providers usado por archive.go.
 type ArchiveFile struct {
 	Filename  string  `json:"filename"`
 	Size      uint64  `json:"size"`
@@ -37,6 +43,7 @@ type ArchiveFile struct {
 	SourceURL string  `json:"sourceUrl"`
 }
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p ArchiveProvider) Matches(rawURL string) bool {
 	if !HostMatches(rawURL, archiveHosts) {
 		return false
@@ -44,6 +51,7 @@ func (p ArchiveProvider) Matches(rawURL string) bool {
 	return p.ParseTarget(rawURL) != nil
 }
 
+// ParseTarget interpreta a URL e diz qual tipo de alvo (arquivo, pasta, lista) ela é.
 func (p ArchiveProvider) ParseTarget(rawURL string) *ArchiveTarget {
 	if !HostMatches(rawURL, archiveHosts) {
 		return nil
@@ -67,6 +75,7 @@ func archiveFileURL(identifier, filename string) string {
 	return fmt.Sprintf("https://archive.org/download/%s/%s", url.PathEscape(identifier), url.PathEscape(filename))
 }
 
+// ItemFiles implementa itemFiles no pacote providers, conforme o contrato de archive.go.
 func (p ArchiveProvider) ItemFiles(client *http.Client, identifier string) ([]ArchiveFile, error) {
 	resp, err := client.Get(fmt.Sprintf("https://archive.org/metadata/%s", url.PathEscape(identifier)))
 	if err != nil {
@@ -145,6 +154,7 @@ func (p ArchiveProvider) ItemFiles(client *http.Client, identifier string) ([]Ar
 	return entries, nil
 }
 
+// FetchFileInfo busca file info no servidor remoto.
 func (p ArchiveProvider) FetchFileInfo(client *http.Client, rawURL string) (string, uint64, bool, []ArchiveFile, error) {
 	target := p.ParseTarget(rawURL)
 	if target == nil {

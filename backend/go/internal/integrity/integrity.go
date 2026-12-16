@@ -1,3 +1,4 @@
+// Package integrity verifica se o arquivo baixado veio íntegro.
 package integrity
 
 import (
@@ -11,12 +12,16 @@ import (
 
 // Portado de backend/src/integrity.rs:14
 
+// Integrity é o tipo de dados de integrity usado por integrity.go.
 type Integrity struct {
 	Ok     bool
 	Reason string
 }
 
+// IsOk informa se a condição descrita no nome é verdadeira.
 func (i Integrity) IsOk() bool { return i.Ok }
+
+// ReasonStr implementa reasonStr no pacote integrity, conforme o contrato de integrity.go.
 func (i Integrity) ReasonStr() *string {
 	if i.Ok {
 		return nil
@@ -60,6 +65,7 @@ func CheckFile(path string, expectedSize uint64) Integrity {
 	return Integrity{Ok: true}
 }
 
+// readHeadTail (22 linhas) implementa readHeadTail (22 linhas) no pacote integrity, conforme o contrato de integrity.go.
 func readHeadTail(path string, size uint64) ([]byte, []byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -90,6 +96,7 @@ func min64(a, b uint64) uint64 {
 	return b
 }
 
+// looksLikeHTML (17 linhas) implementa looksLikeHTML (17 linhas) no pacote integrity, conforme o contrato de integrity.go.
 func looksLikeHTML(head []byte) bool {
 	n := len(head)
 	if n > 64 {
@@ -120,6 +127,7 @@ func mismatch(fmtName string) *string {
 	return &s
 }
 
+// checkSignature (72 linhas) implementa checkSignature (72 linhas) no pacote integrity, conforme o contrato de integrity.go.
 func checkSignature(ext string, head, tail []byte) *string {
 	switch ext {
 	case "mkv", "webm", "mka":

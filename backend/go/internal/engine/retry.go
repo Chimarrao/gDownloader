@@ -51,6 +51,7 @@ func applyFailure(current *Item, message string) (*Event, bool, time.Duration) {
 	return &event, false, decision.retryAfter
 }
 
+// decideFailure (55 linhas) implementa decideFailure (55 linhas) no pacote engine, conforme o contrato de retry.go.
 func decideFailure(message string, attempt, maxRetries uint32) failureDecision {
 	if strings.Contains(message, "Aguardando Tor") {
 		return failureDecision{status: "pending", kind: "tor_required", message: message}
@@ -107,6 +108,7 @@ func decideFailure(message string, attempt, maxRetries uint32) failureDecision {
 	return failureDecision{status: "error", kind: "temporary", message: message}
 }
 
+// splitRateLimit (14 linhas) implementa splitRateLimit (14 linhas) no pacote engine, conforme o contrato de retry.go.
 func splitRateLimit(message string) (uint64, string) {
 	parts := strings.SplitN(strings.TrimPrefix(message, "RATE_LIMIT:"), ":", 2)
 	var secs uint64 = 3600
@@ -122,6 +124,7 @@ func splitRateLimit(message string) (uint64, string) {
 	return secs, human
 }
 
+// splitCaptcha (14 linhas) implementa splitCaptcha (14 linhas) no pacote engine, conforme o contrato de retry.go.
 func splitCaptcha(message string) (string, string, string) {
 	parts := strings.SplitN(strings.TrimPrefix(message, "CAPTCHA_REQUIRED:"), ":", 3)
 	kind, site, page := "recaptcha2", "", ""
@@ -137,6 +140,7 @@ func splitCaptcha(message string) (string, string, string) {
 	return kind, site, page
 }
 
+// isPermanentFailure (13 linhas) implementa isPermanentFailure (13 linhas) no pacote engine, conforme o contrato de retry.go.
 func isPermanentFailure(message string) bool {
 	if strings.HasPrefix(message, "PREMIUM_REQUIRED:") || strings.HasPrefix(message, "REMOVED:") || strings.HasPrefix(message, "UNSUPPORTED:") {
 		return true
@@ -151,6 +155,7 @@ func isPermanentFailure(message string) bool {
 		strings.Contains(lower, "sign in to confirm")
 }
 
+// permanentKind (12 linhas) implementa permanentKind (12 linhas) no pacote engine, conforme o contrato de retry.go.
 func permanentKind(message string) string {
 	if strings.HasPrefix(message, "PREMIUM_REQUIRED:") || strings.Contains(strings.ToLower(message), "premium") {
 		return "premium"
@@ -172,6 +177,7 @@ func isDiskFull(message string) bool {
 	return strings.Contains(lower, "disco") && (strings.Contains(lower, "cheio") || strings.Contains(lower, "espaço") || strings.Contains(lower, "espaco"))
 }
 
+// isConnectionFailure (14 linhas) implementa isConnectionFailure (14 linhas) no pacote engine, conforme o contrato de retry.go.
 func isConnectionFailure(message string) bool {
 	lower := strings.ToLower(message)
 	needles := []string{
@@ -187,6 +193,7 @@ func isConnectionFailure(message string) bool {
 	return false
 }
 
+// parseUint (10 linhas) implementa parseUint (10 linhas) no pacote engine, conforme o contrato de retry.go.
 func parseUint(raw string) (uint64, error) {
 	var n uint64
 	for _, ch := range raw {
@@ -202,4 +209,5 @@ var errNotNumber = errNumber{}
 
 type errNumber struct{}
 
+// Error implementa error no pacote engine, conforme o contrato de retry.go.
 func (errNumber) Error() string { return "não é número" }

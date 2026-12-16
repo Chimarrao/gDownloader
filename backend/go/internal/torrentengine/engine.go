@@ -32,6 +32,7 @@ import (
 	"golang.org/x/net/proxy"
 )
 
+// FileStatus é o tipo de dados de main usado por engine.go.
 type FileStatus struct {
 	Index          int    `json:"index"`
 	Path           string `json:"path"`
@@ -40,6 +41,7 @@ type FileStatus struct {
 	Selected       bool   `json:"selected"`
 }
 
+// PeerStatus é o tipo de dados de main usado por engine.go.
 type PeerStatus struct {
 	Address       string  `json:"address"`
 	ClientName    string  `json:"clientName,omitempty"`
@@ -49,27 +51,28 @@ type PeerStatus struct {
 	PercentPieces float64 `json:"percentPieces"`
 }
 
+// TorrentStatus é o tipo de dados de main usado por engine.go.
 type TorrentStatus struct {
-	ID              string       `json:"id"`
-	InfoHash        string       `json:"infoHash"`
-	Name            string       `json:"name"`
-	Source          string       `json:"source"`
-	SourceKind      string       `json:"sourceKind"`
-	DestDir         string       `json:"destDir"`
-	TorRequired     bool         `json:"torRequired"`
-	Paused          bool         `json:"paused"`
-	Checking        bool         `json:"checking"`
-	Status          string       `json:"status"` // fetching_metadata|downloading|seeding|paused|checking|error|done
-	BytesCompleted  int64        `json:"bytesCompleted"`
-	TotalBytes      int64        `json:"totalBytes"`
-	Progress        float64      `json:"progress"`
-	DownloadBps     uint64       `json:"downloadBps"`
-	UploadBps       uint64       `json:"uploadBps"`
-	NumPeers        int          `json:"numPeers"`
-	NumSeeds        int          `json:"numSeeds"`
-	CreatedAt       int64        `json:"createdAt"`
-	Error           string       `json:"error,omitempty"`
-	Files           []FileStatus `json:"files,omitempty"`
+	ID             string       `json:"id"`
+	InfoHash       string       `json:"infoHash"`
+	Name           string       `json:"name"`
+	Source         string       `json:"source"`
+	SourceKind     string       `json:"sourceKind"`
+	DestDir        string       `json:"destDir"`
+	TorRequired    bool         `json:"torRequired"`
+	Paused         bool         `json:"paused"`
+	Checking       bool         `json:"checking"`
+	Status         string       `json:"status"` // fetching_metadata|downloading|seeding|paused|checking|error|done
+	BytesCompleted int64        `json:"bytesCompleted"`
+	TotalBytes     int64        `json:"totalBytes"`
+	Progress       float64      `json:"progress"`
+	DownloadBps    uint64       `json:"downloadBps"`
+	UploadBps      uint64       `json:"uploadBps"`
+	NumPeers       int          `json:"numPeers"`
+	NumSeeds       int          `json:"numSeeds"`
+	CreatedAt      int64        `json:"createdAt"`
+	Error          string       `json:"error,omitempty"`
+	Files          []FileStatus `json:"files,omitempty"`
 }
 
 type record struct {
@@ -93,6 +96,7 @@ type record struct {
 	upBps      uint64
 }
 
+// Engine é o tipo de dados de main usado por engine.go.
 type Engine struct {
 	db *sql.DB
 
@@ -105,6 +109,7 @@ type Engine struct {
 	closeOnce sync.Once
 }
 
+// NewEngine cria uma nova instância de engine.
 func NewEngine(db *sql.DB) *Engine {
 	e := &Engine{db: db, managed: map[string]*record{}}
 	go e.sampleLoop()
@@ -130,6 +135,7 @@ func (e *Engine) torPort() int {
 	return e.torSocksPort
 }
 
+// directClient (15 linhas) implementa directClient (15 linhas) no pacote main, conforme o contrato de engine.go.
 func (e *Engine) directClient() (*torrent.Client, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -187,11 +193,15 @@ type torDialer struct {
 	d proxy.Dialer
 }
 
+// DialerNetwork implementa dialerNetwork no pacote main, conforme o contrato de engine.go.
 func (td torDialer) DialerNetwork() string { return "tcp" }
+
+// Dial implementa dial no pacote main, conforme o contrato de engine.go.
 func (td torDialer) Dial(_ context.Context, addr string) (net.Conn, error) {
 	return td.d.Dial("tcp", addr)
 }
 
+// destStorage (10 linhas) implementa destStorage (10 linhas) no pacote main, conforme o contrato de engine.go.
 func destStorage(destDir string) (storage.ClientImpl, error) {
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return nil, err
@@ -210,6 +220,7 @@ func sourceKindOf(source string) string {
 	return "file"
 }
 
+// specFromSource (10 linhas) implementa specFromSource (10 linhas) no pacote main, conforme o contrato de engine.go.
 func specFromSource(source, kind string) (*torrent.TorrentSpec, error) {
 	if kind == "magnet" {
 		return torrent.TorrentSpecFromMagnetUri(source)
@@ -244,6 +255,7 @@ func (e *Engine) Add(source, destDir string, torRequired bool) (*TorrentStatus, 
 	return e.statusOf(rec), nil
 }
 
+// startTorrent (70 linhas) implementa startTorrent (70 linhas) no pacote main, conforme o contrato de engine.go.
 func (e *Engine) startTorrent(id, source, destDir string, torRequired, paused bool, selection map[int]bool) (*record, error) {
 	kind := sourceKindOf(source)
 	spec, err := specFromSource(source, kind)
@@ -315,6 +327,7 @@ func (e *Engine) startTorrent(id, source, destDir string, torRequired, paused bo
 	return rec, nil
 }
 
+// applySelectionLocked (13 linhas) implementa applySelectionLocked (13 linhas) no pacote main, conforme o contrato de engine.go.
 func applySelectionLocked(t *torrent.Torrent, selection map[int]bool) {
 	if selection == nil {
 		t.DownloadAll()
@@ -329,6 +342,7 @@ func applySelectionLocked(t *torrent.Torrent, selection map[int]bool) {
 	}
 }
 
+// get (9 linhas) implementa get (9 linhas) no pacote main, conforme o contrato de engine.go.
 func (e *Engine) get(id string) (*record, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -339,6 +353,7 @@ func (e *Engine) get(id string) (*record, error) {
 	return rec, nil
 }
 
+// List lista os dados.
 func (e *Engine) List() []*TorrentStatus {
 	e.mu.Lock()
 	recs := make([]*record, 0, len(e.managed))
@@ -354,6 +369,7 @@ func (e *Engine) List() []*TorrentStatus {
 	return out
 }
 
+// Get implementa get no pacote main, conforme o contrato de engine.go.
 func (e *Engine) Get(id string) (*TorrentStatus, error) {
 	rec, err := e.get(id)
 	if err != nil {
@@ -362,6 +378,7 @@ func (e *Engine) Get(id string) (*TorrentStatus, error) {
 	return e.statusOf(rec), nil
 }
 
+// statusOf (73 linhas) implementa statusOf (73 linhas) no pacote main, conforme o contrato de engine.go.
 func (e *Engine) statusOf(rec *record) *TorrentStatus {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
@@ -436,6 +453,7 @@ func (e *Engine) statusOf(rec *record) *TorrentStatus {
 	return st
 }
 
+// Pause implementa pause no pacote main, conforme o contrato de engine.go.
 func (e *Engine) Pause(id string) error {
 	rec, err := e.get(id)
 	if err != nil {
@@ -452,6 +470,7 @@ func (e *Engine) Pause(id string) error {
 	return nil
 }
 
+// Resume implementa resume no pacote main, conforme o contrato de engine.go.
 func (e *Engine) Resume(id string) error {
 	rec, err := e.get(id)
 	if err != nil {
@@ -496,6 +515,7 @@ func (e *Engine) Remove(id string, deleteFiles bool) error {
 	return nil
 }
 
+// Recheck implementa recheck no pacote main, conforme o contrato de engine.go.
 func (e *Engine) Recheck(id string) error {
 	rec, err := e.get(id)
 	if err != nil {
@@ -524,6 +544,7 @@ func (e *Engine) Recheck(id string) error {
 	return nil
 }
 
+// SelectFiles implementa selectFiles no pacote main, conforme o contrato de engine.go.
 func (e *Engine) SelectFiles(id string, indices []int) error {
 	rec, err := e.get(id)
 	if err != nil {
@@ -548,6 +569,7 @@ func (e *Engine) SelectFiles(id string, indices []int) error {
 	return nil
 }
 
+// Peers implementa peers no pacote main, conforme o contrato de engine.go.
 func (e *Engine) Peers(id string) ([]PeerStatus, error) {
 	rec, err := e.get(id)
 	if err != nil {
@@ -581,6 +603,7 @@ func (e *Engine) Peers(id string) ([]PeerStatus, error) {
 	return out, nil
 }
 
+// sampleLoop (51 linhas) implementa sampleLoop (51 linhas) no pacote main, conforme o contrato de engine.go.
 func (e *Engine) sampleLoop() {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -636,6 +659,7 @@ func (e *Engine) sampleLoop() {
 // --- Persistência (tabela `torrents`, compartilhada com o Rust só pelo arquivo
 // SQLite — só o Go lê/escreve nela) ---
 
+// persistInsert (14 linhas) implementa persistInsert (14 linhas) no pacote main, conforme o contrato de engine.go.
 func (e *Engine) persistInsert(rec *record) {
 	if e.db == nil {
 		return
@@ -651,6 +675,7 @@ func (e *Engine) persistInsert(rec *record) {
 	}
 }
 
+// persistPaused (8 linhas) implementa persistPaused (8 linhas) no pacote main, conforme o contrato de engine.go.
 func (e *Engine) persistPaused(id string, paused bool) {
 	if e.db == nil {
 		return
@@ -660,6 +685,7 @@ func (e *Engine) persistPaused(id string, paused bool) {
 	}
 }
 
+// persistSelection (8 linhas) implementa persistSelection (8 linhas) no pacote main, conforme o contrato de engine.go.
 func (e *Engine) persistSelection(id string, sel map[int]bool) {
 	if e.db == nil {
 		return
@@ -669,6 +695,7 @@ func (e *Engine) persistSelection(id string, sel map[int]bool) {
 	}
 }
 
+// persistRemoved (8 linhas) implementa persistRemoved (8 linhas) no pacote main, conforme o contrato de engine.go.
 func (e *Engine) persistRemoved(id string) {
 	if e.db == nil {
 		return
@@ -678,6 +705,7 @@ func (e *Engine) persistRemoved(id string) {
 	}
 }
 
+// selectionJSON (17 linhas) implementa selectionJSON (17 linhas) no pacote main, conforme o contrato de engine.go.
 func selectionJSON(sel map[int]bool) *string {
 	if sel == nil {
 		return nil

@@ -1,3 +1,4 @@
+// Package links atende a importação de containers (.dlc, .ccf, .rsdf).
 package links
 
 import (
@@ -24,12 +25,14 @@ var remoteEndpoints = []string{
 	"https://dlc.piratejd.io/",
 }
 
+// ImportedContainerLink é o tipo de dados de links usado por handler.go.
 type ImportedContainerLink struct {
 	URL      string `json:"url"`
 	Filename string `json:"filename"`
 	Size     uint64 `json:"size"`
 }
 
+// ImportContainerResponse é o tipo de dados de links usado por handler.go.
 type ImportContainerResponse struct {
 	Links  []ImportedContainerLink `json:"links"`
 	Source string                  `json:"source"`
@@ -158,8 +161,10 @@ func validateContainerFilename(filename string) error {
 
 type validationError struct{ msg string }
 
+// Error implementa error no pacote links, conforme o contrato de handler.go.
 func (e *validationError) Error() string { return e.msg }
 
+// extractPlainLinks (10 linhas) implementa extractPlainLinks (10 linhas) no pacote links, conforme o contrato de handler.go.
 func extractPlainLinks(bytes_ []byte) *[]ImportedContainerLink {
 	text := string(bytes_)
 	// check valid utf8? In Go string conversion is okay; Rust uses from_utf8 ok.
@@ -173,6 +178,7 @@ func extractPlainLinks(bytes_ []byte) *[]ImportedContainerLink {
 
 var urlRegex = regexp.MustCompile(`https?://[^\s"'<>\\]+`)
 
+// extractLinksFromText (12 linhas) implementa extractLinksFromText (12 linhas) no pacote links, conforme o contrato de handler.go.
 func extractLinksFromText(text string) []ImportedContainerLink {
 	matches := urlRegex.FindAllString(text, -1)
 	var out []ImportedContainerLink
@@ -186,6 +192,7 @@ func extractLinksFromText(text string) []ImportedContainerLink {
 	return dedupeLinks(out)
 }
 
+// dedupeLinks (11 linhas) implementa dedupeLinks (11 linhas) no pacote links, conforme o contrato de handler.go.
 func dedupeLinks(links []ImportedContainerLink) []ImportedContainerLink {
 	seen := map[string]bool{}
 	var out []ImportedContainerLink
@@ -206,6 +213,7 @@ func linkFromURL(raw string) ImportedContainerLink {
 	return ImportedContainerLink{URL: raw, Filename: filenameFromURL(raw), Size: 0}
 }
 
+// filenameFromURL (25 linhas) implementa filenameFromURL (25 linhas) no pacote links, conforme o contrato de handler.go.
 func filenameFromURL(raw string) string {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -232,6 +240,7 @@ func filenameFromURL(raw string) string {
 	return last
 }
 
+// decryptWithRemoteService (30 linhas) implementa decryptWithRemoteService (30 linhas) no pacote links, conforme o contrato de handler.go.
 func decryptWithRemoteService(filename string, fileBytes []byte) ([]ImportedContainerLink, error) {
 	client := &http.Client{Timeout: 35 * time.Second}
 	var lastErr string = "nenhum endpoint testado"
@@ -263,6 +272,7 @@ func decryptWithRemoteService(filename string, fileBytes []byte) ([]ImportedCont
 	return nil, &validationError{lastErr}
 }
 
+// buildMultipartPayload (17 linhas) implementa buildMultipartPayload (17 linhas) no pacote links, conforme o contrato de handler.go.
 func buildMultipartPayload(filename string, fileBytes []byte) (string, []byte) {
 	// Minimal multipart builder without mime/multipart to avoid extra boundary handling
 	boundary := "gdl-boundary-123456"
@@ -289,6 +299,7 @@ func newMultipartWriter(buf *bytes.Buffer, filename string, bytes_ []byte) inter
 	return nil
 }
 
+// normalizeRemoteResponse (13 linhas) implementa normalizeRemoteResponse (13 linhas) no pacote links, conforme o contrato de handler.go.
 func normalizeRemoteResponse(text string) []ImportedContainerLink {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
@@ -303,6 +314,7 @@ func normalizeRemoteResponse(text string) []ImportedContainerLink {
 	return dedupeLinks(links)
 }
 
+// collectJSONLinks (44 linhas) implementa collectJSONLinks (44 linhas) no pacote links, conforme o contrato de handler.go.
 func collectJSONLinks(value interface{}, out *[]ImportedContainerLink) {
 	switch v := value.(type) {
 	case []interface{}:
@@ -348,6 +360,7 @@ func collectJSONLinks(value interface{}, out *[]ImportedContainerLink) {
 	}
 }
 
+// jsonSize (33 linhas) implementa jsonSize (33 linhas) no pacote links, conforme o contrato de handler.go.
 func jsonSize(v interface{}) *uint64 {
 	switch x := v.(type) {
 	case float64:
@@ -382,6 +395,7 @@ func jsonSize(v interface{}) *uint64 {
 	return nil
 }
 
+// parseUint (10 linhas) implementa parseUint (10 linhas) no pacote links, conforme o contrato de handler.go.
 func parseUint(s string) (uint64, error) {
 	var v uint64
 	for _, ch := range s {

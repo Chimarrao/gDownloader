@@ -27,6 +27,7 @@ func (s *Service) schedule() {
 	}
 }
 
+// noteTorWaitLocked (27 linhas) implementa noteTorWaitLocked (27 linhas) no pacote engine, conforme o contrato de scheduler.go.
 func (s *Service) noteTorWaitLocked() []Item {
 	var changed []Item
 	for _, item := range s.items {
@@ -55,6 +56,7 @@ func (s *Service) noteTorWaitLocked() []Item {
 	return changed
 }
 
+// selectPendingLocked (47 linhas) implementa selectPendingLocked (47 linhas) no pacote engine, conforme o contrato de scheduler.go.
 func (s *Service) selectPendingLocked() []string {
 	slots := s.maxActive - s.activeCountLocked()
 	if slots < 1 {
@@ -146,6 +148,7 @@ func (s *Service) claimLocked(id string) (bool, Item, bool) {
 	return true, *item, true
 }
 
+// activeCountLocked (9 linhas) implementa activeCountLocked (9 linhas) no pacote engine, conforme o contrato de scheduler.go.
 func (s *Service) activeCountLocked() int {
 	count := 0
 	for _, item := range s.items {

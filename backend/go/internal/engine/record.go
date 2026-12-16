@@ -24,6 +24,7 @@ func encodeJSON(value any) (any, error) {
 	return string(raw), nil
 }
 
+// decodeJSON (9 linhas) implementa decodeJSON (9 linhas) no pacote engine, conforme o contrato de record.go.
 func decodeJSON(raw sql.NullString, dest any) error {
 	if !raw.Valid || raw.String == "" || raw.String == "null" {
 		return nil
@@ -64,6 +65,7 @@ func loadItems(ctx context.Context, database *sql.DB, providerNames []string) ([
 	return collectItems(rows, true)
 }
 
+// loadStored (18 linhas) implementa loadStored (18 linhas) no pacote engine, conforme o contrato de record.go.
 func loadStored(ctx context.Context, database *sql.DB, id string) (Item, error) {
 	rows, err := database.QueryContext(ctx, `
 		SELECT `+downloadSelectColumns+`
@@ -83,6 +85,7 @@ func loadStored(ctx context.Context, database *sql.DB, id string) (Item, error) 
 	return items[0], nil
 }
 
+// collectItems (17 linhas) implementa collectItems (17 linhas) no pacote engine, conforme o contrato de record.go.
 func collectItems(rows *sql.Rows, resumeInterrupted bool) ([]Item, error) {
 	var items []Item
 	for rows.Next() {
@@ -101,6 +104,7 @@ func collectItems(rows *sql.Rows, resumeInterrupted bool) ([]Item, error) {
 	return items, nil
 }
 
+// scanItem (66 linhas) implementa scanItem (66 linhas) no pacote engine, conforme o contrato de record.go.
 func scanItem(rows *sql.Rows) (Item, error) {
 	var item Item
 	var (

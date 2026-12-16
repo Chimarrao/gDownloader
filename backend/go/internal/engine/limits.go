@@ -80,6 +80,7 @@ func (s *Service) pace(id string, started time.Time, done uint64) {
 	}
 }
 
+// effectiveBytesPerSec (38 linhas) implementa effectiveBytesPerSec (38 linhas) no pacote engine, conforme o contrato de limits.go.
 func (s *Service) effectiveBytesPerSec(id string) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -119,6 +120,7 @@ func (s *Service) effectiveBytesPerSec(id string) uint64 {
 	}
 }
 
+// excessIDsLocked (33 linhas) implementa excessIDsLocked (33 linhas) no pacote engine, conforme o contrato de limits.go.
 func (s *Service) excessIDsLocked() []string {
 	type slot struct {
 		id       string

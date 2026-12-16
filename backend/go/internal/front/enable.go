@@ -71,6 +71,7 @@ func (f *Front) ApplySpeedLimit(bytesPerSec uint64) {
 	f.motor.SetGlobalSpeedLimit(bytesPerSec)
 }
 
+// splitProviders (9 linhas) implementa splitProviders (9 linhas) no pacote front, conforme o contrato de enable.go.
 func splitProviders(raw string) []string {
 	var names []string
 	for _, name := range strings.Split(raw, ",") {

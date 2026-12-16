@@ -1,3 +1,4 @@
+// Package providers detecta e resolve links de cada site de download.
 package providers
 
 import (
@@ -11,8 +12,10 @@ import (
 
 // Portado de backend/src/providers/rapidgator.rs
 
+// RapidgatorProvider é o tipo de dados de providers usado por rapidgator.go.
 type RapidgatorProvider struct{}
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p RapidgatorProvider) Matches(rawURL string) bool {
 	if !HostMatches(rawURL, []string{"rapidgator.net", "www.rapidgator.net"}) {
 		return false
@@ -24,6 +27,7 @@ func (p RapidgatorProvider) Matches(rawURL string) bool {
 	return segs[0] == "file"
 }
 
+// FileID implementa fileID no pacote providers, conforme o contrato de rapidgator.go.
 func (p RapidgatorProvider) FileID(rawURL string) *string {
 	clean := strings.Split(rawURL, "#")[0]
 	re := regexp.MustCompile(`rapidgator\.net/file/([a-f0-9]+)`)
@@ -34,6 +38,7 @@ func (p RapidgatorProvider) FileID(rawURL string) *string {
 	return nil
 }
 
+// ExtractCaptchaToken lê o token de captcha já presente na URL.
 func (p RapidgatorProvider) ExtractCaptchaToken(rawURL string) *string {
 	u := ParseURL(rawURL)
 	frag := ""
@@ -54,6 +59,7 @@ func (p RapidgatorProvider) ExtractCaptchaToken(rawURL string) *string {
 	return nil
 }
 
+// DetectRecaptchaSitekey implementa detectRecaptchaSitekey no pacote providers, conforme o contrato de rapidgator.go.
 func (p RapidgatorProvider) DetectRecaptchaSitekey(html string) *string {
 	re := regexp.MustCompile(`g-recaptcha[^>]+data-sitekey=["']([^"']+)["']`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -62,6 +68,7 @@ func (p RapidgatorProvider) DetectRecaptchaSitekey(html string) *string {
 	return nil
 }
 
+// DetectHCaptchaSitekey implementa detectHCaptchaSitekey no pacote providers, conforme o contrato de rapidgator.go.
 func (p RapidgatorProvider) DetectHCaptchaSitekey(html string) *string {
 	re := regexp.MustCompile(`h-captcha[^>]+data-sitekey=["']([^"']+)["']`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -70,6 +77,7 @@ func (p RapidgatorProvider) DetectHCaptchaSitekey(html string) *string {
 	return nil
 }
 
+// ParseWaitTime interpreta wait time e devolve o valor estruturado.
 func (p RapidgatorProvider) ParseWaitTime(html string) *uint64 {
 	lower := strings.ToLower(html)
 	for _, phrase := range []string{"please wait ", "try again in ", "wait "} {
@@ -122,6 +130,7 @@ func (p RapidgatorProvider) ParseWaitTime(html string) *uint64 {
 	return nil
 }
 
+// ExtractFilename lê o nome do arquivo no HTML.
 func (p RapidgatorProvider) ExtractFilename(html string) *string {
 	lower := strings.ToLower(html)
 	if pos := strings.Index(lower, "<title>"); pos >= 0 {
@@ -151,6 +160,7 @@ func (p RapidgatorProvider) ExtractFilename(html string) *string {
 	return nil
 }
 
+// ExtractSize lê o tamanho do arquivo no HTML.
 func (p RapidgatorProvider) ExtractSize(html string) uint64 {
 	lower := strings.ToLower(html)
 	if pos := strings.Index(lower, "file size:"); pos >= 0 {
@@ -186,11 +196,13 @@ func (p RapidgatorProvider) ExtractSize(html string) uint64 {
 	return 0
 }
 
+// IsRemovedPage informa se a condição descrita no nome é verdadeira.
 func (p RapidgatorProvider) IsRemovedPage(html string) bool {
 	lower := strings.ToLower(html)
 	return strings.Contains(lower, "file not found") || strings.Contains(lower, "file was removed") || strings.Contains(lower, "download file not found") || strings.Contains(lower, "error 404")
 }
 
+// ExtractNumericFID extrai numeric f i d do conteúdo do site.
 func (p RapidgatorProvider) ExtractNumericFID(html string) *string {
 	re := regexp.MustCompile(`var\s+fid\s*=\s*(\d+)`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -199,6 +211,7 @@ func (p RapidgatorProvider) ExtractNumericFID(html string) *string {
 	return nil
 }
 
+// ExtractJSStringVar extrai j s string var do conteúdo do site.
 func (p RapidgatorProvider) ExtractJSStringVar(html, name string) *string {
 	pattern := fmt.Sprintf(`var\s+%s\s*=\s*'([^']*)'`, regexp.QuoteMeta(name))
 	re := regexp.MustCompile(pattern)
@@ -208,6 +221,7 @@ func (p RapidgatorProvider) ExtractJSStringVar(html, name string) *string {
 	return nil
 }
 
+// ExtractJSNumberVar extrai j s number var do conteúdo do site.
 func (p RapidgatorProvider) ExtractJSNumberVar(html, name string) *uint64 {
 	pattern := fmt.Sprintf(`var\s+%s\s*=\s*(\d+)`, regexp.QuoteMeta(name))
 	re := regexp.MustCompile(pattern)
@@ -219,6 +233,7 @@ func (p RapidgatorProvider) ExtractJSNumberVar(html, name string) *uint64 {
 	return nil
 }
 
+// AbsoluteURL implementa absoluteURL no pacote providers, conforme o contrato de rapidgator.go.
 func (p RapidgatorProvider) AbsoluteURL(pathOrURL string) string {
 	if strings.HasPrefix(pathOrURL, "http://") || strings.HasPrefix(pathOrURL, "https://") {
 		return pathOrURL
@@ -226,10 +241,12 @@ func (p RapidgatorProvider) AbsoluteURL(pathOrURL string) string {
 	return "https://rapidgator.net" + pathOrURL
 }
 
+// IsFreeLimitBlock informa se a condição descrita no nome é verdadeira.
 func (p RapidgatorProvider) IsFreeLimitBlock(html string, size uint64) bool {
 	return size > 1024*1024*1024 && strings.Contains(strings.ToLower(html), "download files up to 1 gb in free mode")
 }
 
+// ExtractReadyDownloadLink extrai ready download link do conteúdo do site.
 func (p RapidgatorProvider) ExtractReadyDownloadLink(html string) *string {
 	if m := regexp.MustCompile(`download_link\s*=\s*'([^']+)'`).FindStringSubmatch(html); len(m) > 1 {
 		return &m[1]
@@ -241,6 +258,7 @@ func (p RapidgatorProvider) ExtractReadyDownloadLink(html string) *string {
 	return nil
 }
 
+// FetchFileInfo busca file info no servidor remoto.
 func (p RapidgatorProvider) FetchFileInfo(client *http.Client, rawURL string) (string, uint64, error) {
 	if p.FileID(rawURL) == nil {
 		return "", 0, fmt.Errorf("URL do Rapidgator inválida")
@@ -272,6 +290,7 @@ func (p RapidgatorProvider) FetchFileInfo(client *http.Client, rawURL string) (s
 	return SanitizeFilename(filename, "arquivo_rapidgator"), size, nil
 }
 
+// ResolveCaptchaPage resolve captcha page até o endereço final.
 func (p RapidgatorProvider) ResolveCaptchaPage(client *http.Client, captchaPageURL, referer string, captchaToken *string) (*string, error) {
 	if captchaToken != nil {
 		// POST captcha
@@ -310,6 +329,7 @@ func (p RapidgatorProvider) ResolveCaptchaPage(client *http.Client, captchaPageU
 	return p.ExtractReadyDownloadLink(html), nil
 }
 
+// rapidgatorFetchJSON (19 linhas) implementa rapidgatorFetchJSON (19 linhas) no pacote providers, conforme o contrato de rapidgator.go.
 func rapidgatorFetchJSON(client *http.Client, url string, params map[string]string) (map[string]interface{}, error) {
 	req, _ := http.NewRequest("GET", url, nil)
 	q := req.URL.Query()

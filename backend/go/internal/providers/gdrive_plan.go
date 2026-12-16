@@ -63,6 +63,7 @@ func (p GDriveProvider) driveDownloadURL(id, apiBase string) string {
 	return base + "/uc?export=download&id=" + url.QueryEscape(id)
 }
 
+// filenameFromDisposition (13 linhas) implementa filenameFromDisposition (13 linhas) no pacote providers, conforme o contrato de gdrive_plan.go.
 func filenameFromDisposition(header string) string {
 	const marker = `filename="`
 	pos := strings.Index(header, marker)

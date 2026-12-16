@@ -36,12 +36,12 @@ func TestMatchesYouTubeShortAndWatchURLs(t *testing.T) {
 
 func TestDetectProviderNameYouTube(t *testing.T) {
 	cases := map[string]string{
-		"https://youtu.be/B-h4UHrD8b0?si=sIeuAVf6StQpAEW_":        "YouTube",
-		"https://www.youtube.com/watch?v=PzMSEuZCfdM":             "YouTube",
-		"https://music.youtube.com/watch?v=xF8l17MJkMk":          "YouTube",
-		"https://m.youtube.com/watch?v=xF8l17MJkMk":              "YouTube",
-		"https://youtube.com/watch?v=x":                          "YouTube",
-		"https://www.youtube.com/@canal/videos":                  "YouTube",
+		"https://youtu.be/B-h4UHrD8b0?si=sIeuAVf6StQpAEW_":                                            "YouTube",
+		"https://www.youtube.com/watch?v=PzMSEuZCfdM":                                                 "YouTube",
+		"https://music.youtube.com/watch?v=xF8l17MJkMk":                                               "YouTube",
+		"https://m.youtube.com/watch?v=xF8l17MJkMk":                                                   "YouTube",
+		"https://youtube.com/watch?v=x":                                                               "YouTube",
+		"https://www.youtube.com/@canal/videos":                                                       "YouTube",
 		"https://www.youtube.com/watch?v=L_UNI_ZfTi8&list=PL5LTyuJMkYTOVvFcAkr3k-k81tFtgvnW-&index=3": "YouTube",
 	}
 	for url, want := range cases {
@@ -376,15 +376,15 @@ func TestAll11LinksMatchesAndClean(t *testing.T) {
 }
 
 // Integration test that hits yt-dlp — only runs if YT_DLP_INTEGRATION=1 or yt-dlp available.
-// We run a quick smoke via GetFileInfo for one youtu.be; skipped otherwise to keep CI fast.
+// We run a quick smoke via FileInfo for one youtu.be; skipped otherwise to keep CI fast.
 func TestIntegrationYouTubeGetFileInfoSingle(t *testing.T) {
 	if os.Getenv("YT_DLP_INTEGRATION") == "" {
 		t.Skip("skipping yt-dlp integration (set YT_DLP_INTEGRATION=1)")
 	}
 	p := YouTubeProvider{}
-	info, err := p.GetFileInfo("https://youtu.be/B-h4UHrD8b0?si=sIeuAVf6StQpAEW_")
+	info, err := p.FileInfo("https://youtu.be/B-h4UHrD8b0?si=sIeuAVf6StQpAEW_")
 	if err != nil {
-		t.Fatalf("GetFileInfo error: %v", err)
+		t.Fatalf("FileInfo error: %v", err)
 	}
 	if info.IsFolder {
 		t.Fatalf("expected single video not folder")
@@ -427,9 +427,9 @@ func TestIntegrationAll11Links(t *testing.T) {
 			if !p.Matches(tc.url) {
 				t.Fatalf("[%d] expected match %s", i, tc.url)
 			}
-			info, err := p.GetFileInfo(tc.url)
+			info, err := p.FileInfo(tc.url)
 			if err != nil {
-				t.Fatalf("[%d] GetFileInfo error %v for %s", i, err, tc.url)
+				t.Fatalf("[%d] FileInfo error %v for %s", i, err, tc.url)
 			}
 			if info.IsFolder != tc.isFolder {
 				t.Fatalf("[%d] isFolder %v want %v for %s filename %s", i, info.IsFolder, tc.isFolder, tc.url, info.Filename)

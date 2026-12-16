@@ -76,6 +76,7 @@ func (f *Front) FileInfo(goHandler http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// shouldFallBackToLegacy (16 linhas) implementa shouldFallBackToLegacy (16 linhas) no pacote front, conforme o contrato de routes.go.
 func shouldFallBackToLegacy(local *recorder) bool {
 	status := local.statusCode()
 	if status == http.StatusNotFound {

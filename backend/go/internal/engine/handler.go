@@ -114,6 +114,7 @@ func Register(router *mux.Router, service *Service) {
 	}).Methods(http.MethodDelete)
 }
 
+// handleCollection (21 linhas) implementa handleCollection (21 linhas) no pacote engine, conforme o contrato de handler.go.
 func handleCollection(service *Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -152,6 +153,7 @@ func noContent(w http.ResponseWriter, err error) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// writeServiceErr (8 linhas) implementa writeServiceErr (8 linhas) no pacote engine, conforme o contrato de handler.go.
 func writeServiceErr(w http.ResponseWriter, err error) {
 	var httpErr *httpError
 	if errors.As(err, &httpErr) {

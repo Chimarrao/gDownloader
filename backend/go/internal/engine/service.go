@@ -152,6 +152,7 @@ func (s *Service) Resume(id string) error {
 	return s.restart(id, false, false)
 }
 
+// run (42 linhas) implementa run (42 linhas) no pacote engine, conforme o contrato de service.go.
 func (s *Service) run(id string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -195,6 +196,7 @@ func (s *Service) run(id string) {
 	s.finish(id, done, ctx, err)
 }
 
+// report (23 linhas) implementa report (23 linhas) no pacote engine, conforme o contrato de service.go.
 func (s *Service) report(id string, got, total uint64, started time.Time) {
 	s.mu.Lock()
 	current := s.items[id]
@@ -219,6 +221,7 @@ func (s *Service) report(id string, got, total uint64, started time.Time) {
 	s.publish(newProgress(id, got, total, speed, eta, "downloading", packageID))
 }
 
+// finish (41 linhas) implementa finish (41 linhas) no pacote engine, conforme o contrato de service.go.
 func (s *Service) finish(id string, done uint64, ctx context.Context, err error) {
 	s.mu.Lock()
 	delete(s.cancels, id)
@@ -261,6 +264,7 @@ func (s *Service) finish(id string, done uint64, ctx context.Context, err error)
 	}
 }
 
+// finishStatus (36 linhas) implementa finishStatus (36 linhas) no pacote engine, conforme o contrato de service.go.
 func finishStatus(current *Item, ctx context.Context, err error) (*Event, bool, time.Duration) {
 	if err != nil && (ctx.Err() != nil || current.Status == "paused" || current.Status == "cancelled") {
 		if current.Status == "pending" || current.Status == "cancelled" {

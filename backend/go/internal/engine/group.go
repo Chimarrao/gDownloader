@@ -82,6 +82,7 @@ func groupKeys(provider, rawURL, filename string) []string {
 	return keys
 }
 
+// sourceGroupKey (9 linhas) implementa sourceGroupKey (9 linhas) no pacote engine, conforme o contrato de group.go.
 func sourceGroupKey(provider, rawURL string) string {
 	page := rawURL
 	if cut := len(page); cut > 0 {
@@ -92,6 +93,7 @@ func sourceGroupKey(provider, rawURL string) string {
 	return providers.ProviderID(provider) + "::" + trimSpace(page)
 }
 
+// archivePartBase (16 linhas) implementa archivePartBase (16 linhas) no pacote engine, conforme o contrato de group.go.
 func archivePartBase(filename string) string {
 	lower := lowerASCII(filename)
 	if m := archivePartPattern.FindStringSubmatch(lower); m != nil {
@@ -109,6 +111,7 @@ func archivePartBase(filename string) string {
 	return ""
 }
 
+// sharesGroup (10 linhas) implementa sharesGroup (10 linhas) no pacote engine, conforme o contrato de group.go.
 func sharesGroup(left, right []string) bool {
 	for _, key := range left {
 		for _, other := range right {
@@ -120,6 +123,7 @@ func sharesGroup(left, right []string) bool {
 	return false
 }
 
+// indexByte (8 linhas) implementa indexByte (8 linhas) no pacote engine, conforme o contrato de group.go.
 func indexByte(value string, ch byte) int {
 	for i := 0; i < len(value); i++ {
 		if value[i] == ch {
@@ -129,6 +133,7 @@ func indexByte(value string, ch byte) int {
 	return -1
 }
 
+// trimSpace (10 linhas) implementa trimSpace (10 linhas) no pacote engine, conforme o contrato de group.go.
 func trimSpace(value string) string {
 	start, end := 0, len(value)
 	for start < end && (value[start] == ' ' || value[start] == '\t' || value[start] == '\n') {
@@ -140,6 +145,7 @@ func trimSpace(value string) string {
 	return value[start:end]
 }
 
+// lowerASCII (9 linhas) implementa lowerASCII (9 linhas) no pacote engine, conforme o contrato de group.go.
 func lowerASCII(value string) string {
 	buf := []byte(value)
 	for i, ch := range buf {

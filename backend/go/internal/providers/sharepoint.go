@@ -9,8 +9,10 @@ import (
 
 // Portado de backend/src/providers/sharepoint.rs — OneDrive/SharePoint public links.
 
+// SharePointProvider é o tipo de dados de providers usado por sharepoint.go.
 type SharePointProvider struct{}
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p SharePointProvider) Matches(rawURL string) bool {
 	if HostMatches(rawURL, []string{"onedrive.live.com", "1drv.ms"}) {
 		return true
@@ -23,6 +25,7 @@ func (p SharePointProvider) Matches(rawURL string) bool {
 	return strings.HasSuffix(host, "sharepoint.com")
 }
 
+// BuildDownloadURL monta download u r l a partir dos dados recebidos.
 func (p SharePointProvider) BuildDownloadURL(rawURL string) (*url.URL, error) {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
@@ -34,11 +37,13 @@ func (p SharePointProvider) BuildDownloadURL(rawURL string) (*url.URL, error) {
 	return parsed, nil
 }
 
+// LooksLikeLogin informa se a condição descrita no nome é verdadeira.
 func (p SharePointProvider) LooksLikeLogin(u *url.URL) bool {
 	host := strings.ToLower(u.Hostname())
 	return host == "login.microsoftonline.com" || host == "login.live.com"
 }
 
+// IsBinaryResponse informa se a condição descrita no nome é verdadeira.
 func (p SharePointProvider) IsBinaryResponse(resp *http.Response) bool {
 	if resp.Header.Get("Content-Disposition") != "" {
 		return true
@@ -50,6 +55,7 @@ func (p SharePointProvider) IsBinaryResponse(resp *http.Response) bool {
 	return !strings.Contains(ct, "text/html") && !strings.Contains(ct, "application/json")
 }
 
+// sharepointDecodePathSegment (22 linhas) implementa sharepointDecodePathSegment (22 linhas) no pacote providers, conforme o contrato de sharepoint.go.
 func sharepointDecodePathSegment(value string) string {
 	// decode %XX and + -> space, similar to Rust
 	var decoded strings.Builder
@@ -73,6 +79,7 @@ func sharepointDecodePathSegment(value string) string {
 	return decoded.String()
 }
 
+// FilenameFromResponse implementa filenameFromResponse no pacote providers, conforme o contrato de sharepoint.go.
 func (p SharePointProvider) FilenameFromResponse(resp *http.Response) *string {
 	cd := resp.Header.Get("Content-Disposition")
 	if cd == "" {
@@ -102,6 +109,7 @@ func (p SharePointProvider) FilenameFromResponse(resp *http.Response) *string {
 	return nil
 }
 
+// FallbackFilename implementa fallbackFilename no pacote providers, conforme o contrato de sharepoint.go.
 func (p SharePointProvider) FallbackFilename(u *url.URL) string {
 	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
 	var candidate string
@@ -117,6 +125,7 @@ func (p SharePointProvider) FallbackFilename(u *url.URL) string {
 	return SanitizeFilename(candidate, "arquivo_onedrive")
 }
 
+// RequestPublicDownload implementa requestPublicDownload no pacote providers, conforme o contrato de sharepoint.go.
 func (p SharePointProvider) RequestPublicDownload(client *http.Client, rawURL string) (*http.Response, error) {
 	downloadURL, err := p.BuildDownloadURL(rawURL)
 	if err != nil {
@@ -133,6 +142,7 @@ func (p SharePointProvider) RequestPublicDownload(client *http.Client, rawURL st
 	return resp, nil
 }
 
+// FetchFileInfo busca file info no servidor remoto.
 func (p SharePointProvider) FetchFileInfo(client *http.Client, rawURL string) (string, uint64, *string, error) {
 	resp, err := p.RequestPublicDownload(client, rawURL)
 	if err != nil {

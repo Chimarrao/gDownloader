@@ -1,3 +1,4 @@
+// Package proxyintercept captura links interceptados pelo proxy local.
 package proxyintercept
 
 import (
@@ -22,17 +23,19 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"gdownloader-go/internal/db"
 	"gdownloader-go/internal/models"
+	"github.com/google/uuid"
 )
 
+// ProxyAddr implementa proxyAddr no pacote proxyintercept, conforme o contrato de handler.go.
 const ProxyAddr = "127.0.0.1:9667"
 
+// InterceptStatus é o tipo de dados de proxyintercept usado por handler.go.
 type InterceptStatus struct {
-	Enabled    bool                        `json:"enabled"`
-	ProxyAddr  string                      `json:"proxyAddr"`
-	CACertPath string                      `json:"caCertPath"`
+	Enabled    bool                     `json:"enabled"`
+	ProxyAddr  string                   `json:"proxyAddr"`
+	CACertPath string                   `json:"caCertPath"`
 	History    []map[string]interface{} `json:"history"`
 }
 
@@ -116,6 +119,7 @@ func AddInterceptHandler(w http.ResponseWriter, r *http.Request, database *sql.D
 	writeJSON(w, http.StatusOK, item)
 }
 
+// tryEnqueueDownload (8 linhas) implementa tryEnqueueDownload (8 linhas) no pacote proxyintercept, conforme o contrato de handler.go.
 func tryEnqueueDownload(database *sql.DB, rawURL string, settings models.PublicSettings, headers map[string]string) {
 	// Minimal download insertion for Go sidecar; Rust already handles downloads, but we keep DB consistent
 	// Insert a pending download with provider guessed
@@ -141,6 +145,7 @@ func loadHistory(database *sql.DB) []map[string]interface{} {
 	return h
 }
 
+// ensureCAFiles (50 linhas) implementa ensureCAFiles (50 linhas) no pacote proxyintercept, conforme o contrato de handler.go.
 func ensureCAFiles(dbPath string) (string, error) {
 	base := filepath.Join(filepath.Dir(dbPath), "proxy-ca")
 	if dbPath == "" {
@@ -192,6 +197,7 @@ func ensureCAFiles(dbPath string) (string, error) {
 	return certPath, nil
 }
 
+// isBlocked (13 linhas) implementa isBlocked (13 linhas) no pacote proxyintercept, conforme o contrato de handler.go.
 func isBlocked(rawURL string, settings *models.PublicSettings) bool {
 	lower := strings.ToLower(rawURL)
 	for _, entry := range settings.InterceptDomainBlocklist {
@@ -206,6 +212,7 @@ func isBlocked(rawURL string, settings *models.PublicSettings) bool {
 	return false
 }
 
+// filenameFromURL (11 linhas) implementa filenameFromURL (11 linhas) no pacote proxyintercept, conforme o contrato de handler.go.
 func filenameFromURL(raw string) string {
 	clean := strings.Split(raw, "?")[0]
 	clean = strings.TrimRight(clean, "/")
@@ -218,6 +225,7 @@ func filenameFromURL(raw string) string {
 	return "download"
 }
 
+// filenameFromContentDisposition (15 linhas) implementa filenameFromContentDisposition (15 linhas) no pacote proxyintercept, conforme o contrato de handler.go.
 func filenameFromContentDisposition(v string) string {
 	for _, part := range strings.Split(v, ";") {
 		part = strings.TrimSpace(part)
@@ -234,6 +242,7 @@ func filenameFromContentDisposition(v string) string {
 	return ""
 }
 
+// mimeAllowed (9 linhas) implementa mimeAllowed (9 linhas) no pacote proxyintercept, conforme o contrato de handler.go.
 func mimeAllowed(contentType string, settings *models.PublicSettings) bool {
 	mime := strings.ToLower(contentType)
 	for _, entry := range settings.InterceptMimeAllowlist {
@@ -244,6 +253,7 @@ func mimeAllowed(contentType string, settings *models.PublicSettings) bool {
 	return false
 }
 
+// captureHeaders (9 linhas) implementa captureHeaders (9 linhas) no pacote proxyintercept, conforme o contrato de handler.go.
 func captureHeaders(h http.Header) map[string]string {
 	out := map[string]string{}
 	for k, vals := range h {
@@ -254,6 +264,7 @@ func captureHeaders(h http.Header) map[string]string {
 	return out
 }
 
+// toReqwestHeaders (11 linhas) implementa toReqwestHeaders (11 linhas) no pacote proxyintercept, conforme o contrato de handler.go.
 func toReqwestHeaders(in map[string]string) http.Header {
 	out := http.Header{}
 	for k, v := range in {
@@ -266,6 +277,7 @@ func toReqwestHeaders(in map[string]string) http.Header {
 	return out
 }
 
+// absoluteURL (13 linhas) implementa absoluteURL (13 linhas) no pacote proxyintercept, conforme o contrato de handler.go.
 func absoluteURL(uri string, headers http.Header) string {
 	if strings.HasPrefix(uri, "http://") || strings.HasPrefix(uri, "https://") {
 		return uri
@@ -361,6 +373,7 @@ func proxyHandler(database *sql.DB, dbPath string) http.HandlerFunc {
 	}
 }
 
+// proxyPass (29 linhas) implementa proxyPass (29 linhas) no pacote proxyintercept, conforme o contrato de handler.go.
 func proxyPass(w http.ResponseWriter, r *http.Request, rawURL string) {
 	method := r.Method
 	headers := captureHeaders(r.Header)
@@ -394,6 +407,7 @@ func proxyPass(w http.ResponseWriter, r *http.Request, rawURL string) {
 // SpawnInterceptProxyManager portado de proxy_intercept.rs spawn_intercept_proxy_manager
 var proxyOnce sync.Once
 
+// SpawnInterceptProxyManager implementa spawnInterceptProxyManager no pacote proxyintercept, conforme o contrato de handler.go.
 func SpawnInterceptProxyManager(database *sql.DB, dbPath string) {
 	go func() {
 		started := false

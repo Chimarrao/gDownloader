@@ -1,3 +1,4 @@
+// Package history atende o histórico de downloads.
 package history
 
 import (
@@ -9,6 +10,7 @@ import (
 	"gdownloader-go/internal/db"
 )
 
+// ListHistory lista history.
 func ListHistory(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	q := r.URL.Query()
 	qq := q.Get("q")
@@ -52,6 +54,7 @@ func ListHistory(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	json.NewEncoder(w).Encode(items)
 }
 
+// ListHistoryHosts lista history hosts.
 func ListHistoryHosts(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	hosts, err := db.ListHistoryHosts(database)
 	if err != nil {
@@ -65,6 +68,7 @@ func ListHistoryHosts(w http.ResponseWriter, r *http.Request, database *sql.DB) 
 	json.NewEncoder(w).Encode(hosts)
 }
 
+// SaveHistory grava e history no armazenamento ou na fila.
 func SaveHistory(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	var raw json.RawMessage
 	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
@@ -78,6 +82,7 @@ func SaveHistory(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// UpsertHistoryItem implementa upsertHistoryItem no pacote history, conforme o contrato de handler.go.
 func UpsertHistoryItem(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	var raw json.RawMessage
 	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
@@ -91,6 +96,7 @@ func UpsertHistoryItem(w http.ResponseWriter, r *http.Request, database *sql.DB)
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// DeleteHistoryItem apaga history item.
 func DeleteHistoryItem(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	id := r.PathValue("id")
 	if id == "" {
@@ -104,6 +110,7 @@ func DeleteHistoryItem(w http.ResponseWriter, r *http.Request, database *sql.DB)
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// ClearHistory apaga istory.
 func ClearHistory(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	if err := db.ClearHistory(database); err != nil {
 		http.Error(w, `{"error":"Falha ao limpar"}`, http.StatusInternalServerError)

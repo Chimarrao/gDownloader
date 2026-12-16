@@ -10,7 +10,7 @@ import (
 // Handler POST /hash/verify {path, expected: {algorithm, value}} — portado de hash_verify.rs
 func Handler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Path     string             `json:"path"`
+		Path     string              `json:"path"`
 		Expected models.ExpectedHash `json:"expected"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

@@ -18,8 +18,9 @@ type payload struct {
 	Text string `json:"text"`
 }
 
+// Get implementa get no pacote capturestate, conforme o contrato de handler.go.
 func Get(w http.ResponseWriter, r *http.Request, database *sql.DB) {
-	text, _, err := db.GetKV(database, kvKey)
+	text, _, err := db.KV(database, kvKey)
 	if err != nil {
 		http.Error(w, `{"error":"Falha ao carregar links capturados"}`, http.StatusInternalServerError)
 		return
@@ -28,6 +29,7 @@ func Get(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	json.NewEncoder(w).Encode(payload{Text: text})
 }
 
+// Save grava e no armazenamento ou na fila.
 func Save(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	var body payload
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {

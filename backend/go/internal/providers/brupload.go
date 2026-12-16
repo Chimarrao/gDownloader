@@ -11,8 +11,10 @@ import (
 
 // Portado de backend/src/providers/brupload.rs
 
+// BruploadProvider é o tipo de dados de providers usado por brupload.go.
 type BruploadProvider struct{}
 
+// BruploadFolderEntry é o tipo de dados de providers usado por brupload.go.
 type BruploadFolderEntry struct {
 	Filename  string `json:"filename"`
 	Path      string `json:"path"`
@@ -20,6 +22,7 @@ type BruploadFolderEntry struct {
 	SourceURL string `json:"sourceUrl"`
 }
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p BruploadProvider) Matches(rawURL string) bool {
 	if !HostMatches(rawURL, []string{"brupload.net", "www.brupload.net"}) {
 		return false
@@ -27,6 +30,7 @@ func (p BruploadProvider) Matches(rawURL string) bool {
 	return p.FileCode(rawURL) != nil || p.IsFolderURL(rawURL)
 }
 
+// IsFolderURL informa se a condição descrita no nome é verdadeira.
 func (p BruploadProvider) IsFolderURL(rawURL string) bool {
 	segs := PathSegments(rawURL)
 	if len(segs) < 3 {
@@ -35,6 +39,7 @@ func (p BruploadProvider) IsFolderURL(rawURL string) bool {
 	return segs[0] == "users"
 }
 
+// ExtractFolderEntries lê os arquivos de uma página de pasta.
 func (p BruploadProvider) ExtractFolderEntries(html string) []BruploadFolderEntry {
 	re := regexp.MustCompile(`(?is)href=["'](?:https?://(?:www\.)?brupload\.net)?/(?:d/)?([A-Za-z0-9]{8,})["']`)
 	if re == nil {
@@ -59,6 +64,7 @@ func (p BruploadProvider) ExtractFolderEntries(html string) []BruploadFolderEntr
 	return entries
 }
 
+// ExtractFolderName lê o nome da pasta a partir do HTML.
 func (p BruploadProvider) ExtractFolderName(html, rawURL string) string {
 	re := regexp.MustCompile(`(?is)<title>\s*([^<]+?)\s*</title>`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -74,6 +80,7 @@ func (p BruploadProvider) ExtractFolderName(html, rawURL string) string {
 	return "pasta_brupload"
 }
 
+// FileCode implementa fileCode no pacote providers, conforme o contrato de brupload.go.
 func (p BruploadProvider) FileCode(rawURL string) *string {
 	u := ParseURL(rawURL)
 	if u == nil {
@@ -95,6 +102,7 @@ func (p BruploadProvider) FileCode(rawURL string) *string {
 	return nil
 }
 
+// bruploadLooksLikeCode (11 linhas) implementa bruploadLooksLikeCode (11 linhas) no pacote providers, conforme o contrato de brupload.go.
 func bruploadLooksLikeCode(value string) bool {
 	if len(value) < 8 {
 		return false
@@ -112,6 +120,7 @@ func bruploadDecodeHTML(value string) string {
 	return strings.TrimSpace(replacer.Replace(value))
 }
 
+// bruploadParseHiddenInputs (11 linhas) implementa bruploadParseHiddenInputs (11 linhas) no pacote providers, conforme o contrato de brupload.go.
 func bruploadParseHiddenInputs(html string) [][2]string {
 	re := regexp.MustCompile(`(?is)<input[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["'][^>]*>`)
 	if re == nil {
@@ -124,6 +133,7 @@ func bruploadParseHiddenInputs(html string) [][2]string {
 	return out
 }
 
+// bruploadHiddenInput (9 linhas) implementa bruploadHiddenInput (9 linhas) no pacote providers, conforme o contrato de brupload.go.
 func bruploadHiddenInput(html, name string) *string {
 	for _, kv := range bruploadParseHiddenInputs(html) {
 		if kv[0] == name {
@@ -134,6 +144,7 @@ func bruploadHiddenInput(html, name string) *string {
 	return nil
 }
 
+// ExtractFilename lê o nome do arquivo no HTML.
 func (p BruploadProvider) ExtractFilename(html string) *string {
 	if v := bruploadHiddenInput(html, "fname"); v != nil && strings.TrimSpace(*v) != "" {
 		return v
@@ -148,6 +159,7 @@ func (p BruploadProvider) ExtractFilename(html string) *string {
 	return nil
 }
 
+// ExtractSize lê o tamanho do arquivo no HTML.
 func (p BruploadProvider) ExtractSize(html string) uint64 {
 	patterns := []string{
 		`(?is)<span class="statd">\s*(?:tamanho|size)\s*</span>\s*<span>\s*([^<]+)\s*</span>`,
@@ -166,6 +178,7 @@ func (p BruploadProvider) ExtractSize(html string) uint64 {
 	return 0
 }
 
+// ExtractError lê a mensagem de erro que o site devolveu.
 func (p BruploadProvider) ExtractError(html string) *string {
 	re := regexp.MustCompile(`(?is)<div class="err">\s*(.*?)\s*</div>`)
 	m := re.FindStringSubmatch(html)
@@ -184,6 +197,7 @@ func (p BruploadProvider) ExtractError(html string) *string {
 	return &msg
 }
 
+// ExtractWaitSeconds lê o tempo de espera pedido pelo site.
 func (p BruploadProvider) ExtractWaitSeconds(html string) *uint64 {
 	patterns := []string{`class="seconds">\s*(\d+)\s*<`, `var\s+estimated_time\s*=\s*(\d+)`, `var\s+seconds\s*=\s*(\d+)`}
 	for _, pat := range patterns {
@@ -197,6 +211,7 @@ func (p BruploadProvider) ExtractWaitSeconds(html string) *uint64 {
 	return nil
 }
 
+// DetectRecaptchaSitekey implementa detectRecaptchaSitekey no pacote providers, conforme o contrato de brupload.go.
 func (p BruploadProvider) DetectRecaptchaSitekey(html string) *string {
 	re := regexp.MustCompile(`g-recaptcha[^>]+data-sitekey=["']([^"']+)["']`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -205,6 +220,7 @@ func (p BruploadProvider) DetectRecaptchaSitekey(html string) *string {
 	return nil
 }
 
+// DetectHCaptchaSitekey implementa detectHCaptchaSitekey no pacote providers, conforme o contrato de brupload.go.
 func (p BruploadProvider) DetectHCaptchaSitekey(html string) *string {
 	re := regexp.MustCompile(`h-captcha[^>]+data-sitekey=["']([^"']+)["']`)
 	if m := re.FindStringSubmatch(html); len(m) > 1 {
@@ -213,6 +229,7 @@ func (p BruploadProvider) DetectHCaptchaSitekey(html string) *string {
 	return nil
 }
 
+// ExtractCaptchaToken lê o token de captcha já presente na URL.
 func (p BruploadProvider) ExtractCaptchaToken(rawURL string) *string {
 	u := ParseURL(rawURL)
 	if u == nil {
@@ -234,6 +251,7 @@ func (p BruploadProvider) ExtractCaptchaToken(rawURL string) *string {
 	return nil
 }
 
+// ExtractDirectDownloadURL extrai direct download u r l do conteúdo do site.
 func (p BruploadProvider) ExtractDirectDownloadURL(html string) *string {
 	patterns := []string{
 		`(?is)href=["'](https?://[^"']+)["'][^>]*class=["'][^"']*downloadbtn`,
@@ -250,6 +268,7 @@ func (p BruploadProvider) ExtractDirectDownloadURL(html string) *string {
 	return nil
 }
 
+// IsBinaryDownloadResponse informa se a condição descrita no nome é verdadeira.
 func (p BruploadProvider) IsBinaryDownloadResponse(resp *http.Response) bool {
 	if resp.Header.Get("Content-Disposition") != "" {
 		return true
@@ -261,10 +280,11 @@ func (p BruploadProvider) IsBinaryDownloadResponse(resp *http.Response) bool {
 	return !strings.HasPrefix(ct, "text/html") && !strings.HasPrefix(ct, "text/plain") && !strings.HasPrefix(ct, "application/json")
 }
 
+// BuildDownload1Payload monta download1 payload a partir dos dados recebidos.
 func (p BruploadProvider) BuildDownload1Payload(html, code, referer string) map[string]string {
 	payload := map[string]string{
-		"op":  "download1",
-		"id":  code,
+		"op":      "download1",
+		"id":      code,
 		"referer": referer,
 	}
 	if v := bruploadHiddenInput(html, "usr_login"); v != nil && *v != "" {
@@ -283,6 +303,7 @@ func (p BruploadProvider) BuildDownload1Payload(html, code, referer string) map[
 	return payload
 }
 
+// BuildDownload2Payload monta download2 payload a partir dos dados recebidos.
 func (p BruploadProvider) BuildDownload2Payload(html, referer string, captchaToken *string) map[string]string {
 	payload := map[string]string{}
 	for _, kv := range bruploadParseHiddenInputs(html) {
@@ -304,6 +325,7 @@ func (p BruploadProvider) BuildDownload2Payload(html, referer string, captchaTok
 	return payload
 }
 
+// FetchFileInfo busca file info no servidor remoto.
 func (p BruploadProvider) FetchFileInfo(client *http.Client, rawURL string) (string, uint64, bool, []BruploadFolderEntry, error) {
 	if p.IsFolderURL(rawURL) {
 		resp, err := client.Get(rawURL)

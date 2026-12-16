@@ -1,3 +1,4 @@
+// Package stats mantém as estatísticas de velocidade e a série temporal.
 package stats
 
 import (
@@ -7,9 +8,9 @@ import (
 
 // Portado de backend/src/stats.rs:5 — mantém mesma forma JSON (snake_case)
 type RealtimeStats struct {
-	Timestamp      uint64            `json:"timestamp"`
-	TotalSpeedBps  uint64            `json:"total_speed_bps"`
-	PerHostSpeed   map[string]uint64 `json:"per_host_speed"`
+	Timestamp     uint64            `json:"timestamp"`
+	TotalSpeedBps uint64            `json:"total_speed_bps"`
+	PerHostSpeed  map[string]uint64 `json:"per_host_speed"`
 }
 
 // StatsManager — ring buffer thread-safe, portado de stats.rs:13
@@ -19,6 +20,7 @@ type StatsManager struct {
 	bufferSize int
 }
 
+// New cria uma nova instância de os dados.
 func New(bufferSize int) *StatsManager {
 	if bufferSize <= 0 {
 		bufferSize = 60
@@ -29,6 +31,7 @@ func New(bufferSize int) *StatsManager {
 	}
 }
 
+// RecordStats implementa recordStats no pacote stats, conforme o contrato de stats.go.
 func (m *StatsManager) RecordStats(totalSpeedBps uint64, perHostSpeed map[string]uint64) {
 	if perHostSpeed == nil {
 		perHostSpeed = map[string]uint64{}
@@ -54,7 +57,8 @@ func (m *StatsManager) RecordStats(totalSpeedBps uint64, perHostSpeed map[string
 	}
 }
 
-func (m *StatsManager) GetRealtimeStats() []RealtimeStats {
+// LatestRealtimeStats implementa latestRealtimeStats no pacote stats, conforme o contrato de stats.go.
+func (m *StatsManager) LatestRealtimeStats() []RealtimeStats {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]RealtimeStats, len(m.buffer))
@@ -62,7 +66,8 @@ func (m *StatsManager) GetRealtimeStats() []RealtimeStats {
 	return out
 }
 
-func (m *StatsManager) GetCurrentStats() *RealtimeStats {
+// CurrentStats implementa currentStats no pacote stats, conforme o contrato de stats.go.
+func (m *StatsManager) CurrentStats() *RealtimeStats {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if len(m.buffer) == 0 {

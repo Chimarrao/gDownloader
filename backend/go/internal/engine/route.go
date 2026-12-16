@@ -81,6 +81,7 @@ func (s *Service) routeForLocked(item *Item) *NetworkRoute {
 	}
 }
 
+// socksClient (23 linhas) implementa socksClient (23 linhas) no pacote engine, conforme o contrato de route.go.
 func socksClient(route *NetworkRoute) (*http.Client, error) {
 	auth := &proxy.Auth{}
 	if route.ProxyUsername != nil {

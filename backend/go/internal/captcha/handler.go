@@ -1,3 +1,4 @@
+// Package captcha serve a página de captcha e encaminha o token resolvido.
 package captcha
 
 import (
@@ -9,6 +10,7 @@ import (
 
 // Portado de backend/src/routes/captcha.rs — serve página de captcha e submit
 
+// CaptchaPage implementa captchaPage no pacote captcha, conforme o contrato de handler.go.
 func CaptchaPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	captchaType := q.Get("type")
@@ -52,6 +54,7 @@ func CaptchaPage(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte(html))
 }
 
+// SubmitCaptcha implementa submitCaptcha no pacote captcha, conforme o contrato de handler.go.
 func SubmitCaptcha(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	var body struct {
 		ID    string `json:"id"`

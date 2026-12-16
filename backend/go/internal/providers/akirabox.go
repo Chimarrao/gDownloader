@@ -13,18 +13,21 @@ import (
 
 // Portado de backend/src/providers/akirabox.rs — AkiraBox via Electron helper proxy.
 
+// AkiraboxProvider é o tipo de dados de providers usado por akirabox.go.
 type AkiraboxProvider struct{}
 
+// AkiraboxHelperJobStatus é o tipo de dados de providers usado por akirabox.go.
 type AkiraboxHelperJobStatus struct {
-	Status         string  `json:"status"`
-	BytesDownloaded uint64 `json:"bytesDownloaded"`
-	TotalBytes     uint64 `json:"totalBytes"`
-	SpeedBps       uint64 `json:"speedBps"`
-	EtaSecs        uint64 `json:"etaSecs"`
-	Filename       *string `json:"filename"`
-	Error          *string `json:"error"`
+	Status          string  `json:"status"`
+	BytesDownloaded uint64  `json:"bytesDownloaded"`
+	TotalBytes      uint64  `json:"totalBytes"`
+	SpeedBps        uint64  `json:"speedBps"`
+	EtaSecs         uint64  `json:"etaSecs"`
+	Filename        *string `json:"filename"`
+	Error           *string `json:"error"`
 }
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p AkiraboxProvider) Matches(rawURL string) bool {
 	if !HostMatches(rawURL, []string{"akirabox.to", "www.akirabox.to"}) {
 		return false
@@ -44,6 +47,7 @@ func akiraboxHelperToken() string {
 	return strings.TrimSpace(os.Getenv("GDOWNLOADER_HELPER_TOKEN"))
 }
 
+// akiraboxProxyAction (26 linhas) implementa akiraboxProxyAction (26 linhas) no pacote providers, conforme o contrato de akirabox.go.
 func akiraboxProxyAction(payload interface{}) (map[string]interface{}, error) {
 	port := akiraboxProxyPort()
 	if port == "" {
@@ -71,10 +75,12 @@ func akiraboxProxyAction(payload interface{}) (map[string]interface{}, error) {
 	return out, nil
 }
 
+// HelperFileInfo implementa helperFileInfo no pacote providers, conforme o contrato de akirabox.go.
 func (p AkiraboxProvider) HelperFileInfo(rawURL string) (map[string]interface{}, error) {
 	return akiraboxProxyAction(map[string]interface{}{"action": "akirabox_file_info", "url": rawURL})
 }
 
+// HelperStartDownload implementa helperStartDownload no pacote providers, conforme o contrato de akirabox.go.
 func (p AkiraboxProvider) HelperStartDownload(sourceURL, destPath string) (string, error) {
 	result, err := akiraboxProxyAction(map[string]interface{}{"action": "akirabox_download_file", "url": sourceURL, "destPath": destPath})
 	if err != nil {
@@ -87,6 +93,7 @@ func (p AkiraboxProvider) HelperStartDownload(sourceURL, destPath string) (strin
 	return jobID, nil
 }
 
+// HelperJobStatus implementa helperJobStatus no pacote providers, conforme o contrato de akirabox.go.
 func (p AkiraboxProvider) HelperJobStatus(jobID string) (*AkiraboxHelperJobStatus, error) {
 	result, err := akiraboxProxyAction(map[string]interface{}{"action": "akirabox_job_status", "jobId": jobID})
 	if err != nil {
@@ -100,6 +107,7 @@ func (p AkiraboxProvider) HelperJobStatus(jobID string) (*AkiraboxHelperJobStatu
 	return &status, nil
 }
 
+// FetchFileInfo busca file info no servidor remoto.
 func (p AkiraboxProvider) FetchFileInfo(rawURL string) (string, uint64, error) {
 	info, err := p.HelperFileInfo(rawURL)
 	if err != nil {

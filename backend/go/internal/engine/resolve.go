@@ -21,6 +21,7 @@ type downloadPlan struct {
 	header   http.Header
 }
 
+// plan (90 linhas) implementa plan (90 linhas) no pacote engine, conforme o contrato de resolve.go.
 func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error) {
 	pixel := providers.PixelDrainProvider{}
 	if pixel.Matches(rawURL) {
@@ -123,6 +124,7 @@ func (s *Service) setAPIBase(host, base string) {
 	s.apiBase[host] = base
 }
 
+// apiBaseFor (8 linhas) implementa apiBaseFor (8 linhas) no pacote engine, conforme o contrato de resolve.go.
 func (s *Service) apiBaseFor(host string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -157,6 +159,7 @@ func identityKey(provider, rawURL string) string {
 	return id + "::" + strings.TrimSpace(page) + "::file::"
 }
 
+// onedriveHostKey (15 linhas) implementa onedriveHostKey (15 linhas) no pacote engine, conforme o contrato de resolve.go.
 func onedriveHostKey(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {

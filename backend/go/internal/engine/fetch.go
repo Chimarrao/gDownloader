@@ -108,6 +108,7 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 	return done, nil
 }
 
+// totalFromContentRange (11 linhas) implementa totalFromContentRange (11 linhas) no pacote engine, conforme o contrato de fetch.go.
 func totalFromContentRange(header string) uint64 {
 	parts := strings.Split(header, "/")
 	if len(parts) != 2 {

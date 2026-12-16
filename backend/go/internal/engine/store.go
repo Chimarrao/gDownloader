@@ -112,6 +112,7 @@ func (s *Service) Log(id string) ([]LogEntry, error) {
 	return listEvents(context.Background(), s.db, id, 80)
 }
 
+// DeleteItem apaga item.
 func DeleteItem(ctx context.Context, database *sql.DB, id string) error {
 	if _, err := database.ExecContext(ctx, `DELETE FROM downloads WHERE id = ?`, id); err != nil {
 		return fmt.Errorf("apagar download %s: %w", id, err)
@@ -119,6 +120,7 @@ func DeleteItem(ctx context.Context, database *sql.DB, id string) error {
 	return nil
 }
 
+// deleteFinished (11 linhas) implementa deleteFinished (11 linhas) no pacote engine, conforme o contrato de store.go.
 func deleteFinished(ctx context.Context, database *sql.DB) error {
 	_, err := database.ExecContext(ctx, `
 		DELETE FROM downloads
@@ -131,6 +133,7 @@ func deleteFinished(ctx context.Context, database *sql.DB) error {
 	return nil
 }
 
+// insertEvent (10 linhas) implementa insertEvent (10 linhas) no pacote engine, conforme o contrato de store.go.
 func insertEvent(ctx context.Context, database *sql.DB, id, kind, message string) error {
 	_, err := database.ExecContext(ctx,
 		`INSERT INTO download_events (download_id, kind, message, created_at) VALUES (?, ?, ?, ?)`,
@@ -142,6 +145,7 @@ func insertEvent(ctx context.Context, database *sql.DB, id, kind, message string
 	return nil
 }
 
+// listEvents (27 linhas) implementa listEvents (27 linhas) no pacote engine, conforme o contrato de store.go.
 func listEvents(ctx context.Context, database *sql.DB, id string, limit int) ([]LogEntry, error) {
 	if limit < 1 || limit > 200 {
 		limit = 80

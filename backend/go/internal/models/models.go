@@ -1,36 +1,55 @@
+// Package models reúne as estruturas de dados JSON da API.
 package models
 
 // Portado de backend/src/models.rs:13 — mantém snake_case no JSON para compatibilidade com Vue/Rust
 type DownloadStatus string
 
 const (
-	StatusPending        DownloadStatus = "pending"
-	StatusDownloading    DownloadStatus = "downloading"
-	StatusVerifying      DownloadStatus = "verifying"
-	StatusPaused         DownloadStatus = "paused"
-	StatusComplete       DownloadStatus = "complete"
-	StatusCorrupted      DownloadStatus = "corrupted"
-	StatusError          DownloadStatus = "error"
-	StatusCancelled      DownloadStatus = "cancelled"
-	StatusRateLimited    DownloadStatus = "rate_limited"
+	// StatusPending implementa statusPending no pacote models, conforme o contrato de models.go.
+	StatusPending DownloadStatus = "pending"
+	// StatusDownloading implementa statusDownloading no pacote models, conforme o contrato de models.go.
+	StatusDownloading DownloadStatus = "downloading"
+	// StatusVerifying implementa statusVerifying no pacote models, conforme o contrato de models.go.
+	StatusVerifying DownloadStatus = "verifying"
+	// StatusPaused implementa statusPaused no pacote models, conforme o contrato de models.go.
+	StatusPaused DownloadStatus = "paused"
+	// StatusComplete implementa statusComplete no pacote models, conforme o contrato de models.go.
+	StatusComplete DownloadStatus = "complete"
+	// StatusCorrupted implementa statusCorrupted no pacote models, conforme o contrato de models.go.
+	StatusCorrupted DownloadStatus = "corrupted"
+	// StatusError implementa statusError no pacote models, conforme o contrato de models.go.
+	StatusError DownloadStatus = "error"
+	// StatusCancelled implementa statusCancelled no pacote models, conforme o contrato de models.go.
+	StatusCancelled DownloadStatus = "cancelled"
+	// StatusRateLimited implementa statusRateLimited no pacote models, conforme o contrato de models.go.
+	StatusRateLimited DownloadStatus = "rate_limited"
+	// StatusWaitingCaptcha implementa statusWaitingCaptcha no pacote models, conforme o contrato de models.go.
 	StatusWaitingCaptcha DownloadStatus = "waiting_captcha"
-	StatusDiskFull       DownloadStatus = "disk_full"
+	// StatusDiskFull implementa statusDiskFull no pacote models, conforme o contrato de models.go.
+	StatusDiskFull DownloadStatus = "disk_full"
 )
 
+// HashAlgorithm é o tipo de dados de models usado por models.go.
 type HashAlgorithm string
 
 const (
-	HashAlgoMd5    HashAlgorithm = "md5"
-	HashAlgoSha1   HashAlgorithm = "sha1"
+	// HashAlgoMd5 informa se a condição descrita no nome é verdadeira.
+	HashAlgoMd5 HashAlgorithm = "md5"
+	// HashAlgoSha1 informa se a condição descrita no nome é verdadeira.
+	HashAlgoSha1 HashAlgorithm = "sha1"
+	// HashAlgoSha256 informa se a condição descrita no nome é verdadeira.
 	HashAlgoSha256 HashAlgorithm = "sha256"
-	HashAlgoCrc32  HashAlgorithm = "crc32"
+	// HashAlgoCrc32 informa se a condição descrita no nome é verdadeira.
+	HashAlgoCrc32 HashAlgorithm = "crc32"
 )
 
+// ExpectedHash é o tipo de dados de models usado por models.go.
 type ExpectedHash struct {
 	Algorithm HashAlgorithm `json:"algorithm"`
 	Value     string        `json:"value"`
 }
 
+// Download é o tipo de dados de models usado por models.go.
 type Download struct {
 	ID                  string                `json:"id"`
 	URL                 string                `json:"url"`
@@ -75,6 +94,7 @@ type Download struct {
 	AutoTorOnLimit      bool                  `json:"autoTorOnLimit"`
 }
 
+// DownloadNetworkRoute é o tipo de dados de models usado por models.go.
 type DownloadNetworkRoute struct {
 	Mode            string  `json:"mode"`
 	Isolated        bool    `json:"isolated"`
@@ -89,6 +109,7 @@ type DownloadNetworkRoute struct {
 	LastCheckedAt   *uint64 `json:"lastCheckedAt,omitempty"`
 }
 
+// FileChildInfo é o tipo de dados de models usado por models.go.
 type FileChildInfo struct {
 	Filename        string          `json:"filename"`
 	Size            uint64          `json:"size"`
@@ -102,6 +123,7 @@ type FileChildInfo struct {
 	Status          *DownloadStatus `json:"status,omitempty"`
 }
 
+// FileInfo é o tipo de dados de models usado por models.go.
 type FileInfo struct {
 	Filename            string           `json:"filename"`
 	Size                uint64           `json:"size"`
@@ -114,11 +136,13 @@ type FileInfo struct {
 	ChannelThumbnailURL *string          `json:"channelThumbnailUrl,omitempty"`
 }
 
+// SecureSettings é o tipo de dados de models usado por models.go.
 type SecureSettings struct {
 	NopechaAPIKey  *string               `json:"nopechaApiKey,omitempty"`
 	TeraboxAccount *TeraboxAccountSecret `json:"teraboxAccount,omitempty"`
 }
 
+// TeraboxAccountSecret é o tipo de dados de models usado por models.go.
 type TeraboxAccountSecret struct {
 	Email      string   `json:"email"`
 	Password   string   `json:"password"`
@@ -126,6 +150,7 @@ type TeraboxAccountSecret struct {
 	VerifiedAt *string  `json:"verifiedAt,omitempty"`
 }
 
+// RemoteAccessSettings é o tipo de dados de models usado por models.go.
 type RemoteAccessSettings struct {
 	Enabled  bool   `json:"enabled"`
 	AllowLan bool   `json:"allowLan"`
@@ -134,12 +159,14 @@ type RemoteAccessSettings struct {
 	Port     uint16 `json:"port"`
 }
 
+// DownloadListFilters é o tipo de dados de models usado por models.go.
 type DownloadListFilters struct {
 	Statuses []string `json:"statuses"`
 	Hosts    []string `json:"hosts"`
 	Packages []string `json:"packages"`
 }
 
+// PublicSettings é o tipo de dados de models usado por models.go.
 type PublicSettings struct {
 	Theme                     string               `json:"theme"`
 	Locale                    string               `json:"locale"`
@@ -194,6 +221,7 @@ type PublicSettings struct {
 	InfiniteRetries           bool                 `json:"infiniteRetries"`
 }
 
+// HistoryItem é o tipo de dados de models usado por models.go.
 type HistoryItem struct {
 	ID         string  `json:"id"`
 	URL        string  `json:"url"`
@@ -206,6 +234,7 @@ type HistoryItem struct {
 	Sha256Hash *string `json:"sha256Hash,omitempty"`
 }
 
+// Package é o tipo de dados de models usado por models.go.
 type Package struct {
 	ID              string  `json:"id"`
 	Name            string  `json:"name"`
@@ -216,17 +245,20 @@ type Package struct {
 	CreatedAt       uint64  `json:"createdAt"`
 }
 
+// ApiError é o tipo de dados de models usado por models.go.
 type ApiError struct {
 	Error     string  `json:"error"`
 	Duplicate *string `json:"duplicate,omitempty"`
 }
 
+// LegacyConfigMigration é o tipo de dados de models usado por models.go.
 type LegacyConfigMigration struct {
 	Version   int64  `json:"version"`
 	Name      string `json:"name"`
 	AppliedAt uint64 `json:"appliedAt"`
 }
 
+// CachedFileInfo é o tipo de dados de models usado por models.go.
 type CachedFileInfo struct {
 	URL                 string           `json:"url"`
 	ProviderID          string           `json:"providerId"`
@@ -243,6 +275,7 @@ type CachedFileInfo struct {
 	LastCheckedAt       *uint64          `json:"lastCheckedAt,omitempty"`
 }
 
+// DownloadEvent é o tipo de dados de models usado por models.go.
 type DownloadEvent struct {
 	ID         int64  `json:"id"`
 	DownloadID string `json:"downloadId"`
@@ -251,6 +284,7 @@ type DownloadEvent struct {
 	CreatedAt  uint64 `json:"createdAt"`
 }
 
+// ArchivePassword é o tipo de dados de models usado por models.go.
 type ArchivePassword struct {
 	Password     string  `json:"password"`
 	SuccessCount uint64  `json:"successCount"`
@@ -258,12 +292,13 @@ type ArchivePassword struct {
 	Source       string  `json:"source"`
 }
 
+// InterceptHistoryItem é o tipo de dados de models usado por models.go.
 type InterceptHistoryItem struct {
-	ID       string `json:"id"`
-	URL      string `json:"url"`
-	Filename string `json:"filename"`
-	MimeType string `json:"mimeType"`
-	Size     uint64 `json:"size"`
-	Status   string `json:"status"`
+	ID        string `json:"id"`
+	URL       string `json:"url"`
+	Filename  string `json:"filename"`
+	MimeType  string `json:"mimeType"`
+	Size      uint64 `json:"size"`
+	Status    string `json:"status"`
 	CreatedAt uint64 `json:"createdAt"`
 }

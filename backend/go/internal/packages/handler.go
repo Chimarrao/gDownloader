@@ -1,3 +1,4 @@
+// Package packages agrupa downloads em pacotes.
 package packages
 
 import (
@@ -6,10 +7,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/gorilla/mux"
 	"gdownloader-go/internal/db"
 	"gdownloader-go/internal/models"
+	"github.com/google/uuid"
+	"github.com/gorilla/mux"
 )
 
 type createPackageRequest struct {

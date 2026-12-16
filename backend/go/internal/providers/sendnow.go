@@ -16,6 +16,7 @@ const sendNowHome = "https://send.now/"
 
 var sendNowHosts = []string{"send.now", "www.send.now"}
 
+// SendNowProvider é o tipo de dados de providers usado por sendnow.go.
 type SendNowProvider struct{}
 
 type sendNowTargetType string
@@ -25,6 +26,7 @@ const (
 	sendNowFolder sendNowTargetType = "folder"
 )
 
+// SendNowTarget é o tipo de dados de providers usado por sendnow.go.
 type SendNowTarget struct {
 	Type sendNowTargetType
 	URL  string
@@ -32,6 +34,7 @@ type SendNowTarget struct {
 	ID   string
 }
 
+// SendNowFile é o tipo de dados de providers usado por sendnow.go.
 type SendNowFile struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -39,6 +42,7 @@ type SendNowFile struct {
 	SourceURL string `json:"sourceUrl"`
 }
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p SendNowProvider) Matches(rawURL string) bool {
 	if !HostMatches(rawURL, sendNowHosts) {
 		return false
@@ -46,6 +50,7 @@ func (p SendNowProvider) Matches(rawURL string) bool {
 	return p.ParseTarget(rawURL) != nil
 }
 
+// ParseTarget interpreta a URL e diz qual tipo de alvo (arquivo, pasta, lista) ela é.
 func (p SendNowProvider) ParseTarget(rawURL string) *SendNowTarget {
 	if !HostMatches(rawURL, sendNowHosts) {
 		return nil
@@ -72,6 +77,7 @@ func sendNowDecodeHTML(value string) string {
 	return strings.TrimSpace(replacer.Replace(value))
 }
 
+// isAlphanumeric (8 linhas) implementa isAlphanumeric (8 linhas) no pacote providers, conforme o contrato de sendnow.go.
 func isAlphanumeric(s string) bool {
 	for _, ch := range s {
 		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) {
@@ -81,10 +87,12 @@ func isAlphanumeric(s string) bool {
 	return true
 }
 
+// ResponseIsCloudflareChallenge implementa responseIsCloudflareChallenge no pacote providers, conforme o contrato de sendnow.go.
 func (p SendNowProvider) ResponseIsCloudflareChallenge(status int, body string) bool {
 	return status == 403 && (strings.Contains(body, "Just a moment") || strings.Contains(body, "cf-mitigated"))
 }
 
+// FetchHTML busca h t m l no servidor remoto.
 func (p SendNowProvider) FetchHTML(client *http.Client, rawURL string) (string, error) {
 	resp, err := client.Get(rawURL)
 	if err != nil {
@@ -102,6 +110,7 @@ func (p SendNowProvider) FetchHTML(client *http.Client, rawURL string) (string, 
 	return text, nil
 }
 
+// ParseFolderFiles interpreta folder files e devolve o valor estruturado.
 func (p SendNowProvider) ParseFolderFiles(html string) []SendNowFile {
 	re := regexp.MustCompile(`(?is)<tr\b[^>]*\bclass\s*=\s*["'][^"']*\bselectable\b[^"']*["'][^>]*>.*?<a\b[^>]*\bhref\s*=\s*["']https?://(?:www\.)?send\.now/(?:d/)?([A-Za-z0-9]+)[^"']*["'][^>]*>\s*(.*?)\s*</a>.*?<span\b[^>]*>\s*([^<]+?)\s*</span>.*?</tr>`)
 	if re == nil {
@@ -129,6 +138,7 @@ func (p SendNowProvider) ParseFolderFiles(html string) []SendNowFile {
 	return out
 }
 
+// IsDocumentResponse informa se a condição descrita no nome é verdadeira.
 func (p SendNowProvider) IsDocumentResponse(resp *http.Response) bool {
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
 	hasAttachment := resp.Header.Get("Content-Disposition") != ""
@@ -143,6 +153,7 @@ func sendNowHelperProxyToken() string {
 	return strings.TrimSpace(os.Getenv("GDOWNLOADER_HELPER_TOKEN"))
 }
 
+// browserAction (26 linhas) implementa browserAction (26 linhas) no pacote providers, conforme o contrato de sendnow.go.
 func (p SendNowProvider) browserAction(payload interface{}) (map[string]interface{}, error) {
 	port := sendNowElectronProxyPort()
 	token := sendNowHelperProxyToken()
@@ -170,6 +181,7 @@ func (p SendNowProvider) browserAction(payload interface{}) (map[string]interfac
 	return out, nil
 }
 
+// ResolveDirectURL resolve direct u r l até o endereço final.
 func (p SendNowProvider) ResolveDirectURL(client *http.Client, id string) (string, error) {
 	sourceURL := fmt.Sprintf("https://send.now/%s", id)
 	// Try browser helper first
@@ -239,6 +251,7 @@ func (p SendNowProvider) ResolveDirectURL(client *http.Client, id string) (strin
 	return "", fmt.Errorf("Send.now não retornou o link temporário do arquivo%s", detail)
 }
 
+// FilenameFromContentDisposition implementa filenameFromContentDisposition no pacote providers, conforme o contrato de sendnow.go.
 func (p SendNowProvider) FilenameFromContentDisposition(resp *http.Response) *string {
 	cd := resp.Header.Get("Content-Disposition")
 	if cd == "" {
@@ -262,6 +275,7 @@ func (p SendNowProvider) FilenameFromContentDisposition(resp *http.Response) *st
 	return nil
 }
 
+// ProbeSingleFile sonda o servidor para obter metadados do arquivo.
 func (p SendNowProvider) ProbeSingleFile(client *http.Client, id string) (*string, uint64, error) {
 	directURL, err := p.ResolveDirectURL(client, id)
 	if err != nil {

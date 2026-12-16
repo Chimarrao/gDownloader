@@ -1,3 +1,4 @@
+// Package main é o processo do backend Go: sobe a porta de entrada e o motor.
 package main
 
 import (
@@ -42,6 +43,7 @@ import (
 	"gdownloader-go/internal/ws"
 )
 
+// main (354 linhas) implementa main (354 linhas) no pacote main, conforme o contrato de main.go.
 func main() {
 	if len(os.Args) < 2 {
 		log.Fatalf("uso: %s <caminho-do-banco>", os.Args[0])
@@ -198,7 +200,7 @@ func main() {
 	// /file-info: hosts que o Go sabe resolver ficam aqui; os outros vão ao Rust.
 	// O cache (/file-info/cache*) também é do Rust e cai no repasse no fim.
 	r.HandleFunc("/file-info", gateway.FileInfo(func(w http.ResponseWriter, req *http.Request) {
-		providers.GetFileInfo(w, req, database)
+		providers.FileInfo(w, req, database)
 	})).Methods("GET")
 
 	// Proxy Intercept — portado de proxy_intercept.rs
@@ -219,7 +221,7 @@ func main() {
 	// Leituras de /config vêm do Go. Escritas vão aos DOIS: o Rust guarda parte
 	// da configuração em memória (limites, porta do Tor) e o Go guarda o resto.
 	r.HandleFunc("/config/public", func(w http.ResponseWriter, req *http.Request) {
-		config.GetPublicSettings(w, req, database)
+		config.LoadPublicSettings(w, req, database)
 	}).Methods("GET")
 	r.HandleFunc("/config/public", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
 		body, err := io.ReadAll(req.Body)
@@ -240,7 +242,7 @@ func main() {
 		config.UpdatePublicSettings(w, req, database)
 	})).Methods("POST")
 	r.HandleFunc("/config/secure", func(w http.ResponseWriter, req *http.Request) {
-		config.GetSecureSettings(w, req, database)
+		config.LoadSecureSettings(w, req, database)
 	}).Methods("GET")
 	r.HandleFunc("/config/secure", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
 		config.UpdateSecureSettings(w, req, database)
@@ -248,7 +250,7 @@ func main() {
 	r.HandleFunc("/config/legacy-migrations", func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case "GET":
-			config.GetLegacyMigrations(w, req, database)
+			config.LoadLegacyMigrations(w, req, database)
 		case "POST":
 			config.RecordLegacyMigration(w, req, database)
 		default:

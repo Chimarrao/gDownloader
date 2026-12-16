@@ -15,8 +15,10 @@ import (
 
 const transferItAPI = "https://bt7.api.mega.co.nz/cs?id=0&v=2"
 
+// TransferItProvider é o tipo de dados de providers usado por transferit.go.
 type TransferItProvider struct{}
 
+// TransferItFile é o tipo de dados de providers usado por transferit.go.
 type TransferItFile struct {
 	Handle    string `json:"handle"`
 	Name      string `json:"name"`
@@ -25,21 +27,25 @@ type TransferItFile struct {
 	KeyBytes  []byte `json:"-"`
 }
 
+// TransferItListing é o tipo de dados de providers usado por transferit.go.
 type TransferItListing struct {
 	Handle string           `json:"handle"`
 	Title  string           `json:"title"`
 	Files  []TransferItFile `json:"files"`
 }
 
+// TransferItDownloadMeta é o tipo de dados de providers usado por transferit.go.
 type TransferItDownloadMeta struct {
 	URL  string `json:"url"`
 	Size uint64 `json:"size"`
 }
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p TransferItProvider) Matches(rawURL string) bool {
 	return p.ExtractTransferHandle(rawURL) != nil
 }
 
+// ExtractTransferHandle extrai transfer handle do conteúdo do site.
 func (p TransferItProvider) ExtractTransferHandle(rawURL string) *string {
 	if !HostMatches(rawURL, []string{"transfer.it", "www.transfer.it"}) {
 		return nil
@@ -52,6 +58,7 @@ func (p TransferItProvider) ExtractTransferHandle(rawURL string) *string {
 	return nil
 }
 
+// transferItDecodeBase64 (9 linhas) implementa transferItDecodeBase64 (9 linhas) no pacote providers, conforme o contrato de transferit.go.
 func transferItDecodeBase64(value string) []byte {
 	s := strings.ReplaceAll(value, "-", "+")
 	s = strings.ReplaceAll(s, "_", "/")
@@ -62,6 +69,7 @@ func transferItDecodeBase64(value string) []byte {
 	return b
 }
 
+// DecodeTransferText decodifica transfer text.
 func (p TransferItProvider) DecodeTransferText(value string) *string {
 	decoded := transferItDecodeBase64(value)
 	if decoded == nil {
@@ -74,6 +82,7 @@ func (p TransferItProvider) DecodeTransferText(value string) *string {
 	return &text
 }
 
+// APIRequest implementa aPIRequest no pacote providers, conforme o contrato de transferit.go.
 func (p TransferItProvider) APIRequest(client *http.Client, query *string, payload interface{}) (map[string]interface{}, error) {
 	urlStr := transferItAPI
 	if query != nil && *query != "" {
@@ -104,7 +113,8 @@ func (p TransferItProvider) APIRequest(client *http.Client, query *string, paylo
 	return nil, fmt.Errorf("Transfer.it resposta inesperada")
 }
 
-func (p TransferItProvider) GetTransferInfo(client *http.Client, handle string) (string, uint64, uint64, error) {
+// TransferInfo implementa transferInfo no pacote providers, conforme o contrato de transferit.go.
+func (p TransferItProvider) TransferInfo(client *http.Client, handle string) (string, uint64, uint64, error) {
 	result, err := p.APIRequest(client, nil, map[string]interface{}{"a": "xi", "xh": handle})
 	if err != nil {
 		return "", 0, 0, err
@@ -132,8 +142,9 @@ func (p TransferItProvider) GetTransferInfo(client *http.Client, handle string) 
 	return title, size, fileCount, nil
 }
 
-func (p TransferItProvider) GetListing(client *http.Client, handle string) (*TransferItListing, error) {
-	title, _, _, err := p.GetTransferInfo(client, handle)
+// Listing lista ing.
+func (p TransferItProvider) Listing(client *http.Client, handle string) (*TransferItListing, error) {
+	title, _, _, err := p.TransferInfo(client, handle)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +206,8 @@ func (p TransferItProvider) GetListing(client *http.Client, handle string) (*Tra
 	}, nil
 }
 
-func (p TransferItProvider) GetDownloadMeta(client *http.Client, transferHandle, fileHandle string) (*TransferItDownloadMeta, error) {
+// DownloadMeta baixa meta para o destino.
+func (p TransferItProvider) DownloadMeta(client *http.Client, transferHandle, fileHandle string) (*TransferItDownloadMeta, error) {
 	query := fmt.Sprintf("x=%s", transferHandle)
 	result, err := p.APIRequest(client, &query, map[string]interface{}{"a": "g", "n": fileHandle, "pt": 1, "g": 1, "ssl": 1})
 	if err != nil {
@@ -212,10 +224,11 @@ func (p TransferItProvider) GetDownloadMeta(client *http.Client, transferHandle,
 	return &TransferItDownloadMeta{URL: urlStr, Size: size}, nil
 }
 
+// FetchFileInfo busca file info no servidor remoto.
 func (p TransferItProvider) FetchFileInfo(client *http.Client, rawURL string) (*TransferItListing, error) {
 	handle := p.ExtractTransferHandle(rawURL)
 	if handle == nil {
 		return nil, fmt.Errorf("URL do Transfer.it inválida: %s", rawURL)
 	}
-	return p.GetListing(client, *handle)
+	return p.Listing(client, *handle)
 }

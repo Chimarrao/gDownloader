@@ -12,25 +12,32 @@ import (
 
 // Portado de backend/src/providers/pixeldrain.rs
 
+// PixelDrainProvider é o tipo de dados de providers usado por pixeldrain.go.
 type PixelDrainProvider struct{}
 
+// PixelDrainTargetType é o tipo de dados de providers usado por pixeldrain.go.
 type PixelDrainTargetType string
 
 const (
+	// PixelDrainFile implementa pixelDrainFile no pacote providers, conforme o contrato de pixeldrain.go.
 	PixelDrainFile PixelDrainTargetType = "file"
+	// PixelDrainList implementa pixelDrainList no pacote providers, conforme o contrato de pixeldrain.go.
 	PixelDrainList PixelDrainTargetType = "list"
 )
 
+// PixelDrainTarget é o tipo de dados de providers usado por pixeldrain.go.
 type PixelDrainTarget struct {
 	Type          PixelDrainTargetType
 	ID            string
 	SelectedIndex int
 }
 
+// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
 func (p PixelDrainProvider) Matches(rawURL string) bool {
 	return HostMatches(rawURL, []string{"pixeldrain.com", "www.pixeldrain.com"})
 }
 
+// ParseTarget interpreta a URL e diz qual tipo de alvo (arquivo, pasta, lista) ela é.
 func (p PixelDrainProvider) ParseTarget(rawURL string) *PixelDrainTarget {
 	if !HostMatches(rawURL, []string{"pixeldrain.com", "www.pixeldrain.com"}) {
 		return nil
@@ -50,6 +57,7 @@ func (p PixelDrainProvider) ParseTarget(rawURL string) *PixelDrainTarget {
 	return nil
 }
 
+// ExtractSelectedIndex extrai selected index do conteúdo do site.
 func (p PixelDrainProvider) ExtractSelectedIndex(rawURL string) int {
 	u := ParseURL(rawURL)
 	if u == nil {
@@ -67,6 +75,7 @@ func (p PixelDrainProvider) ExtractSelectedIndex(rawURL string) int {
 	return 0
 }
 
+// FetchFileInfo busca file info no servidor remoto.
 func (p PixelDrainProvider) FetchFileInfo(client *http.Client, id string) (map[string]interface{}, error) {
 	u := fmt.Sprintf("https://pixeldrain.com/api/file/%s/info", id)
 	resp, err := client.Get(u)
@@ -84,6 +93,7 @@ func (p PixelDrainProvider) FetchFileInfo(client *http.Client, id string) (map[s
 	return data, nil
 }
 
+// FetchListInfo busca list info no servidor remoto.
 func (p PixelDrainProvider) FetchListInfo(client *http.Client, id string) (map[string]interface{}, error) {
 	u := fmt.Sprintf("https://pixeldrain.com/api/list/%s", id)
 	resp, err := client.Get(u)

@@ -40,6 +40,7 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": ok})
 }
 
+// liveRuntime (26 linhas) implementa liveRuntime (26 linhas) no pacote reconnect, conforme o contrato de handler.go.
 func liveRuntime() Runtime {
 	return Runtime{
 		Run: func(ctx context.Context, name string, args []string) error {
