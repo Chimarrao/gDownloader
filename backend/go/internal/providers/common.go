@@ -14,14 +14,14 @@ const DefaultUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleW
 const DefaultAcceptLanguage = "pt-BR,pt;q=0.9,en;q=0.8"
 
 type ProviderCapabilities struct {
-	MaxParallelDownloadsFree     *int  `json:"maxParallelDownloadsFree,omitempty"`
-	RequiresBrowserHelper        bool  `json:"requiresBrowserHelper"`
-	SupportsFolder               bool  `json:"supportsFolder"`
-	SupportsManualAuth           bool  `json:"supportsManualAuth"`
-	SupportsAutoCaptcha          bool  `json:"supportsAutoCaptcha"`
+	MaxParallelDownloadsFree     *int    `json:"maxParallelDownloadsFree,omitempty"`
+	RequiresBrowserHelper        bool    `json:"requiresBrowserHelper"`
+	SupportsFolder               bool    `json:"supportsFolder"`
+	SupportsManualAuth           bool    `json:"supportsManualAuth"`
+	SupportsAutoCaptcha          bool    `json:"supportsAutoCaptcha"`
 	FreeCooldownSecs             *uint64 `json:"freeCooldownSecs,omitempty"`
-	RequiresAccountForLargeFiles bool  `json:"requiresAccountForLargeFiles"`
-	SupportsParallelParts        bool  `json:"supportsParallelParts"`
+	RequiresAccountForLargeFiles bool    `json:"requiresAccountForLargeFiles"`
+	SupportsParallelParts        bool    `json:"supportsParallelParts"`
 }
 
 type ProviderDescriptor struct {
@@ -109,6 +109,12 @@ func PathSegments(raw string) []string {
 		}
 	}
 	return out
+}
+
+// ProviderID é o identificador estável do host, o mesmo do Rust
+// (provider_id_from_name). Serve para chave de grupo e de identidade.
+func ProviderID(name string) string {
+	return providerIDFromName(name)
 }
 
 func providerIDFromName(name string) string {
@@ -229,7 +235,7 @@ func ExtractWaitSecondsFromText(value string) *uint64 {
 	return nil
 }
 
-func intPtr(v int) *int { return &v }
+func intPtr(v int) *int       { return &v }
 func u64Ptr(v uint64) *uint64 { return &v }
 
 func AllProviderDescriptors() []ProviderDescriptor {
@@ -261,9 +267,9 @@ func AllProviderDescriptors() []ProviderDescriptor {
 	var out []ProviderDescriptor
 	for _, n := range names {
 		out = append(out, ProviderDescriptor{
-			ID: n.name, // temp
-			Name: n.name,
-			Color: n.color,
+			ID:           n.name, // temp
+			Name:         n.name,
+			Color:        n.color,
 			Capabilities: capabilitiesForProviderName(n.name),
 		})
 		for i := range out {

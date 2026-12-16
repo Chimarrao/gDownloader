@@ -100,10 +100,11 @@ func (s *Service) Add(ctx context.Context, req AddRequest) (Item, error) {
 	s.mu.Lock()
 	s.items[item.ID] = &stored
 	s.mu.Unlock()
+	updated := s.groupNew(item.ID)
 	s.publish(newStatus(item.ID, "pending"))
 	s.record(item.ID, "created", "Adicionado à fila")
 	s.schedule()
-	return item, nil
+	return updated, nil
 }
 
 // List devolve uma cópia da fila, mais novos primeiro.
