@@ -18,7 +18,7 @@ type ProgressFunc func(done, total uint64)
 
 // Fetch baixa a URL para dest. Se o arquivo já existe, pede Range e continua.
 // Cancelar ctx interrompe a cópia e deixa o parcial no disco para a retomada.
-func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProgress ProgressFunc) (uint64, error) {
+func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProgress ProgressFunc, headers http.Header) (uint64, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 0}
 	}
@@ -29,6 +29,11 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return already, fmt.Errorf("montar pedido: %w", err)
+	}
+	for key, values := range headers {
+		for _, value := range values {
+			req.Header.Add(key, value)
+		}
 	}
 	if already > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", already))

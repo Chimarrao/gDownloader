@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"net/http"
 	"strings"
 
 	"gdownloader-go/internal/providers"
@@ -16,38 +17,50 @@ type downloadPlan struct {
 	filename string
 	size     uint64
 	fetchURL string
+	header   http.Header
 }
 
 func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error) {
 	pixel := providers.PixelDrainProvider{}
-	if !pixel.Matches(rawURL) {
+	if pixel.Matches(rawURL) {
+		name, size, fetchURL, err := pixel.PlanDownload(
+			ctx, nil, rawURL, s.apiBaseFor("pixeldrain.com"),
+		)
+		if err != nil {
+			return downloadPlan{}, err
+		}
 		return downloadPlan{
-			provider: "Direct HTTP",
-			identity: identityKey("Direct HTTP", rawURL),
-			fetchURL: rawURL,
+			provider: "PixelDrain",
+			identity: identityKey("PixelDrain", rawURL),
+			filename: name,
+			size:     size,
+			fetchURL: fetchURL,
 		}, nil
 	}
-	name, size, fetchURL, err := pixel.PlanDownload(
-		ctx, nil, rawURL, s.apiBaseFor("pixeldrain.com"),
-	)
-	if err != nil {
-		return downloadPlan{}, err
+	gofile := providers.GofileProvider{}
+	if gofile.Matches(rawURL) {
+		name, size, fetchURL, token, err := gofile.PlanDownload(
+			ctx, nil, rawURL, s.apiBaseFor("gofile.io"),
+		)
+		if err != nil {
+			return downloadPlan{}, err
+		}
+		header := http.Header{}
+		header.Set("Cookie", "accountToken="+token)
+		return downloadPlan{
+			provider: "Gofile",
+			identity: identityKey("Gofile", rawURL),
+			filename: name,
+			size:     size,
+			fetchURL: fetchURL,
+			header:   header,
+		}, nil
 	}
 	return downloadPlan{
-		provider: "PixelDrain",
-		identity: identityKey("PixelDrain", rawURL),
-		filename: name,
-		size:     size,
-		fetchURL: fetchURL,
+		provider: "Direct HTTP",
+		identity: identityKey("Direct HTTP", rawURL),
+		fetchURL: rawURL,
 	}, nil
-}
-
-func (s *Service) bytesURL(ctx context.Context, page string) (string, error) {
-	planned, err := s.plan(ctx, page)
-	if err != nil {
-		return "", err
-	}
-	return planned.fetchURL, nil
 }
 
 // setAPIBase aponta o host de um provider para um servidor de teste.
@@ -77,6 +90,8 @@ func identityKey(provider, rawURL string) string {
 	switch provider {
 	case "PixelDrain":
 		id = "pixeldrain"
+	case "Gofile":
+		id = "gofile"
 	case "Direct HTTP", "HTTP":
 		id = "direct_http"
 	}

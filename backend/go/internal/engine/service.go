@@ -171,15 +171,15 @@ func (s *Service) run(id string) {
 	_ = Save(context.Background(), s.db, snapshot)
 	s.publish(newStatus(id, "downloading"))
 
-	fetchURL, planErr := s.bytesURL(ctx, snapshot.URL)
+	planned, planErr := s.plan(ctx, snapshot.URL)
 	if planErr != nil {
 		s.finish(id, snapshot.BytesDownloaded, ctx, planErr)
 		return
 	}
 	started := time.Now()
-	done, err := Fetch(ctx, nil, fetchURL, snapshot.DestPath, func(got, total uint64) {
+	done, err := Fetch(ctx, nil, planned.fetchURL, snapshot.DestPath, func(got, total uint64) {
 		s.report(id, got, total, started)
-	})
+	}, planned.header)
 	s.finish(id, done, ctx, err)
 }
 
