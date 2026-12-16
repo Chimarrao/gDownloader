@@ -53,7 +53,10 @@ async function fetchBackend(
     "/capture-state",
   ];
   // /file-info é migrado mas para YouTube faz fallback se Go der erro de sessão
-  const isGoRoute = goRoutes.some(
+  // O token do captcha tem que cair no Rust: o scheduler guarda o download
+  // na memória. O Go só grava o SQLite e a fila não acorda.
+  const captchaSubmit = path.startsWith("/captcha/submit");
+  const isGoRoute = !captchaSubmit && goRoutes.some(
     (prefix) =>
       path === prefix ||
       path.startsWith(prefix + "/") ||

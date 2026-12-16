@@ -46,11 +46,11 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 | `reconnect.rs` | — | `internal/reconnect` | COMPLETO no comportamento testado (split do comando, pula, falha, volta, desiste). O arquivo Rust foi apagado. O scheduler ainda pede `POST /reconnect` na porta 48653. |
 | `routes/archive_passwords.rs` | — | `internal/archivepasswords` | COMPLETO. Rust apagado. A UI usa o Go. |
 | `routes/clicknload.rs` | 223 | — | AUSENTE. |
-| `routes/links.rs` | 349 | `internal/links` | PARCIAL. Rota em uso no Go; paridade de fixture ainda não está na suíte. |
-| `routes/system.rs` | 271 | `internal/system` | PARCIAL. Rota em uso. Resposta depende da máquina. |
+| `routes/links.rs` | — | `internal/links` | COMPLETO na rota. Arquivo Rust apagado. O preload já mandava `/links` ao Go. |
+| `routes/system.rs` | — | `internal/system` | COMPLETO na rota. Arquivo Rust apagado. Disco e lista de discos ficam no Go. |
 | `routes/config.rs` | 253 | `internal/config` | PARCIAL. Rota em uso. |
 | `routes/captcha.rs` | 208 | `internal/captcha` | PARCIAL. A página HTTP está no Go; o solver fica no Electron. |
-| `routes/packages.rs` | 129 | `internal/packages` | PARCIAL. CRUD no Go. A fila em memória que lê `package_id` ainda é Rust. |
+| `routes/packages.rs` | — | `internal/packages` | COMPLETO na rota. Arquivo Rust apagado. O assign grava o SQLite; a fila relê `package_id` ao listar e no progresso. |
 | `routes/history.rs` | — | `internal/history` | COMPLETO na rota HTTP. Arquivo Rust apagado. A interface e o acesso remoto falam com o Go. A busca iguala página, host e dia do Rust. O SQL de “já baixado” dentro do download ainda está em `db.rs`. |
 | `routes/providers.rs` | 245 | `providers/handler.go` | PARCIAL. `/providers` e `/detect` no Go. File-info completo só em alguns hosts. |
 | `providers/mod.rs` | 1178 | `common.go` + `handler.go` | PARCIAL. Despacho. O `default` de file-info ainda é HEAD. |
@@ -107,4 +107,4 @@ Depois do download (`postprocess`):
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/internal/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 
-Próximo passo: Fase 1 continua em `routes/config.rs`, depois `system`, `links`, `captcha` e `packages`. `hash_verify.rs`, `integrity.rs`, `stats.rs`, `proxy_intercept.rs` e `ws.rs` ainda são chamados por dentro do processo Rust; não apagar até a Fase 4.
+Próximo passo: não apagar `routes/config.rs` nem `routes/captcha.rs` enquanto a fila for Rust. `POST /config/public`, `/config/downloads` e `/config/tor-runtime` atualizam limite, banda e porta SOCKS na memória do scheduler. `POST /captcha/submit` grava o token nessa mesma memória; o preload manda essa rota ao Rust de propósito. O que falta para fechar é portar `routes/downloads.rs` e `ws.rs`, e só então apagar `backend/rust`.

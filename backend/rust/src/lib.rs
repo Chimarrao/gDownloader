@@ -172,7 +172,7 @@ pub fn create_router_with_state(state: ws::AppState) -> axum::Router {
         .route("/config/tor-runtime", post(routes::config::update_tor_runtime))
         .route("/config/secure", get(routes::config::get_secure_settings))
         .route("/config/secure", post(routes::config::update_secure_settings))
-        .route("/links/import-container", post(routes::links::import_container))
+
         .route("/downloads",     post(routes::downloads::add_download))
         .route("/downloads",     get(routes::downloads::list_downloads))
         .route("/downloads/duplicates", get(routes::downloads::list_duplicate_downloads))
@@ -199,13 +199,7 @@ pub fn create_router_with_state(state: ws::AppState) -> axum::Router {
         .route("/captcha", get(routes::captcha::captcha_page))
         .route("/captcha/submit", post(routes::captcha::submit_captcha))
         .route("/stats/realtime", get(routes::stats::get_realtime_stats))
-        .route("/system/disk", get(routes::system::disk_usage))
-        .route("/system/disks", get(routes::system::list_disks))
-        .route("/packages",      get(routes::packages::list_packages))
-        .route("/packages",      post(routes::packages::create_package))
-        .route("/packages/:id",  delete(routes::packages::delete_package))
-        .route("/packages/:package_id/assign/:download_id", post(routes::packages::assign_download_to_package))
-        .route("/packages/unassign/:download_id", delete(routes::packages::unassign_download_from_package))
+
         .merge(proxy_intercept::routes())
         .with_state(state)
         .layer(cors)
