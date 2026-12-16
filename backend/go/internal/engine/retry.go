@@ -52,6 +52,9 @@ func applyFailure(current *Item, message string) (*Event, bool, time.Duration) {
 }
 
 func decideFailure(message string, attempt, maxRetries uint32) failureDecision {
+	if strings.Contains(message, "Aguardando Tor") {
+		return failureDecision{status: "pending", kind: "tor_required", message: message}
+	}
 	if strings.HasPrefix(message, "RATE_LIMIT:") {
 		secs, human := splitRateLimit(message)
 		return failureDecision{

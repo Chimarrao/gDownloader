@@ -171,13 +171,18 @@ func (s *Service) run(id string) {
 	_ = Save(context.Background(), s.db, snapshot)
 	s.publish(newStatus(id, "downloading"))
 
+	client, routeErr := s.prepareClient(&snapshot)
+	if routeErr != nil {
+		s.finish(id, snapshot.BytesDownloaded, ctx, routeErr)
+		return
+	}
 	planned, planErr := s.plan(ctx, withCaptchaToken(snapshot.URL, snapshot.CaptchaToken))
 	if planErr != nil {
 		s.finish(id, snapshot.BytesDownloaded, ctx, planErr)
 		return
 	}
 	started := time.Now()
-	done, err := transfer(ctx, s.db, nil, planned.fetchURL, snapshot.DestPath, snapshot.ParallelParts, planned.header, func(got, total uint64) {
+	done, err := transfer(ctx, s.db, client, planned.fetchURL, snapshot.DestPath, snapshot.ParallelParts, planned.header, func(got, total uint64) {
 		s.pace(id, started, got)
 		s.report(id, got, total, started)
 	}, func(got uint64) {
