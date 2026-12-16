@@ -45,9 +45,9 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 | A6 rota Tor por download (só com a porta SOCKS já aberta) | feito | `ad2988a` |
 | A7 hash e integridade antes de concluir | feito | `1d4f2d5` |
 | A8 agrupamento automático em pacote | feito | `422dab2` |
-| A9 duplicados, known-urls e contagens de pause-all somando o motor | **pendente** | — |
-| Paridade da detecção de links (`/detect`) com o Rust | **pendente** | — |
-| Ligar "Direct HTTP" em `ENGINE_PROVIDERS` | **pendente** | — |
+| A9 duplicados, known-urls e contagens de pause-all somando o motor | feito | `8b29296` |
+| Paridade da detecção de links (`/detect`) com o Rust | feito | `7b6e8c5` |
+| Ligar "Direct HTTP" em `ENGINE_PROVIDERS` | feito | ver próximo commit |
 | Padronizar todo o Go (placar: `go run ./cmd/readability`) | **pendente** | — |
 | Hosts, um por commit (fase B) | **pendente** | — |
 
