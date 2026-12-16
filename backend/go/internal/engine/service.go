@@ -22,6 +22,11 @@ type Service struct {
 	cancels   map[string]context.CancelFunc
 	events    chan Event
 	maxActive int
+	pausedAll bool
+	bypass    map[string]bool
+	running   map[string]bool
+	// torPort 0 = o usuário não ligou o Tor. Este campo nunca dispara o processo.
+	torPort uint16
 }
 
 // New cria a fila. maxActive 0 vira 3, o mesmo padrão do Rust.
@@ -35,6 +40,8 @@ func New(database *sql.DB, maxActive int) *Service {
 		cancels:   map[string]context.CancelFunc{},
 		events:    make(chan Event, 64),
 		maxActive: maxActive,
+		bypass:    map[string]bool{},
+		running:   map[string]bool{},
 	}
 }
 
@@ -75,11 +82,13 @@ func (s *Service) Add(ctx context.Context, req AddRequest) (Item, error) {
 	if err := Save(ctx, s.db, item); err != nil {
 		return Item{}, err
 	}
+	stored := item
 	s.mu.Lock()
-	s.items[item.ID] = &item
+	s.items[item.ID] = &stored
 	s.mu.Unlock()
-	s.publish(Event{Type: "status_changed", ID: item.ID, Status: "pending"})
-	go s.run(item.ID)
+	s.publish(newStatus(item.ID, "pending"))
+	s.record(item.ID, "created", "Adicionado à fila")
+	s.schedule()
 	return item, nil
 }
 
@@ -97,120 +106,151 @@ func (s *Service) List() []Item {
 // Pause pede para a goroutine parar e marca o item como pausado.
 func (s *Service) Pause(id string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	item := s.items[id]
 	if item == nil {
-		return fmt.Errorf("download não encontrado")
+		s.mu.Unlock()
+		return fail(404, "Download não encontrado")
 	}
-	if cancel := s.cancels[id]; cancel != nil {
-		cancel()
-	}
+	cancel := s.cancels[id]
 	item.Status = "paused"
 	item.SpeedBps = 0
-	return Save(context.Background(), s.db, *item)
+	item.EtaSecs = 0
+	item.Error = nil
+	snapshot := *item
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if err := Save(context.Background(), s.db, snapshot); err != nil {
+		return err
+	}
+	s.record(id, "paused", "Pausado pelo usuário")
+	s.publish(newStatus(id, "paused"))
+	s.schedule()
+	return nil
 }
 
-// Resume volta a baixar um item pausado.
+// Resume volta a baixar um item parado, preservando os bytes já gravados.
 func (s *Service) Resume(id string) error {
-	s.mu.Lock()
-	item := s.items[id]
-	if item == nil {
-		s.mu.Unlock()
-		return fmt.Errorf("download não encontrado")
-	}
-	if item.Status == "downloading" {
-		s.mu.Unlock()
-		return nil
-	}
-	item.Status = "pending"
-	item.Error = nil
-	s.mu.Unlock()
-	go s.run(id)
-	return nil
+	return s.restart(id, false, false)
 }
 
 func (s *Service) run(id string) {
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	s.mu.Lock()
-	item := s.items[id]
-	if item == nil || item.Status == "complete" || item.Status == "cancelled" {
+	if s.running[id] {
 		s.mu.Unlock()
-		cancel()
 		return
 	}
-	now := uint64(time.Now().Unix())
-	item.Status = "downloading"
-	item.StartedAt = &now
+	start, snapshot, found := s.claimLocked(id)
+	if !found || !start {
+		s.mu.Unlock()
+		if found {
+			_ = Save(context.Background(), s.db, snapshot)
+		}
+		return
+	}
+	s.running[id] = true
 	s.cancels[id] = cancel
-	snapshot := *item
 	s.mu.Unlock()
 	_ = Save(context.Background(), s.db, snapshot)
-	s.publish(Event{Type: "status_changed", ID: id, Status: "downloading"})
+	s.publish(newStatus(id, "downloading"))
 
 	started := time.Now()
 	done, err := Fetch(ctx, nil, snapshot.URL, snapshot.DestPath, func(got, total uint64) {
-		s.mu.Lock()
-		current := s.items[id]
-		if current == nil {
-			s.mu.Unlock()
-			return
-		}
-		current.BytesDownloaded = got
-		current.Size = total
-		elapsed := time.Since(started).Seconds()
-		if elapsed > 0 {
-			current.SpeedBps = uint64(float64(got) / elapsed)
-			if total > got && current.SpeedBps > 0 {
-				current.EtaSecs = (total - got) / current.SpeedBps
-			}
-		}
-		stamp := uint64(time.Now().Unix())
-		current.LastProgressAt = &stamp
-		copyItem := *current
-		s.mu.Unlock()
-		s.publish(Event{
-			Type: "progress", ID: id, Bytes: got, Total: total,
-			Speed: copyItem.SpeedBps, Eta: copyItem.EtaSecs, Status: "downloading",
-			PackageID: copyItem.PackageID,
-		})
+		s.report(id, got, total, started)
 	})
+	s.finish(id, done, ctx, err)
+}
 
+func (s *Service) report(id string, got, total uint64, started time.Time) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.cancels, id)
 	current := s.items[id]
 	if current == nil {
-		cancel()
+		s.mu.Unlock()
+		return
+	}
+	current.BytesDownloaded = got
+	current.Size = total
+	elapsed := time.Since(started).Seconds()
+	if elapsed > 0 {
+		current.SpeedBps = uint64(float64(got) / elapsed)
+		if total > got && current.SpeedBps > 0 {
+			current.EtaSecs = (total - got) / current.SpeedBps
+		}
+	}
+	stamp := nowUnix()
+	current.LastProgressAt = &stamp
+	speed, eta := current.SpeedBps, current.EtaSecs
+	packageID := current.PackageID
+	s.mu.Unlock()
+	s.publish(newProgress(id, got, total, speed, eta, "downloading", packageID))
+}
+
+func (s *Service) finish(id string, done uint64, ctx context.Context, err error) {
+	s.mu.Lock()
+	delete(s.cancels, id)
+	delete(s.running, id)
+	current := s.items[id]
+	if current == nil {
+		s.mu.Unlock()
+		s.schedule()
 		return
 	}
 	current.BytesDownloaded = done
+	event, schedule := finishStatus(current, ctx, err)
+	snapshot := *current
+	s.mu.Unlock()
+	_ = Save(context.Background(), s.db, snapshot)
+	if event != nil {
+		s.publish(*event)
+	}
+	if schedule {
+		s.schedule()
+	}
+}
+
+func finishStatus(current *Item, ctx context.Context, err error) (*Event, bool) {
+	if err != nil && (ctx.Err() != nil || current.Status == "paused" || current.Status == "cancelled") {
+		if current.Status == "pending" || current.Status == "cancelled" {
+			return nil, true
+		}
+		alreadyPaused := current.Status == "paused"
+		current.Status = "paused"
+		current.SpeedBps = 0
+		if alreadyPaused {
+			return nil, true
+		}
+		event := newStatus(current.ID, "paused")
+		return &event, true
+	}
 	if err != nil {
-		if ctx.Err() != nil || current.Status == "paused" {
-			current.Status = "paused"
-			current.SpeedBps = 0
-			_ = Save(context.Background(), s.db, *current)
-			s.publish(Event{Type: "status_changed", ID: id, Status: "paused"})
-			cancel()
-			return
+		if current.Status == "paused" || current.Status == "pending" || current.Status == "cancelled" {
+			return nil, true
 		}
 		message := err.Error()
 		current.Status = "error"
 		current.Error = &message
 		kind := "network"
 		current.ErrorKind = &kind
-		_ = Save(context.Background(), s.db, *current)
-		s.publish(Event{Type: "error", ID: id, Message: message})
-		cancel()
-		return
+		current.SpeedBps = 0
+		event := newError(current.ID, message)
+		return &event, true
 	}
-	finished := uint64(time.Now().Unix())
+	if current.Status == "paused" || current.Status == "cancelled" {
+		return nil, true
+	}
+	finished := nowUnix()
 	current.Status = "complete"
 	current.CompletedAt = &finished
 	current.SpeedBps = 0
 	current.EtaSecs = 0
-	_ = Save(context.Background(), s.db, *current)
-	s.publish(Event{Type: "complete", ID: id, Path: current.DestPath})
-	cancel()
+	current.Error = nil
+	current.ErrorKind = nil
+	event := newComplete(current.ID, current.DestPath)
+	return &event, true
 }
 
 func (s *Service) publish(event Event) {

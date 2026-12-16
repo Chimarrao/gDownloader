@@ -43,19 +43,3 @@ type AddRequest struct {
 	ParallelParts *uint32 `json:"parallel_parts"`
 	TorRequired   *bool   `json:"tor_required"`
 }
-
-// Event é uma mensagem do WebSocket. O campo type distingue o evento,
-// no mesmo formato do enum WsEvent do Rust.
-type Event struct {
-	Type      string  `json:"type"`
-	ID        string  `json:"id,omitempty"`
-	Bytes     uint64  `json:"bytes,omitempty"`
-	Total     uint64  `json:"total,omitempty"`
-	Speed     uint64  `json:"speed,omitempty"`
-	Eta       uint64  `json:"eta,omitempty"`
-	Status    string  `json:"status,omitempty"`
-	PackageID *string `json:"package_id,omitempty"`
-	Path      string  `json:"path,omitempty"`
-	Message   string  `json:"message,omitempty"`
-	Error     *string `json:"error,omitempty"`
-}

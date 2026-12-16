@@ -59,3 +59,75 @@ func boolInt(value bool) int {
 	}
 	return 0
 }
+
+// LogEntry é uma linha de download_events. Os nomes seguem o Rust, em snake_case.
+type LogEntry struct {
+	ID         int64  `json:"id"`
+	DownloadID string `json:"download_id"`
+	Kind       string `json:"kind"`
+	Message    string `json:"message"`
+	CreatedAt  int64  `json:"created_at"`
+}
+
+// Log devolve os últimos eventos de um download. Lista vazia se não houver.
+func (s *Service) Log(id string) ([]LogEntry, error) {
+	return listEvents(context.Background(), s.db, id, 80)
+}
+
+func DeleteItem(ctx context.Context, database *sql.DB, id string) error {
+	if _, err := database.ExecContext(ctx, `DELETE FROM downloads WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("apagar download %s: %w", id, err)
+	}
+	return nil
+}
+
+func deleteFinished(ctx context.Context, database *sql.DB) error {
+	_, err := database.ExecContext(ctx, `
+		DELETE FROM downloads
+		WHERE status = 'complete'
+		   OR (status IN ('cancelled','error','corrupted','disk_full')
+		       AND (bytes_downloaded = 0 OR (size > 0 AND bytes_downloaded >= size)))`)
+	if err != nil {
+		return fmt.Errorf("limpar downloads encerrados: %w", err)
+	}
+	return nil
+}
+
+func insertEvent(ctx context.Context, database *sql.DB, id, kind, message string) error {
+	_, err := database.ExecContext(ctx,
+		`INSERT INTO download_events (download_id, kind, message, created_at) VALUES (?, ?, ?, ?)`,
+		id, kind, message, time.Now().Unix(),
+	)
+	if err != nil {
+		return fmt.Errorf("gravar evento do download %s: %w", id, err)
+	}
+	return nil
+}
+
+func listEvents(ctx context.Context, database *sql.DB, id string, limit int) ([]LogEntry, error) {
+	if limit < 1 || limit > 200 {
+		limit = 80
+	}
+	rows, err := database.QueryContext(ctx, `
+		SELECT id, download_id, kind, message, created_at
+		FROM download_events
+		WHERE download_id = ?
+		ORDER BY created_at DESC, id DESC
+		LIMIT ?`, id, limit)
+	if err != nil {
+		return nil, fmt.Errorf("listar eventos do download %s: %w", id, err)
+	}
+	defer rows.Close()
+	out := []LogEntry{}
+	for rows.Next() {
+		var entry LogEntry
+		if err := rows.Scan(&entry.ID, &entry.DownloadID, &entry.Kind, &entry.Message, &entry.CreatedAt); err != nil {
+			return nil, fmt.Errorf("ler evento do download %s: %w", id, err)
+		}
+		out = append(out, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listar eventos do download %s: %w", id, err)
+	}
+	return out, nil
+}

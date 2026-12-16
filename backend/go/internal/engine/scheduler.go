@@ -1,0 +1,158 @@
+package engine
+
+import (
+	"context"
+	"sort"
+	"time"
+)
+
+const torWaitMessage = "Aguardando Tor (kill switch ativo para este download)"
+
+// schedule inicia downloads pendentes até o limite. Com a pausa global
+// ligada, não começa nada. Item com Tor obrigatório e sem porta fica
+// pendente: este processo não sobe o Tor.
+func (s *Service) schedule() {
+	s.mu.Lock()
+	snapshots := s.noteTorWaitLocked()
+	var ids []string
+	if !s.pausedAll {
+		ids = s.selectPendingLocked()
+	}
+	s.mu.Unlock()
+	for _, item := range snapshots {
+		_ = Save(context.Background(), s.db, item)
+	}
+	for _, id := range ids {
+		go s.run(id)
+	}
+}
+
+func (s *Service) noteTorWaitLocked() []Item {
+	var changed []Item
+	for _, item := range s.items {
+		if item.Status != "pending" {
+			continue
+		}
+		waiting := item.TorRequired && s.torPort == 0
+		kind := ""
+		if item.ErrorKind != nil {
+			kind = *item.ErrorKind
+		}
+		if waiting && kind != "tor_required" {
+			hint := torWaitMessage
+			torKind := "tor_required"
+			item.Error = &hint
+			item.ErrorKind = &torKind
+			changed = append(changed, *item)
+			continue
+		}
+		if !waiting && kind == "tor_required" {
+			item.Error = nil
+			item.ErrorKind = nil
+			changed = append(changed, *item)
+		}
+	}
+	return changed
+}
+
+func (s *Service) selectPendingLocked() []string {
+	slots := s.maxActive - s.activeCountLocked()
+	if slots < 1 {
+		return nil
+	}
+	type candidate struct {
+		id       string
+		provider string
+		priority int32
+		created  uint64
+	}
+	activeByProvider := map[string]int{}
+	var pending []candidate
+	for _, item := range s.items {
+		if item.Status == "downloading" || item.Status == "verifying" {
+			activeByProvider[item.Provider]++
+		}
+		if item.Status != "pending" || s.running[item.ID] {
+			continue
+		}
+		if item.TorRequired && s.torPort == 0 {
+			continue
+		}
+		pending = append(pending, candidate{
+			id: item.ID, provider: item.Provider, priority: item.Priority, created: item.CreatedAt,
+		})
+	}
+	sort.Slice(pending, func(i, j int) bool {
+		if pending[i].priority != pending[j].priority {
+			return pending[i].priority > pending[j].priority
+		}
+		left := activeByProvider[pending[i].provider]
+		right := activeByProvider[pending[j].provider]
+		if left != right {
+			return left < right
+		}
+		return pending[i].created < pending[j].created
+	})
+	if len(pending) > slots {
+		pending = pending[:slots]
+	}
+	ids := make([]string, len(pending))
+	for i, item := range pending {
+		ids[i] = item.id
+	}
+	return ids
+}
+
+// claimLocked reserva a vaga. bypass ignora a pausa global e o limite,
+// mas não ignora o Tor obrigatório.
+func (s *Service) claimLocked(id string) (bool, Item, bool) {
+	item := s.items[id]
+	if item == nil {
+		return false, Item{}, false
+	}
+	bypass := s.bypass[id]
+	delete(s.bypass, id)
+	switch item.Status {
+	case "complete", "cancelled", "paused", "error", "corrupted", "disk_full", "rate_limited", "waiting_captcha":
+		return false, *item, true
+	}
+	if item.TorRequired && s.torPort == 0 {
+		hint := torWaitMessage
+		kind := "tor_required"
+		item.Error = &hint
+		item.ErrorKind = &kind
+		item.Status = "pending"
+		return false, *item, true
+	}
+	if s.pausedAll && !bypass {
+		return false, *item, true
+	}
+	if !bypass && s.activeCountLocked() >= s.maxActive {
+		item.Status = "pending"
+		return false, *item, true
+	}
+	now := nowUnix()
+	item.Status = "downloading"
+	if item.StartedAt == nil {
+		item.StartedAt = &now
+	}
+	item.SpeedBps = 0
+	item.EtaSecs = 0
+	item.Error = nil
+	item.ErrorKind = nil
+	return true, *item, true
+}
+
+func (s *Service) activeCountLocked() int {
+	count := 0
+	for _, item := range s.items {
+		if item.Status == "downloading" || item.Status == "verifying" {
+			count++
+		}
+	}
+	return count
+}
+
+func nowUnix() uint64 {
+	return uint64(time.Now().Unix())
+}
