@@ -47,6 +47,11 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 		return already, nil
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 240))
+		text := strings.TrimSpace(string(snippet))
+		if strings.HasPrefix(text, "RATE_LIMIT:") || strings.HasPrefix(text, "CAPTCHA_REQUIRED:") || strings.HasPrefix(text, "PREMIUM_REQUIRED:") || strings.HasPrefix(text, "REMOVED:") {
+			return already, fmt.Errorf("%s", text)
+		}
 		return already, fmt.Errorf("servidor respondeu %s", resp.Status)
 	}
 

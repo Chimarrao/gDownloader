@@ -72,7 +72,7 @@ func (s *Service) selectPendingLocked() []string {
 		if item.Status == "downloading" || item.Status == "verifying" {
 			activeByProvider[item.Provider]++
 		}
-		if item.Status != "pending" || s.running[item.ID] {
+		if !canStart(item) || s.running[item.ID] {
 			continue
 		}
 		if item.TorRequired && s.torPort == 0 {
@@ -113,7 +113,10 @@ func (s *Service) claimLocked(id string) (bool, Item, bool) {
 	bypass := s.bypass[id]
 	delete(s.bypass, id)
 	switch item.Status {
-	case "complete", "cancelled", "paused", "error", "corrupted", "disk_full", "rate_limited", "waiting_captcha":
+	case "complete", "cancelled", "paused", "error", "corrupted", "disk_full", "waiting_captcha":
+		return false, *item, true
+	}
+	if !canStart(item) && item.Status != "downloading" {
 		return false, *item, true
 	}
 	if item.TorRequired && s.torPort == 0 {
@@ -155,4 +158,12 @@ func (s *Service) activeCountLocked() int {
 
 func nowUnix() uint64 {
 	return uint64(time.Now().Unix())
+}
+
+// canStart é verdadeiro para pendente e para rate_limited cujo retry_at já passou.
+func canStart(item *Item) bool {
+	if item.Status != "pending" && item.Status != "rate_limited" {
+		return false
+	}
+	return item.RetryAt == nil || *item.RetryAt <= nowUnix()
 }

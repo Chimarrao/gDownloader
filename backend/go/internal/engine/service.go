@@ -221,47 +221,43 @@ func (s *Service) finish(id string, done uint64, ctx context.Context, err error)
 		return
 	}
 	current.BytesDownloaded = done
-	event, schedule := finishStatus(current, ctx, err)
+	event, schedule, retryAfter := finishStatus(current, ctx, err)
 	snapshot := *current
 	s.mu.Unlock()
 	_ = Save(context.Background(), s.db, snapshot)
 	if event != nil {
 		s.publish(*event)
 	}
+	if retryAfter > 0 {
+		time.AfterFunc(retryAfter, func() { s.schedule() })
+	}
 	if schedule {
 		s.schedule()
 	}
 }
 
-func finishStatus(current *Item, ctx context.Context, err error) (*Event, bool) {
+func finishStatus(current *Item, ctx context.Context, err error) (*Event, bool, time.Duration) {
 	if err != nil && (ctx.Err() != nil || current.Status == "paused" || current.Status == "cancelled") {
 		if current.Status == "pending" || current.Status == "cancelled" {
-			return nil, true
+			return nil, true, 0
 		}
 		alreadyPaused := current.Status == "paused"
 		current.Status = "paused"
 		current.SpeedBps = 0
 		if alreadyPaused {
-			return nil, true
+			return nil, true, 0
 		}
 		event := newStatus(current.ID, "paused")
-		return &event, true
+		return &event, true, 0
 	}
 	if err != nil {
 		if current.Status == "paused" || current.Status == "pending" || current.Status == "cancelled" {
-			return nil, true
+			return nil, true, 0
 		}
-		message := err.Error()
-		current.Status = "error"
-		current.Error = &message
-		kind := "network"
-		current.ErrorKind = &kind
-		current.SpeedBps = 0
-		event := newError(current.ID, message)
-		return &event, true
+		return applyFailure(current, err.Error())
 	}
 	if current.Status == "paused" || current.Status == "cancelled" {
-		return nil, true
+		return nil, true, 0
 	}
 	finished := nowUnix()
 	current.Status = "complete"
@@ -271,5 +267,5 @@ func finishStatus(current *Item, ctx context.Context, err error) (*Event, bool) 
 	current.Error = nil
 	current.ErrorKind = nil
 	event := newComplete(current.ID, current.DestPath)
-	return &event, true
+	return &event, true, 0
 }
