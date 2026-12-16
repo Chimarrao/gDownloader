@@ -48,7 +48,7 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 | A9 duplicados, known-urls e contagens de pause-all somando o motor | feito | `8b29296` |
 | Paridade da detecção de links (`/detect`) com o Rust | feito | `7b6e8c5` |
 | Ligar "Direct HTTP" em `ENGINE_PROVIDERS` | feito | ver próximo commit |
-| Padronizar todo o Go (placar: `go run ./cmd/readability`) | **pendente** | — |
+| Padronizar todo o Go (placar: `go run ./cmd/readability`) | parcial: 66 restantes (R4=47, R5=19) | `c5e8616` |
 | Hosts, um por commit (fase B) | **pendente** | — |
 
 ### Posse de um host (como um host muda de dono)
