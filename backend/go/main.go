@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -18,6 +22,7 @@ import (
 	"gdownloader-go/internal/capturestate"
 	"gdownloader-go/internal/config"
 	"gdownloader-go/internal/db"
+	"gdownloader-go/internal/front"
 	"gdownloader-go/internal/hashverify"
 	"gdownloader-go/internal/health"
 	"gdownloader-go/internal/history"
@@ -100,7 +105,17 @@ func main() {
 		}
 	}()
 
+	// Porta de entrada: o Go atende o que já é dele e repassa o resto ao Rust,
+	// que o Electron sobe numa porta interna (GDL_LEGACY_PORT). Se o Rust
+	// reiniciar, o Electron avisa a porta nova em POST /internal/legacy-port.
+	legacyPort, _ := strconv.Atoi(os.Getenv("GDL_LEGACY_PORT"))
+	legacy := front.NewLegacy(legacyPort)
+	gateway := front.New(legacy)
+	ws.UpstreamURL = legacy.WebSocketURL
+
 	r := mux.NewRouter()
+	r.HandleFunc("/internal/legacy-port", legacy.LegacyPortHandler(os.Getenv("GDOWNLOADER_HELPER_TOKEN"))).Methods("POST")
+	gateway.EnableEngine(r, database, os.Getenv("GDL_ENGINE_PROVIDERS"))
 
 	// Health — portado de routes/health.rs:7
 	r.HandleFunc("/health", health.Handler).Methods("GET")
@@ -180,22 +195,11 @@ func main() {
 	r.HandleFunc("/detect", func(w http.ResponseWriter, req *http.Request) {
 		providers.DetectProvider(w, req, database)
 	}).Methods("GET")
-	r.HandleFunc("/file-info", func(w http.ResponseWriter, req *http.Request) {
+	// /file-info: hosts que o Go sabe resolver ficam aqui; os outros vão ao Rust.
+	// O cache (/file-info/cache*) também é do Rust e cai no repasse no fim.
+	r.HandleFunc("/file-info", gateway.FileInfo(func(w http.ResponseWriter, req *http.Request) {
 		providers.GetFileInfo(w, req, database)
-	}).Methods("GET")
-	r.HandleFunc("/file-info/cache", func(w http.ResponseWriter, req *http.Request) {
-		switch req.Method {
-		case "GET":
-			providers.GetCachedFileInfo(w, req, database)
-		case "DELETE":
-			providers.ClearFileInfoCache(w, req, database)
-		default:
-			http.Error(w, `{"error":"método não permitido"}`, http.StatusMethodNotAllowed)
-		}
-	}).Methods("GET", "DELETE")
-	r.HandleFunc("/file-info/cache/stats", func(w http.ResponseWriter, req *http.Request) {
-		providers.FileInfoCacheStats(w, req, database)
-	}).Methods("GET")
+	})).Methods("GET")
 
 	// Proxy Intercept — portado de proxy_intercept.rs
 	r.HandleFunc("/intercept", func(w http.ResponseWriter, req *http.Request) {
@@ -212,26 +216,35 @@ func main() {
 	r.HandleFunc("/ws", ws.Handler).Methods("GET")
 
 	// Config — portado de routes/config.rs
+	// Leituras de /config vêm do Go. Escritas vão aos DOIS: o Rust guarda parte
+	// da configuração em memória (limites, porta do Tor) e o Go guarda o resto.
 	r.HandleFunc("/config/public", func(w http.ResponseWriter, req *http.Request) {
-		switch req.Method {
-		case "GET":
-			config.GetPublicSettings(w, req, database)
-		case "POST":
-			config.UpdatePublicSettings(w, req, database)
-		default:
-			http.Error(w, `{"error":"método não permitido"}`, http.StatusMethodNotAllowed)
+		config.GetPublicSettings(w, req, database)
+	}).Methods("GET")
+	r.HandleFunc("/config/public", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			http.Error(w, `{"error":"corpo ilegível"}`, http.StatusBadRequest)
+			return
 		}
-	}).Methods("GET", "POST")
+		var settings struct {
+			MaxConcurrentDownloads int    `json:"maxConcurrentDownloads"`
+			SpeedLimitKib          uint64 `json:"speedLimitKib"`
+		}
+		_ = json.Unmarshal(body, &settings)
+		if settings.MaxConcurrentDownloads < 1 {
+			settings.MaxConcurrentDownloads = 1
+		}
+		gateway.ApplyLimits(settings.MaxConcurrentDownloads, settings.SpeedLimitKib*1024)
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		config.UpdatePublicSettings(w, req, database)
+	})).Methods("POST")
 	r.HandleFunc("/config/secure", func(w http.ResponseWriter, req *http.Request) {
-		switch req.Method {
-		case "GET":
-			config.GetSecureSettings(w, req, database)
-		case "POST":
-			config.UpdateSecureSettings(w, req, database)
-		default:
-			http.Error(w, `{"error":"método não permitido"}`, http.StatusMethodNotAllowed)
-		}
-	}).Methods("GET", "POST")
+		config.GetSecureSettings(w, req, database)
+	}).Methods("GET")
+	r.HandleFunc("/config/secure", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
+		config.UpdateSecureSettings(w, req, database)
+	})).Methods("POST")
 	r.HandleFunc("/config/legacy-migrations", func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case "GET":
@@ -242,23 +255,47 @@ func main() {
 			http.Error(w, `{"error":"método não permitido"}`, http.StatusMethodNotAllowed)
 		}
 	}).Methods("GET", "POST")
-	r.HandleFunc("/config/downloads", func(w http.ResponseWriter, req *http.Request) {
-		config.UpdateDownloadConfig(w, req, database)
-	}).Methods("POST")
-	r.HandleFunc("/config/tor-runtime", func(w http.ResponseWriter, req *http.Request) {
+	// O limite de downloads simultâneos vale nos dois: o Rust agenda a fila
+	// dele e o motor Go aplica o mesmo número quando está ligado.
+	r.HandleFunc("/config/downloads", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			MaxConcurrentDownloads *int `json:"max_concurrent_downloads"`
+		}
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		limit := 1
+		if body.MaxConcurrentDownloads != nil && *body.MaxConcurrentDownloads > 0 {
+			limit = *body.MaxConcurrentDownloads
+		}
+		gateway.ApplyMaxConcurrent(limit)
+		w.WriteHeader(http.StatusNoContent)
+	})).Methods("POST")
+	r.Handle("/config/test-proxy", gateway.Legacy()).Methods("GET")
+	r.HandleFunc("/config/tor-runtime", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			http.Error(w, `{"error":"corpo ilegível"}`, http.StatusBadRequest)
+			return
+		}
+		var payload struct {
+			SocksPort *int `json:"socks_port"`
+		}
+		_ = json.Unmarshal(body, &payload)
+		port := uint16(0)
+		if payload.SocksPort != nil && *payload.SocksPort > 0 {
+			port = uint16(*payload.SocksPort)
+		}
+		gateway.SetTorPort(port)
+		req.Body = io.NopCloser(bytes.NewReader(body))
 		config.UpdateTorRuntime(w, req, database)
-	}).Methods("POST")
-	r.HandleFunc("/config/test-proxy", func(w http.ResponseWriter, req *http.Request) {
-		config.TestProxy(w, req, database)
-	}).Methods("GET")
+	})).Methods("POST")
 
 	// Captcha — portado de routes/captcha.rs
 	r.HandleFunc("/captcha", func(w http.ResponseWriter, req *http.Request) {
 		captcha.CaptchaPage(w, req)
 	}).Methods("GET")
-	r.HandleFunc("/captcha/submit", func(w http.ResponseWriter, req *http.Request) {
-		captcha.SubmitCaptcha(w, req, database)
-	}).Methods("POST")
+	// O token acorda quem guarda o download na memória. Se o id é do motor, o
+	// Go reenfileira. Os outros continuam no Rust.
+	r.HandleFunc("/captcha/submit", gateway.SubmitCaptcha).Methods("POST")
 
 	// History — portado de routes/history.rs
 	r.HandleFunc("/history", func(w http.ResponseWriter, req *http.Request) {
@@ -320,15 +357,13 @@ func main() {
 		torrentapi.Peers(w, req, torrentEngine)
 	}).Methods("GET")
 
-	// Fallback para rotas não migradas — proxy para Rust (se disponível) ou 404
-	// Para migração gradual, o Go responde 404 e o preload tenta Rust
-	r.PathPrefix("/").HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		http.Error(w, `{"error":"rota não migrada para Go, use Rust"}`, http.StatusNotFound)
-	})
+	// Tudo que o Go ainda não atende (/downloads, /file-info/cache, Click'n'Load...)
+	// é repassado ao Rust. Cada rota que o Go ganhar sai daqui.
+	r.PathPrefix("/").Handler(gateway.Legacy())
 
 	c := cors.New(cors.Options{
 		AllowedOrigins:   []string{"*"},
-		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"},
 		AllowedHeaders:   []string{"*"},
 		AllowCredentials: true,
 	})
@@ -346,6 +381,10 @@ func main() {
 
 	// Também sinaliza compatibilidade com Rust (PORT:... para fallback)
 	fmt.Printf("PORT:%d\n", port)
+
+	// Descoberta para scripts: grava a porta PÚBLICA ao lado do banco. O Rust
+	// não grava este arquivo quando roda atrás do Go (GDL_LEGACY_MODE=1).
+	_ = os.WriteFile(filepath.Join(filepath.Dir(dbPath), "api-port"), []byte(strconv.Itoa(port)), 0o644)
 
 	if err := http.Serve(ln, handler); err != nil {
 		log.Fatalf("http serve: %v", err)
