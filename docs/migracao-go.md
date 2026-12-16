@@ -57,7 +57,7 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 | `db.rs` | ~1550 | `internal/db` | PARCIAL. Go não tem upsert/load da fila. |
 | `migrations.rs` | 612 | `internal/migrations` | PARCIAL. Os dois aplicam o mesmo arquivo. Falta o teste de `PRAGMA table_info` lado a lado. |
 | `models.rs` | 685 | `internal/models` | PARCIAL. `Download` do Go usa camelCase; o Rust usa snake_case (sem `rename_all` na struct). Bug de contrato se o Go passar a servir `/downloads`. |
-| `routes/downloads.rs` | ~5900 | — | AUSENTE. Mapa abaixo. |
+| `routes/downloads.rs` | ~5900 | `internal/engine` | PARCIAL. O Go já baixa HTTP direto, pausa, retoma e grava no SQLite, com teste local. Ainda não está ligado no `main.go`: ligar agora faria o Go e o Rust baixarem a mesma fila. Mega, YouTube, Katfile e o WebSocket da interface continuam no Rust. |
 | `main.rs` + `lib.rs` | ~425 | `main.go` | PARCIAL. Os dois processos sobem. |
 
 ### Providers (file-info no switch do Go: YouTube, Gofile, PixelDrain, Google Drive, MediaFire)
@@ -107,4 +107,4 @@ Depois do download (`postprocess`):
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/internal/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 
-Próximo passo: não apagar `routes/config.rs` nem `routes/captcha.rs` enquanto a fila for Rust. `POST /config/public`, `/config/downloads` e `/config/tor-runtime` atualizam limite, banda e porta SOCKS na memória do scheduler. `POST /captcha/submit` grava o token nessa mesma memória; o preload manda essa rota ao Rust de propósito. O que falta para fechar é portar `routes/downloads.rs` e `ws.rs`, e só então apagar `backend/rust`.
+Próximo passo: ligar `internal/engine` no lugar do Rust só quando o mesmo pacote souber baixar os providers (não só HTTP direto) e emitir o WebSocket que o preload escuta. Até lá, não registrar `/downloads` no `main.go`. `POST /config/public`, `/config/downloads`, `/config/tor-runtime` e `POST /captcha/submit` continuam no Rust porque acordam a fila em memória.
