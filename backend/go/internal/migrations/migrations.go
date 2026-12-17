@@ -1,4 +1,3 @@
-// Package migrations cria e atualiza as tabelas do SQLite.
 package migrations
 
 import (
@@ -6,17 +5,19 @@ import (
 	"fmt"
 )
 
-// Portado de backend/src/migrations.rs:10 — 22 migrações idempotentes (CREATE IF NOT EXISTS)
-// Mantém os mesmos version/name para compatibilidade com Rust.
-
-// Migration é o tipo de dados de migrations usado por migrations.go.
+// Migration é uma migração do banco: Version (número crescente, usado como
+// chave em legacy_config_migrations), Name (rótulo gravado junto) e Apply (a
+// função que executa o SQL). A ordem da lista Migrations é a ordem de execução.
 type Migration struct {
 	Version int64
 	Name    string
 	Apply   func(*sql.DB) error
 }
 
-// Migrations implementa migrations no pacote migrations, conforme o contrato de migrations.go.
+// Migrations é a lista ordenada de todas as migrações. As de 1 a 23 mantêm
+// exatamente os mesmos números e nomes do Rust (o controle fica na mesma
+// tabela, então cada lado reconhece o que o outro já aplicou). A 24
+// (torrents) é só do Go.
 var Migrations = []Migration{
 	{1, "create_core_tables", migrationCreateCoreTables},
 	{2, "ensure_download_columns", migrationEnsureDownloadColumns},
@@ -46,7 +47,10 @@ var Migrations = []Migration{
 	{24, "create_torrents_table", migrationCreateTorrentsTable},
 }
 
-// columnExists (20 linhas) implementa columnExists (20 linhas) no pacote migrations, conforme o contrato de migrations.go.
+// columnExists pergunta ao SQLite (PRAGMA table_info) se a coluna existe na
+// tabela. Lê todas as linhas (cid, name, type, notnull, dflt_value, pk) e
+// devolve true no primeiro nome igual; erro de consulta ou de Scan sobe para
+// quem chama. Usado antes de ALTER TABLE ADD COLUMN, que falha se repetido.
 func columnExists(db *sql.DB, table, column string) (bool, error) {
 	rows, err := db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
 	if err != nil {
@@ -68,7 +72,9 @@ func columnExists(db *sql.DB, table, column string) (bool, error) {
 	return false, nil
 }
 
-// addColumnIfMissing (11 linhas) implementa addColumnIfMissing (11 linhas) no pacote migrations, conforme o contrato de migrations.go.
+// addColumnIfMissing executa o DDL (ALTER TABLE ... ADD COLUMN) só quando a
+// coluna ainda não existe, mantendo a migração idempotente. Erro ao checar a
+// coluna é devolvido sem executar o DDL; erro do próprio ALTER também sobe.
 func addColumnIfMissing(db *sql.DB, table, column, ddl string) error {
 	exists, err := columnExists(db, table, column)
 	if err != nil {
@@ -81,7 +87,13 @@ func addColumnIfMissing(db *sql.DB, table, column, ddl string) error {
 	return nil
 }
 
-// Run implementa run no pacote migrations, conforme o contrato de migrations.go.
+// Run aplica todas as migrações ainda não registradas em
+// legacy_config_migrations, na ordem de Migrations. Cria a tabela de controle
+// se não existir; para cada versão já gravada, pula. Falha numa migração
+// devolve erro com versão e nome ("migration %d %s: %w") e NÃO grava o
+// registro, para ela ser tentada de novo na próxima partida. Por não ser
+// transacional entre migrações, uma versão pode ficar aplicada sem registro se
+// o INSERT final falhar; os IF NOT EXISTS tornam a nova tentativa segura.
 func Run(db *sql.DB) error {
 	// Garante tabela de controle de migrações
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS legacy_config_migrations(version INTEGER PRIMARY KEY, name TEXT, applied_at INTEGER)`); err != nil {
@@ -101,345 +113,4 @@ func Run(db *sql.DB) error {
 		}
 	}
 	return nil
-}
-
-// --- Implementações idênticas ao Rust ---
-
-// migrationCreateCoreTables (42 linhas) implementa migrationCreateCoreTables (42 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateCoreTables(db *sql.DB) error {
-	_, err := db.Exec(`
-          CREATE TABLE IF NOT EXISTS downloads (
-              id                     TEXT PRIMARY KEY,
-              url                    TEXT NOT NULL,
-              provider               TEXT NOT NULL DEFAULT '',
-              identity_key           TEXT NOT NULL DEFAULT '',
-              filename               TEXT NOT NULL DEFAULT '',
-              dest_path              TEXT NOT NULL DEFAULT '',
-              size                   INTEGER NOT NULL DEFAULT 0,
-              duration_secs          INTEGER,
-              bytes_downloaded       INTEGER NOT NULL DEFAULT 0,
-              status                 TEXT NOT NULL DEFAULT 'pending',
-              is_folder              INTEGER NOT NULL DEFAULT 0,
-              children_json          TEXT,
-              max_retries            INTEGER NOT NULL DEFAULT 0,
-              speed_limit_kib        INTEGER NOT NULL DEFAULT 0,
-              parallel_parts         INTEGER NOT NULL DEFAULT 1,
-              selected_children_json TEXT,
-              error                  TEXT,
-              error_kind             TEXT,
-              retry_count            INTEGER NOT NULL DEFAULT 0,
-              retry_at               INTEGER,
-              captcha_type           TEXT,
-              captcha_sitekey        TEXT,
-              captcha_page_url       TEXT,
-              captcha_token          TEXT,
-              priority               INTEGER NOT NULL DEFAULT 0,
-              created_at             INTEGER NOT NULL,
-              started_at             INTEGER,
-              completed_at           INTEGER,
-              last_progress_at       INTEGER,
-              network_route_json     TEXT,
-              updated_at             INTEGER NOT NULL
-          );
-          CREATE TABLE IF NOT EXISTS app_kv (
-              key                    TEXT PRIMARY KEY,
-              value                  TEXT NOT NULL,
-              updated_at             INTEGER NOT NULL
-          );`)
-	return err
-}
-
-// migrationEnsureDownloadColumns (28 linhas) implementa migrationEnsureDownloadColumns (28 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationEnsureDownloadColumns(db *sql.DB) error {
-	cols := [][2]string{
-		{"is_folder", "ALTER TABLE downloads ADD COLUMN is_folder INTEGER NOT NULL DEFAULT 0"},
-		{"children_json", "ALTER TABLE downloads ADD COLUMN children_json TEXT"},
-		{"max_retries", "ALTER TABLE downloads ADD COLUMN max_retries INTEGER NOT NULL DEFAULT 0"},
-		{"speed_limit_kib", "ALTER TABLE downloads ADD COLUMN speed_limit_kib INTEGER NOT NULL DEFAULT 0"},
-		{"parallel_parts", "ALTER TABLE downloads ADD COLUMN parallel_parts INTEGER NOT NULL DEFAULT 1"},
-		{"selected_children_json", "ALTER TABLE downloads ADD COLUMN selected_children_json TEXT"},
-		{"expected_hash_json", "ALTER TABLE downloads ADD COLUMN expected_hash_json TEXT"},
-		{"captcha_type", "ALTER TABLE downloads ADD COLUMN captcha_type TEXT"},
-		{"captcha_sitekey", "ALTER TABLE downloads ADD COLUMN captcha_sitekey TEXT"},
-		{"captcha_page_url", "ALTER TABLE downloads ADD COLUMN captcha_page_url TEXT"},
-		{"captcha_token", "ALTER TABLE downloads ADD COLUMN captcha_token TEXT"},
-		{"identity_key", "ALTER TABLE downloads ADD COLUMN identity_key TEXT NOT NULL DEFAULT ''"},
-		{"priority", "ALTER TABLE downloads ADD COLUMN priority INTEGER NOT NULL DEFAULT 0"},
-		{"started_at", "ALTER TABLE downloads ADD COLUMN started_at INTEGER"},
-		{"completed_at", "ALTER TABLE downloads ADD COLUMN completed_at INTEGER"},
-		{"last_progress_at", "ALTER TABLE downloads ADD COLUMN last_progress_at INTEGER"},
-		{"network_route_json", "ALTER TABLE downloads ADD COLUMN network_route_json TEXT"},
-		{"duration_secs", "ALTER TABLE downloads ADD COLUMN duration_secs INTEGER"},
-	}
-	for _, c := range cols {
-		if err := addColumnIfMissing(db, "downloads", c[0], c[1]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func migrationAddDownloadErrorKind(db *sql.DB) error {
-	return addColumnIfMissing(db, "downloads", "error_kind", "ALTER TABLE downloads ADD COLUMN error_kind TEXT")
-}
-func migrationAddDownloadNetworkRoute(db *sql.DB) error {
-	return addColumnIfMissing(db, "downloads", "network_route_json", "ALTER TABLE downloads ADD COLUMN network_route_json TEXT")
-}
-func migrationAddDownloadAutoTorOnLimit(db *sql.DB) error {
-	return addColumnIfMissing(db, "downloads", "auto_tor_on_limit", "ALTER TABLE downloads ADD COLUMN auto_tor_on_limit INTEGER NOT NULL DEFAULT 0")
-}
-func migrationAddDownloadTorRequired(db *sql.DB) error {
-	return addColumnIfMissing(db, "downloads", "tor_required", "ALTER TABLE downloads ADD COLUMN tor_required INTEGER NOT NULL DEFAULT 0")
-}
-
-// migrationCreateTorrentsTable (19 linhas) implementa migrationCreateTorrentsTable (19 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateTorrentsTable(db *sql.DB) error {
-	_, err := db.Exec(`
-          CREATE TABLE IF NOT EXISTS torrents (
-              id                TEXT PRIMARY KEY,
-              info_hash         TEXT NOT NULL DEFAULT '',
-              name              TEXT NOT NULL DEFAULT '',
-              source            TEXT NOT NULL,
-              source_kind       TEXT NOT NULL DEFAULT 'magnet',
-              dest_dir          TEXT NOT NULL,
-              tor_required      INTEGER NOT NULL DEFAULT 0,
-              paused            INTEGER NOT NULL DEFAULT 0,
-              file_selection_json TEXT,
-              created_at        INTEGER NOT NULL,
-              removed_at        INTEGER
-          );
-          CREATE INDEX IF NOT EXISTS idx_torrents_removed_at ON torrents(removed_at);
-        `)
-	return err
-}
-
-// migrationCreateDownloadIndexes (8 linhas) implementa migrationCreateDownloadIndexes (8 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateDownloadIndexes(db *sql.DB) error {
-	_, err := db.Exec(`
-          CREATE INDEX IF NOT EXISTS idx_downloads_status_created_at ON downloads(status, created_at DESC);
-          CREATE INDEX IF NOT EXISTS idx_downloads_status_retry_at ON downloads(status, retry_at);
-          CREATE INDEX IF NOT EXISTS idx_downloads_provider_status_created_at ON downloads(provider, status, created_at DESC);
-          CREATE INDEX IF NOT EXISTS idx_downloads_identity_key ON downloads(identity_key);`)
-	return err
-}
-
-// migrationCreateHistoryTable (15 linhas) implementa migrationCreateHistoryTable (15 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateHistoryTable(db *sql.DB) error {
-	_, err := db.Exec(`
-          CREATE TABLE IF NOT EXISTS download_history (
-              id          TEXT PRIMARY KEY,
-              url         TEXT NOT NULL DEFAULT '',
-              title       TEXT NOT NULL DEFAULT '',
-              thumbnail   TEXT NOT NULL DEFAULT '',
-              date        TEXT NOT NULL DEFAULT '',
-              format_id   TEXT NOT NULL DEFAULT '',
-              output_path TEXT,
-              updated_at  INTEGER NOT NULL DEFAULT 0
-          );
-          CREATE INDEX IF NOT EXISTS idx_download_history_date ON download_history(date DESC, updated_at DESC);`)
-	return err
-}
-
-// migrationCreateFileCacheTable (16 linhas) implementa migrationCreateFileCacheTable (16 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateFileCacheTable(db *sql.DB) error {
-	_, err := db.Exec(`
-          CREATE TABLE IF NOT EXISTS file_info_cache (
-              url             TEXT PRIMARY KEY,
-              provider_id     TEXT NOT NULL DEFAULT '',
-              name            TEXT NOT NULL DEFAULT '',
-              size            INTEGER NOT NULL DEFAULT 0,
-              mime_type       TEXT,
-              is_folder       INTEGER NOT NULL DEFAULT 0,
-              children_json   TEXT,
-              cached_at       INTEGER NOT NULL,
-              last_checked_at INTEGER
-          );
-          CREATE INDEX IF NOT EXISTS idx_file_info_cache_cached_at ON file_info_cache(cached_at DESC);`)
-	return err
-}
-
-// migrationCreateResolvedDownloadLinkCache (15 linhas) implementa migrationCreateResolvedDownloadLinkCache (15 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateResolvedDownloadLinkCache(db *sql.DB) error {
-	_, err := db.Exec(`
-          CREATE TABLE IF NOT EXISTS resolved_download_link_cache (
-              provider_id TEXT NOT NULL,
-              source_url  TEXT NOT NULL,
-              direct_url  TEXT NOT NULL,
-              referer_url TEXT,
-              created_at  INTEGER NOT NULL,
-              expires_at  INTEGER NOT NULL,
-              last_used_at INTEGER NOT NULL,
-              PRIMARY KEY (provider_id, source_url)
-          );
-          CREATE INDEX IF NOT EXISTS idx_resolved_download_link_cache_expiry ON resolved_download_link_cache(expires_at);`)
-	return err
-}
-
-// migrationAddFileCacheMediaColumns (9 linhas) implementa migrationAddFileCacheMediaColumns (9 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationAddFileCacheMediaColumns(db *sql.DB) error {
-	if err := addColumnIfMissing(db, "file_info_cache", "thumbnail_url", "ALTER TABLE file_info_cache ADD COLUMN thumbnail_url TEXT"); err != nil {
-		return err
-	}
-	if err := addColumnIfMissing(db, "file_info_cache", "channel_name", "ALTER TABLE file_info_cache ADD COLUMN channel_name TEXT"); err != nil {
-		return err
-	}
-	return addColumnIfMissing(db, "file_info_cache", "channel_thumbnail_url", "ALTER TABLE file_info_cache ADD COLUMN channel_thumbnail_url TEXT")
-}
-func migrationAddMediaDurationColumns(db *sql.DB) error {
-	if err := addColumnIfMissing(db, "downloads", "duration_secs", "ALTER TABLE downloads ADD COLUMN duration_secs INTEGER"); err != nil {
-		return err
-	}
-	return addColumnIfMissing(db, "file_info_cache", "duration_secs", "ALTER TABLE file_info_cache ADD COLUMN duration_secs INTEGER")
-}
-
-// migrationAddDownloadThumbnailColumns (12 linhas) implementa migrationAddDownloadThumbnailColumns (12 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationAddDownloadThumbnailColumns(db *sql.DB) error {
-	if err := addColumnIfMissing(db, "downloads", "thumbnail_url", "ALTER TABLE downloads ADD COLUMN thumbnail_url TEXT"); err != nil {
-		return err
-	}
-	if err := addColumnIfMissing(db, "downloads", "channel_name", "ALTER TABLE downloads ADD COLUMN channel_name TEXT"); err != nil {
-		return err
-	}
-	if err := addColumnIfMissing(db, "downloads", "channel_thumbnail_url", "ALTER TABLE downloads ADD COLUMN channel_thumbnail_url TEXT"); err != nil {
-		return err
-	}
-	return addColumnIfMissing(db, "downloads", "thumbnail_data", "ALTER TABLE downloads ADD COLUMN thumbnail_data TEXT")
-}
-
-// migrationCreateDirectHttpResumeTable (17 linhas) implementa migrationCreateDirectHttpResumeTable (17 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateDirectHttpResumeTable(db *sql.DB) error {
-	_, err := db.Exec(`
-          CREATE TABLE IF NOT EXISTS direct_http_parts (
-              download_key     TEXT NOT NULL,
-              part_index       INTEGER NOT NULL,
-              url              TEXT NOT NULL DEFAULT '',
-              etag             TEXT,
-              last_modified    TEXT,
-              start_byte       INTEGER NOT NULL,
-              end_byte         INTEGER NOT NULL,
-              bytes_downloaded INTEGER NOT NULL DEFAULT 0,
-              updated_at       INTEGER NOT NULL,
-              PRIMARY KEY(download_key, part_index)
-          );
-          CREATE INDEX IF NOT EXISTS idx_direct_http_parts_updated_at ON direct_http_parts(updated_at DESC);`)
-	return err
-}
-
-// migrationCreateStatsHourlyTable (21 linhas) implementa migrationCreateStatsHourlyTable (21 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateStatsHourlyTable(db *sql.DB) error {
-	_, err := db.Exec(`
-          CREATE TABLE IF NOT EXISTS stats_hourly (
-              id          INTEGER PRIMARY KEY AUTOINCREMENT,
-              url         TEXT NOT NULL,
-              provider     TEXT NOT NULL DEFAULT '',
-              status      TEXT NOT NULL DEFAULT 'pending',
-              is_folder   INTEGER NOT NULL DEFAULT 0,
-              size        INTEGER NOT NULL DEFAULT 0,
-              downloaded   INTEGER NOT NULL DEFAULT 0,
-              error       TEXT,
-              retry_count INTEGER NOT NULL DEFAULT 0,
-              created_at  INTEGER NOT NULL,
-              updated_at  INTEGER NOT NULL
-          );
-          CREATE INDEX IF NOT EXISTS idx_stats_hourly_url ON stats_hourly(url);
-          CREATE INDEX IF NOT EXISTS idx_stats_hourly_provider ON stats_hourly(provider);
-          CREATE INDEX IF NOT EXISTS idx_stats_hourly_status ON stats_hourly(status);
-          CREATE INDEX IF NOT EXISTS idx_stats_hourly_created_at ON stats_hourly(created_at DESC);`)
-	return err
-}
-func migrationAddDownloadPinnedColumn(db *sql.DB) error {
-	return addColumnIfMissing(db, "downloads", "pinned", "ALTER TABLE downloads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
-}
-
-// migrationCreatePackagesTable (16 linhas) implementa migrationCreatePackagesTable (16 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreatePackagesTable(db *sql.DB) error {
-	if _, err := db.Exec(`
-          CREATE TABLE IF NOT EXISTS packages (
-              id              TEXT PRIMARY KEY,
-              name            TEXT NOT NULL DEFAULT '',
-              color           TEXT NOT NULL DEFAULT '#7c6fff',
-              comment         TEXT,
-              dest_dir_override TEXT,
-              priority        INTEGER NOT NULL DEFAULT 0,
-              created_at      INTEGER NOT NULL
-          );
-          CREATE INDEX IF NOT EXISTS idx_packages_priority ON packages(priority DESC, created_at DESC);`); err != nil {
-		return err
-	}
-	return addColumnIfMissing(db, "downloads", "package_id", "ALTER TABLE downloads ADD COLUMN package_id TEXT")
-}
-func migrationAddHistoryHashColumns(db *sql.DB) error {
-	if err := addColumnIfMissing(db, "download_history", "sha256_hash", "ALTER TABLE download_history ADD COLUMN sha256_hash TEXT"); err != nil {
-		return err
-	}
-	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_download_history_sha256 ON download_history(sha256_hash);`)
-	return err
-}
-
-// migrationCreateDownloadEventsTable (12 linhas) implementa migrationCreateDownloadEventsTable (12 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateDownloadEventsTable(db *sql.DB) error {
-	_, err := db.Exec(`
-          CREATE TABLE IF NOT EXISTS download_events (
-              id          INTEGER PRIMARY KEY AUTOINCREMENT,
-              download_id TEXT NOT NULL,
-              kind        TEXT NOT NULL DEFAULT '',
-              message     TEXT NOT NULL DEFAULT '',
-              created_at  INTEGER NOT NULL
-          );
-          CREATE INDEX IF NOT EXISTS idx_download_events_download_created ON download_events(download_id, created_at DESC);`)
-	return err
-}
-
-// migrationCreateArchivePasswordsTable (11 linhas) implementa migrationCreateArchivePasswordsTable (11 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateArchivePasswordsTable(db *sql.DB) error {
-	_, err := db.Exec(`
-          CREATE TABLE IF NOT EXISTS archive_passwords (
-              password      TEXT PRIMARY KEY,
-              success_count INTEGER NOT NULL DEFAULT 0,
-              last_used_at  INTEGER,
-              source        TEXT NOT NULL DEFAULT 'manual'
-          );
-          CREATE INDEX IF NOT EXISTS idx_archive_passwords_success ON archive_passwords(success_count DESC, last_used_at DESC);`)
-	return err
-}
-
-// migrationCreateHistoryFts (23 linhas) implementa migrationCreateHistoryFts (23 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateHistoryFts(db *sql.DB) error {
-	if err := addColumnIfMissing(db, "download_history", "host", "ALTER TABLE download_history ADD COLUMN host TEXT NOT NULL DEFAULT ''"); err != nil {
-		return err
-	}
-	_, err := db.Exec(`
-          DROP TRIGGER IF EXISTS download_history_ai;
-          DROP TRIGGER IF EXISTS download_history_ad;
-          DROP TRIGGER IF EXISTS download_history_au;
-          DROP TABLE IF EXISTS history_fts;
-          CREATE INDEX IF NOT EXISTS idx_download_history_host ON download_history(host);
-          CREATE VIRTUAL TABLE IF NOT EXISTS history_fts USING fts5(filename, url, host);
-          CREATE TRIGGER IF NOT EXISTS download_history_ai AFTER INSERT ON download_history BEGIN
-              INSERT INTO history_fts(rowid, filename, url, host) VALUES (new.rowid, new.title, new.url, new.host);
-          END;
-          CREATE TRIGGER IF NOT EXISTS download_history_ad AFTER DELETE ON download_history BEGIN
-              DELETE FROM history_fts WHERE rowid = old.rowid;
-          END;
-          CREATE TRIGGER IF NOT EXISTS download_history_au AFTER UPDATE ON download_history BEGIN
-              DELETE FROM history_fts WHERE rowid = old.rowid;
-              INSERT INTO history_fts(rowid, filename, url, host) VALUES (new.rowid, new.title, new.url, new.host);
-          END;`)
-	return err
-}
-
-// migrationCreateInterceptHistoryTable (14 linhas) implementa migrationCreateInterceptHistoryTable (14 linhas) no pacote migrations, conforme o contrato de migrations.go.
-func migrationCreateInterceptHistoryTable(db *sql.DB) error {
-	_, err := db.Exec(`
-          CREATE TABLE IF NOT EXISTS intercept_history (
-              id         TEXT PRIMARY KEY,
-              url        TEXT NOT NULL DEFAULT '',
-              filename   TEXT NOT NULL DEFAULT '',
-              mime_type  TEXT NOT NULL DEFAULT '',
-              size       INTEGER NOT NULL DEFAULT 0,
-              status     TEXT NOT NULL DEFAULT 'queued',
-              created_at INTEGER NOT NULL
-          );
-          CREATE INDEX IF NOT EXISTS idx_intercept_history_created ON intercept_history(created_at DESC);`)
-	return err
 }
