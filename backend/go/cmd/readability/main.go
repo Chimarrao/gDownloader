@@ -25,6 +25,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -37,7 +38,31 @@ const (
 	// minLinesNeedingDoc é o tamanho a partir do qual até uma função não
 	// exportada precisa de comentário acima dela.
 	minLinesNeedingDoc = 8
+	// minInformativeWords é quantas palavras de um comentário precisam ser
+	// "novas" (não estar no nome da função nem ser palavra de ligação) para ele
+	// contar como explicação. "WriteHeader escreve header" não passa.
+	minInformativeWords = 3
+	// templateRepeatLimit: o mesmo texto de comentário (trocando só o nome) em
+	// tantas funções ou mais é fórmula pronta, não explicação.
+	templateRepeatLimit = 4
 )
+
+// fillerPatterns são frases de enchimento já vistas no projeto: servem só para
+// apontar o problema com clareza; a regra geral (palavras novas e repetição)
+// pega variações delas.
+var fillerPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)conforme o contrato de`),
+	regexp.MustCompile(`(?i)implementa \S+ no pacote`),
+	regexp.MustCompile(`\(\d+ linhas\)`),
+}
+
+// stopWords são palavras de ligação que não explicam nada sozinhas.
+var stopWords = map[string]bool{
+	"o": true, "a": true, "os": true, "as": true, "um": true, "uma": true, "de": true,
+	"do": true, "da": true, "dos": true, "das": true, "e": true, "ou": true, "que": true,
+	"para": true, "no": true, "na": true, "nos": true, "nas": true, "em": true,
+	"com": true, "por": true, "se": true, "ao": true, "à": true, "é": true, "são": true,
+}
 
 // ruleDescriptions é a lista de regras, na ordem em que aparecem no relatório.
 var ruleDescriptions = []struct{ id, text string }{
@@ -50,7 +75,24 @@ var ruleDescriptions = []struct{ id, text string }{
 	{"R7", "log.Fatal ou os.Exit fora do pacote main"},
 	{"R8", "pacote com nome vago (util, utils, common, helper, helpers, misc)"},
 	{"R9", "função com prefixo Get (o guia pede nome de substantivo: JobName, não GetJobName)"},
+	{"R10", "comentário de enchimento: repete o nome, usa fórmula pronta ou não acrescenta informação"},
 }
+
+// docRecord guarda um comentário de função já normalizado, para a regra R10
+// comparar o texto entre funções diferentes.
+type docRecord struct {
+	file       string
+	line       int
+	name       string
+	normalized string
+}
+
+// collectedDocs acumula os comentários de todas as funções examinadas.
+var collectedDocs []docRecord
+
+// flaggedDocs marca (arquivo:linha) as funções que já foram acusadas de
+// enchimento por conteúdo, para a checagem de repetição não contar duas vezes.
+var flaggedDocs = map[string]bool{}
 
 // violation é uma regra quebrada em um lugar do código.
 type violation struct {
@@ -75,6 +117,7 @@ func main() {
 	for _, root := range roots {
 		found = append(found, scanTree(root)...)
 	}
+	found = append(found, findTemplateComments()...)
 	if *onlyRule != "" {
 		found = keepRule(found, *onlyRule)
 	}
@@ -241,6 +284,103 @@ func checkFunction(fset *token.FileSet, path string, fn *ast.FuncDecl) []violati
 	if hasGetPrefix(name) {
 		found = append(found, violation{"R9", path, line, name})
 	}
+	if hasDoc {
+		text := fn.Doc.Text()
+		collectedDocs = append(collectedDocs, docRecord{path, line, name, normalizeDoc(text, name)})
+		if why := fillerReason(text, name); why != "" {
+			flaggedDocs[fmt.Sprintf("%s:%d", path, line)] = true
+			found = append(found, violation{"R10", path, line, name + ": " + why})
+		}
+	}
+	return found
+}
+
+// fillerReason devolve o motivo de um comentário ser enchimento, ou "" se ele
+// parece uma explicação de verdade. Duas checagens: frases de fórmula pronta
+// e quantidade de palavras que realmente dizem algo além do nome da função.
+func fillerReason(doc, name string) string {
+	for _, pattern := range fillerPatterns {
+		if pattern.MatchString(doc) {
+			return "fórmula pronta (" + pattern.String() + ")"
+		}
+	}
+	if informativeWords(doc, name) < minInformativeWords {
+		return fmt.Sprintf("menos de %d palavras além do nome", minInformativeWords)
+	}
+	return ""
+}
+
+// informativeWords conta as palavras do comentário que não são o nome da
+// função, nem partes dele (WriteHeader → write, header), nem palavra de ligação.
+func informativeWords(doc, name string) int {
+	nameWords := map[string]bool{}
+	for _, word := range splitIdentifier(name) {
+		nameWords[word] = true
+	}
+	seen := map[string]bool{}
+	for _, word := range wordsOf(doc) {
+		if stopWords[word] || nameWords[word] || seen[word] {
+			continue
+		}
+		seen[word] = true
+	}
+	return len(seen)
+}
+
+// splitIdentifier quebra CamelCase em palavras minúsculas: "WriteHeader" → write, header.
+func splitIdentifier(name string) []string {
+	var words []string
+	var current []rune
+	for _, r := range name {
+		if unicode.IsUpper(r) && len(current) > 0 {
+			words = append(words, strings.ToLower(string(current)))
+			current = nil
+		}
+		current = append(current, r)
+	}
+	if len(current) > 0 {
+		words = append(words, strings.ToLower(string(current)))
+	}
+	return words
+}
+
+// wordsOf separa um texto em palavras minúsculas (só letras e dígitos).
+func wordsOf(text string) []string {
+	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+}
+
+// normalizeDoc troca o nome da função por X e tira números, para dois
+// comentários feitos pela mesma fórmula ficarem idênticos.
+func normalizeDoc(doc, name string) string {
+	text := strings.ReplaceAll(strings.ToLower(doc), strings.ToLower(name), "X")
+	var kept []rune
+	for _, r := range text {
+		if !unicode.IsDigit(r) {
+			kept = append(kept, r)
+		}
+	}
+	return strings.Join(strings.Fields(string(kept)), " ")
+}
+
+// findTemplateComments aponta funções cujo comentário, depois de trocar o nome
+// por X, é igual ao de outras funções (R10). Cada função merece explicação própria.
+func findTemplateComments() []violation {
+	count := map[string]int{}
+	for _, record := range collectedDocs {
+		count[record.normalized]++
+	}
+	var found []violation
+	for _, record := range collectedDocs {
+		if flaggedDocs[fmt.Sprintf("%s:%d", record.file, record.line)] {
+			continue
+		}
+		if count[record.normalized] >= templateRepeatLimit {
+			why := fmt.Sprintf("o mesmo comentário aparece em %d funções", count[record.normalized])
+			found = append(found, violation{"R10", record.file, record.line, record.name + ": " + why})
+		}
+	}
 	return found
 }
 
@@ -264,6 +404,11 @@ func checkDeclaration(fset *token.FileSet, path string, decl *ast.GenDecl) []vio
 			if typed.Name.IsExported() && !hasDoc {
 				found = append(found, violation{"R2", path, fset.Position(typed.Pos()).Line, "tipo " + typed.Name.Name})
 			}
+			if doc := docText(decl, typed.Doc); doc != "" {
+				if why := fillerReason(doc, typed.Name.Name); why != "" {
+					found = append(found, violation{"R10", path, fset.Position(typed.Pos()).Line, "tipo " + typed.Name.Name + ": " + why})
+				}
+			}
 		case *ast.ValueSpec:
 			hasDoc := groupHasDoc || (typed.Doc != nil && len(typed.Doc.List) > 0)
 			for _, name := range typed.Names {
@@ -274,6 +419,18 @@ func checkDeclaration(fset *token.FileSet, path string, decl *ast.GenDecl) []vio
 		}
 	}
 	return found
+}
+
+// docText devolve o comentário de um type: o do próprio spec, ou o do grupo
+// quando o type é o único do grupo. Vazio se não houver comentário.
+func docText(decl *ast.GenDecl, specDoc *ast.CommentGroup) string {
+	if specDoc != nil && len(specDoc.List) > 0 {
+		return specDoc.Text()
+	}
+	if decl.Doc != nil && len(decl.Specs) == 1 {
+		return decl.Doc.Text()
+	}
+	return ""
 }
 
 // checkForbiddenCalls procura panic, log.Fatal e os.Exit em pacotes que não
