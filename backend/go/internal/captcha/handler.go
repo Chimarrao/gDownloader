@@ -1,4 +1,10 @@
-// Package captcha serve a página de captcha e encaminha o token resolvido.
+// Package captcha serve a página HTML do captcha (reCAPTCHA ou hCaptcha) e
+// recebe o token resolvido em POST /captcha/submit.
+//
+// A página é carregada pelo Electron dentro de um iframe; quando o desafio é
+// resolvido, o JavaScript da página manda o token para o processo pai por
+// postMessage. O backend Go só monta o HTML e (no submit) grava o token no
+// banco; quem resolve o desafio é o navegador do Electron.
 package captcha
 
 import (
@@ -8,9 +14,13 @@ import (
 	"net/http"
 )
 
-// Portado de backend/src/routes/captcha.rs — serve página de captcha e submit
-
-// CaptchaPage implementa captchaPage no pacote captcha, conforme o contrato de handler.go.
+// CaptchaPage atende GET /captcha e devolve a página HTML do desafio. Lê da
+// query string: type ("hcaptcha" escolhe hCaptcha; qualquer outro valor usa
+// reCAPTCHA), sitekey (chave pública do provedor), pageurl e id (o download
+// que está esperando). O HTML monta o widget com o sitekey e um script que,
+// ao resolver, envia {type:'captcha-token', id, token} via postMessage para a
+// janela pai. pageurl não é usado no HTML atual (o _ = pageURL evita aviso de
+// variável não usada), e no ramo reCAPTCHA o id só entra no DOWNLOAD_ID.
 func CaptchaPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	captchaType := q.Get("type")
@@ -54,7 +64,13 @@ func CaptchaPage(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte(html))
 }
 
-// SubmitCaptcha implementa submitCaptcha no pacote captcha, conforme o contrato de handler.go.
+// SubmitCaptcha atende POST /captcha/submit com o corpo JSON {"id","token"}.
+// Valida os dois campos (400 se o JSON for inválido ou faltar id/token) e
+// atualiza a linha do download no SQLite: grava captcha_token, devolve o
+// status para 'pending', limpa os campos do desafio (captcha_type, sitekey,
+// page_url, error, retry_at). Assim o download sai de waiting_captcha e volta
+// para a fila; quem acorda o motor é o repasse de front/routes.go, não esta
+// função. Responde 200 com {"ok":true}; erro do banco responde 500.
 func SubmitCaptcha(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	var body struct {
 		ID    string `json:"id"`
