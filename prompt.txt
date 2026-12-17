@@ -59,41 +59,40 @@ ATENÇÃO (lições das rodadas anteriores):
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-17, HEAD cd58afb; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-17, HEAD e801ab8; NÃO edite à mão)
 
-PLACAR DE LEGIBILIDADE: TOTAL 342 violações (meta: 0)
-  R4: 37
-  R5: 13
-  R10: 292
+PLACAR DE LEGIBILIDADE: TOTAL 330 violações (meta: 0)
+  R4: 36
+  R5: 12
+  R10: 282
 
 Pacotes com violações (do pior para o melhor):
    226  internal/providers  (R4=21, R5=9, R10=196)
     74  internal/engine  (R4=10, R5=1, R10=63)
     27  internal/torrentengine  (R4=4, R5=1, R10=22)
-    12  internal/pcloudengine  (R4=1, R5=1, R10=10)
      3  .  (R4=1, R5=1, R10=1)
 
-Pacotes JÁ padronizados, com zero violações (23):
-  cmd/readability, internal/archivepasswords, internal/captcha, internal/capturestate, internal/config, internal/contract, internal/db, internal/front, internal/hashverify, internal/health, internal/history, internal/integrity, internal/links, internal/migrations, internal/models, internal/onedriveengine, internal/packages, internal/proxyintercept, internal/reconnect, internal/stats, internal/system, internal/torrentapi, internal/ws
+Pacotes JÁ padronizados, com zero violações (24):
+  cmd/readability, internal/archivepasswords, internal/captcha, internal/capturestate, internal/config, internal/contract, internal/db, internal/front, internal/hashverify, internal/health, internal/history, internal/integrity, internal/links, internal/migrations, internal/models, internal/onedriveengine, internal/packages, internal/pcloudengine, internal/proxyintercept, internal/reconnect, internal/stats, internal/system, internal/torrentapi, internal/ws
 
 PRÓXIMO PASSO: o primeiro pacote da ordem "PENDENTE ➊" da §0 que ainda aparece na lista acima.
 <!-- /AUTO:PLACAR -->
 
 PENDENTE, nesta ordem:
   ➊ ETAPA 3 (continuação), pelo placar acima. Ordem dos pacotes que faltam (do menor ao maior):
-      pcloudengine, torrentengine, engine, providers (o maior: um arquivo por vez; ~196 comentários
+      torrentengine, engine, providers (o maior: um arquivo por vez; ~196 comentários
       de enchimento, 21 funções longas e 9 arquivos longos), e por último main.go (a função main()
       tem 354 linhas e o arquivo 404).
       Funções mais longas que restam: main() 354; youtube.go Download 327, InfoFor 158,
       BuildDownloadArgs 142, buildFormatChildren 118; direct_http.go DownloadSegmented 119 e
       DownloadSingle 118; engine.Register 102.
       Arquivos mais longos: youtube.go 1864, torrentengine/engine.go 789, providers/handler.go 597,
-      direct_http.go 559, pcloudengine/engine.go 536.
+      direct_http.go 559.
   ➋ ETAPA 4 — hosts, um por commit, de Rust para Go (§5). Nenhum host foi migrado ainda.
   ➌ FASE FINAL — remover o Rust (§5).
 
-PRÓXIMO PASSO EXATO: pacote `internal/pcloudengine` (R10=10, R4=1, R5=1) — comando do placar dele:
-`cd backend/go && go run ./cmd/readability -detail 40 ./internal/pcloudengine`. Depois siga a ordem acima.
+PRÓXIMO PASSO EXATO: pacote `internal/torrentengine` (R10=22, R4=4, R5=1) — comando do placar dele:
+`cd backend/go && go run ./cmd/readability -detail 40 ./internal/torrentengine`. Depois siga a ordem acima.
 
 
 --------------------------------------------------------------------------------
