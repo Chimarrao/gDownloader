@@ -7,7 +7,13 @@ import (
 	"gdownloader-go/internal/models"
 )
 
-// Handler POST /hash/verify {path, expected: {algorithm, value}} — portado de hash_verify.rs
+// Handler atende POST /hash/verify com o corpo JSON {"path": "...",
+// "expected": {"algorithm": "...", "value": "..."}}. Valida os campos
+// obrigatórios (path e expected.value) e confere o arquivo em disco com
+// VerifyFile, de forma síncrona (não há streaming de progresso nesta rota).
+// JSON inválido ou campo faltando responde 400; erro de leitura/algoritmo
+// desconhecido responde 500 com o texto do erro; sucesso devolve
+// VerificationResult (actual, expected, matched) em JSON.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Path     string              `json:"path"`
@@ -21,7 +27,6 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"path e expected são obrigatórios"}`, http.StatusBadRequest)
 		return
 	}
-	// Para resposta SSE-like streaming usamos header e enviamos progress via chunked? Simplificamos para resposta final síncrona
 	result, err := VerifyFile(req.Path, req.Expected, nil)
 	if err != nil {
 		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusInternalServerError)
