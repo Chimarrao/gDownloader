@@ -5,7 +5,12 @@ import (
 	"net/http"
 )
 
-// Handler GET /integrity/check?path=...&expectedSize=... — portado de integrity.rs
+// Handler atende GET /integrity/check?path=...&expectedSize=... e faz a
+// checagem leve de integridade do arquivo indicado (tamanho, HTML de erro no
+// lugar do arquivo e assinatura mágica pela extensão), chamando CheckFile.
+// path vazio responde 400; expectedSize, se vier, precisa ser só dígitos
+// (qualquer outro caractere responde 400 com "expectedSize inválido"). O
+// resultado vai em JSON: {"ok": true} ou {"ok": false, "reason": "..."}.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Query().Get("path")
 	if path == "" {
