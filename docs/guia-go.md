@@ -93,7 +93,7 @@ Este guia explica, com comparações com PHP, os conceitos de Go usados no
 
 ## Estado da padronização (Etapa 3)
 
-O placar `go run ./cmd/readability -detail 0` está em **373 violações**:
+O placar `go run ./cmd/readability -detail 0` está em **371 violações**:
 R1/R2/R3/R6/R7/R8/R9 zeradas; restam **40 funções com mais de 50 linhas (R4)**,
-**16 arquivos com mais de 300 linhas (R5)** e **317 comentários de enchimento (R10)**.
-O próximo pacote é `internal/torrentapi`, seguindo a ordem do prompt de retomada.
+**16 arquivos com mais de 300 linhas (R5)** e **315 comentários de enchimento (R10)**.
+O próximo pacote é `internal/reconnect`, seguindo a ordem do prompt de retomada.
