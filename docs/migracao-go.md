@@ -48,8 +48,39 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 | A9 duplicados, known-urls e contagens de pause-all somando o motor | feito | `8b29296` |
 | Paridade da detecção de links (`/detect`) com o Rust | feito | `7b6e8c5` |
 | Ligar "Direct HTTP" em `ENGINE_PROVIDERS` | feito | ver próximo commit |
-| Padronizar todo o Go (placar: `go run ./cmd/readability`) | **parcial**: R1–R3 e R9 zerados, MAS 387 comentários são enchimento (R10) e precisam ser reescritos de verdade; R4=47 funções longas, R5=19 arquivos longos | `c5e8616` |
+| Padronizar todo o Go | **em andamento** — o placar real fica no bloco automático logo abaixo da tabela | vários |
 | Hosts, um por commit (fase B) | **pendente** | — |
+
+**Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
+
+<!-- AUTO:PLACAR -->
+(gerado por tools/update_progress.py em 2026-12-16, HEAD 8b12450; NÃO edite à mão)
+
+PLACAR DE LEGIBILIDADE: TOTAL 382 violações (meta: 0)
+  R4: 41
+  R5: 16
+  R10: 325
+
+Pacotes com violações (do pior para o melhor):
+   226  internal/providers  (R4=21, R5=9, R10=196)
+    74  internal/engine  (R4=10, R5=1, R10=63)
+    27  internal/torrentengine  (R4=4, R5=1, R10=22)
+    16  internal/proxyintercept  (R4=1, R5=1, R10=14)
+    12  internal/pcloudengine  (R4=1, R5=1, R10=10)
+    11  internal/onedriveengine  (R4=2, R5=1, R10=8)
+     4  internal/front  (R4=1, R10=3)
+     3  .  (R4=1, R5=1, R10=1)
+     3  internal/stats  (R10=3)
+     2  internal/config  (R10=2)
+     2  internal/torrentapi  (R10=2)
+     1  internal/models  (R5=1)
+     1  internal/reconnect  (R10=1)
+
+Pacotes JÁ padronizados, com zero violações (15):
+  cmd/readability, internal/archivepasswords, internal/captcha, internal/capturestate, internal/contract, internal/db, internal/hashverify, internal/health, internal/history, internal/integrity, internal/links, internal/migrations, internal/packages, internal/system, internal/ws
+
+PRÓXIMO PASSO: o primeiro pacote da ordem "PENDENTE ➊" da §0 que ainda aparece na lista acima.
+<!-- /AUTO:PLACAR -->
 
 ### Posse de um host (como um host muda de dono)
 

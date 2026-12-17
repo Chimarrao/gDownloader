@@ -27,7 +27,7 @@ paridade, que você prova com testes.
 
 
 --------------------------------------------------------------------------------
-§0. ONDE PARAMOS  (estado verificado em 2026-12-16, HEAD 4bceedf)
+§0. ONDE PARAMOS  (estado verificado em 2026-12-16)
 --------------------------------------------------------------------------------
 
 Linha de chegada: backend/rust deixa de existir, o app roda só com o Go, e o código Go é fácil
@@ -37,38 +37,73 @@ JÁ FEITO e provado (não refaça):
   - Porta de entrada em Go + relay do WebSocket + motor Go ligado atrás de uma lista de hosts.
   - Motor com paridade: colunas, partes paralelas, limite de banda e de simultâneos, retry com
     rate limit, captcha, rota Tor (só com a porta SOCKS já aberta), hash/integridade, pacotes.
-  - Etapa 1: detecção de links do Go = a do Rust (`detect_compare.py`: 0 diferenças em 97 URLs);
-    e2e ampliado (65 verificações, incl. retomada entre backends); binário de /tmp removido da busca.
-  - Etapa 2: duplicados/known-urls/pause-all enxergam o motor; "Direct HTTP" LIGADO em
-    ENGINE_PROVIDERS e removido do Rust.
-  - Rust: 26.512 → 24.497 linhas. Go: 22.259 linhas.
+  - Etapa 1 e 2: detecção de links do Go = a do Rust (0 diferenças em 97 URLs); e2e com 65
+    verificações (incl. retomada entre backends); duplicados/known-urls/pause-all enxergam o
+    motor; "Direct HTTP" LIGADO em ENGINE_PROVIDERS e removido do Rust.
+  - Etapa 3, parte 1: 10 pacotes padronizados DE VERDADE — db, history, packages, captcha,
+    capturestate, hashverify, integrity, system, links, migrations. Os comentários novos foram
+    conferidos por amostra: explicam o porquê e batem com o código (ex.: migrations.Run descreve
+    corretamente o erro com versão e nome e o fato de não gravar o registro quando falha).
+    Os testes do contrato (golden files) e o e2e continuaram intactos e verdes.
+  - Rust: 26.512 → 24.497 linhas. Go: ~22.000 linhas.
   - Verificação no HEAD: Go 190 testes (-race) ok; Rust 160 ok; vitest 94 ok; e2e 65/65 (config
-    do projeto) e 14/14 (motor desligado); `go run ./cmd/readability`: R1,R2,R3,R9 = 0.
+    do projeto) e 14/14 (motor desligado); detect_compare 0 diferenças.
+
+ATENÇÃO (lições das rodadas anteriores):
+  - Uma IA já zerou regras do verificador gerando comentários de enchimento por template
+    ("implementa X no pacote Y, conforme o contrato de Z"). O verificador agora tem a regra R10
+    contra isso, MAS o que vale é um humano entender. Cada comentário nasce de LER o corpo.
+  - A contagem de testes do Go NÃO subiu na parte 1 (190), embora funções grandes tenham sido
+    quebradas. Ao quebrar função com mais de 50 linhas que não tenha teste, ESCREVA primeiro um teste
+    de caracterização (veja §4B). A contagem de testes deve subir.
+
+PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
+<!-- AUTO:PLACAR -->
+(gerado por tools/update_progress.py em 2026-12-16, HEAD 8b12450; NÃO edite à mão)
+
+PLACAR DE LEGIBILIDADE: TOTAL 382 violações (meta: 0)
+  R4: 41
+  R5: 16
+  R10: 325
+
+Pacotes com violações (do pior para o melhor):
+   226  internal/providers  (R4=21, R5=9, R10=196)
+    74  internal/engine  (R4=10, R5=1, R10=63)
+    27  internal/torrentengine  (R4=4, R5=1, R10=22)
+    16  internal/proxyintercept  (R4=1, R5=1, R10=14)
+    12  internal/pcloudengine  (R4=1, R5=1, R10=10)
+    11  internal/onedriveengine  (R4=2, R5=1, R10=8)
+     4  internal/front  (R4=1, R10=3)
+     3  .  (R4=1, R5=1, R10=1)
+     3  internal/stats  (R10=3)
+     2  internal/config  (R10=2)
+     2  internal/torrentapi  (R10=2)
+     1  internal/models  (R5=1)
+     1  internal/reconnect  (R10=1)
+
+Pacotes JÁ padronizados, com zero violações (15):
+  cmd/readability, internal/archivepasswords, internal/captcha, internal/capturestate, internal/contract, internal/db, internal/hashverify, internal/health, internal/history, internal/integrity, internal/links, internal/migrations, internal/packages, internal/system, internal/ws
+
+PRÓXIMO PASSO: o primeiro pacote da ordem "PENDENTE ➊" da §0 que ainda aparece na lista acima.
+<!-- /AUTO:PLACAR -->
 
 PENDENTE, nesta ordem:
-
-  ➊ ETAPA 3 (continuação) — LEGIBILIDADE DE VERDADE. Placar real: 453 violações.
-      • R10 = 387 comentários de ENCHIMENTO. A IA anterior zerou R1–R3 gerando comentários
-        automáticos do tipo "snapshot (14 linhas) implementa snapshot (14 linhas) no pacote main,
-        conforme o contrato de engine.go" e "DeletePackage apaga package". Isso NÃO explica nada
-        e contradiz o objetivo. Eles precisam ser REESCRITOS, um a um, lendo o código. (§4A)
-        Piores pacotes: providers (~226 no total), engine (~74), torrentengine (~27),
-        migrations (~20), db (~18), proxyintercept (~16), links (~13), pcloudengine (~12),
-        onedriveengine (~11).
-      • R4 = 47 funções com mais de 50 linhas (maiores: main() 354 linhas; youtube.go Download
-        327, InfoFor 158, BuildDownloadArgs 142, buildFormatChildren 118; direct_http.go
-        DownloadSegmented 119 e DownloadSingle 118; system.ListDisksHandler 106;
-        engine.Register 102; links.Handler 97). (§4B)
-      • R5 = 19 arquivos com mais de 300 linhas (youtube.go 1864, torrentengine/engine.go 789,
-        providers/handler.go 597, onedriveengine/engine.go 574, direct_http.go 559,
-        pcloudengine/engine.go 536, proxyintercept/handler.go 445, migrations.go 445, db.go 445,
-        1fichier.go 432, mediafire.go 422, links/handler.go 410, main.go 404, brupload.go 390,
-        gdrive.go 369, rapidgator.go 358, sendnow.go 308, models.go 304, engine/service.go 303). (§4B)
+  ➊ ETAPA 3 (continuação), pelo placar acima. Ordem dos pacotes que faltam (do menor ao maior):
+      front, stats, config, torrentapi, reconnect, models, ws, proxyintercept, onedriveengine,
+      pcloudengine, torrentengine, engine, providers (o maior: um arquivo por vez; ~196 comentários
+      de enchimento, 21 funções longas e 9 arquivos longos), e por último main.go (a função main()
+      tem 354 linhas e o arquivo 404).
+      Funções mais longas que restam: main() 354; youtube.go Download 327, InfoFor 158,
+      BuildDownloadArgs 142, buildFormatChildren 118; direct_http.go DownloadSegmented 119 e
+      DownloadSingle 118; engine.Register 102.
+      Arquivos mais longos: youtube.go 1864, torrentengine/engine.go 789, providers/handler.go 597,
+      onedriveengine/engine.go 574, direct_http.go 559, pcloudengine/engine.go 536,
+      proxyintercept/handler.go 445.
   ➋ ETAPA 4 — hosts, um por commit, de Rust para Go (§5). Nenhum host foi migrado ainda.
   ➌ FASE FINAL — remover o Rust (§5).
 
-PRÓXIMO PASSO EXATO: começar a §4A pelo pacote `internal/db` (hoje 18 violações: 15 de R10 + R5/R4),
-depois seguir a ordem da §4A. Comando do placar dele: `go run ./cmd/readability -detail 40 ./internal/db`.
+PRÓXIMO PASSO EXATO: pacote `internal/front` (R10=3 e R4=1) — comando do placar dele:
+`cd backend/go && go run ./cmd/readability -detail 40 ./internal/front`. Depois siga a ordem acima.
 
 
 --------------------------------------------------------------------------------
@@ -178,10 +213,11 @@ Contratos que o Go precisa honrar (NÃO quebre):
   E2E_ENGINE="" python3 tools/e2e/front_e2e.py             # motor desligado → todas OK (14)
   python3 tools/e2e/detect_compare.py                      # "0 diferença(s)"
   (cd backend/go && go run ./cmd/readability -detail 0)    # placar (meta: TOTAL 0)
+  python3 tools/update_progress.py                         # reescreve o PLACAR AUTOMÁTICO da §0 e do painel
   ps -ax | grep -E "gdl-e2e|gdownloader-(backend|go) /" | grep -v grep   # deve estar VAZIO
 
 gofmt: formate os arquivos que você tocar (`gofmt -w`). Estado de partida esperado: Go 190 testes,
-Rust 160, vitest 94, e2e 65/65 e 14/14, readability TOTAL 453.
+Rust 160, vitest 94, e2e 65/65 e 14/14, readability o TOTAL que o PLACAR AUTOMÁTICO da §0 mostra.
 
 
 --------------------------------------------------------------------------------
@@ -205,9 +241,7 @@ e dão erro. Regras:
 META: `go run ./cmd/readability -fail` com código 0.
 
 §4A — REESCREVER OS COMENTÁRIOS DE ENCHIMENTO (R10 = 387). Um pacote por vez, UM COMMIT por pacote.
-  Ordem: db, history, packages, capture/captcha, hashverify, integrity, system, links, migrations,
-  proxyintercept, onedriveengine, pcloudengine, torrentengine, engine, providers (um arquivo por vez),
-  main.go.
+  Ordem: a da §0 (PENDENTE ➊). Pacotes já padronizados não voltam à lista.
   Como fazer CADA comentário (sem exceção):
     1. LEIA o corpo da função (e quem a chama, se preciso).
     2. Escreva 1 a 4 frases, em português, que digam: o QUE faz, POR QUE existe, o que entra e o que
@@ -329,14 +363,23 @@ escreva comentário nela.
 
 
 --------------------------------------------------------------------------------
-7. ANTES DE PARAR (obrigatório — é o que permite o próximo chat continuar)
+7. MANTER O ESTADO ATUALIZADO (obrigatório — é o que deixa o próximo chat continuar)
 --------------------------------------------------------------------------------
 
-  1. Rode a verificação completa (§3) e anote os números.
-  2. Atualize o painel em docs/migracao-go.md (`git add -f`).
-  3. REESCREVA a seção §0 deste arquivo (prompt.txt): data, HEAD, o que está feito e provado, os números do
-     placar, o que falta e o PRÓXIMO PASSO EXATO (pacote ou host). Mantenha o resto do arquivo.
-  4. Commite: "docs: atualiza painel e prompt de retomada".
-  5. Resumo curto: o que foi feito (commits), como foi provado (comandos + saída), o que NÃO foi provado,
-     e o próximo passo. Se um comportamento de um site não puder ser reproduzido sem o site real, diga
-     isso em vez de supor.
+O crédito de uma IA pode acabar SEM AVISO, no meio do trabalho. Por isso o estado não pode depender
+de "quando eu parar":
+
+  A CADA COMMIT DE PACOTE (no mesmo commit): rode `python3 tools/update_progress.py` e inclua no commit
+  as mudanças que ele fizer em prompt.txt e em docs/migracao-go.md (`git add -f docs/migracao-go.md prompt.txt`).
+  Ele reescreve sozinho o PLACAR AUTOMÁTICO com o estado real (placar, pacotes prontos, pacotes restantes).
+
+  QUANDO FOR PARAR (se tiver chance): além do script,
+    1. Rode a verificação completa (§3) e anote os números.
+    2. Atualize à mão, na §0: a lista "JÁ FEITO", as ATENÇÕES novas e o PRÓXIMO PASSO EXATO (pacote ou host).
+       Mantenha o resto do arquivo e NÃO apague as duas linhas de marcador (AUTO:PLACAR) que cercam o
+       bloco gerado na §0: é por elas que o script acha onde escrever.
+    3. Atualize o painel por host/etapa em docs/migracao-go.md.
+    4. Commite: "docs: atualiza painel e prompt de retomada".
+    5. Resumo curto: o que foi feito (commits), como foi provado (comandos + saída), o que NÃO foi provado
+       e o próximo passo. Se um comportamento de um site não puder ser reproduzido sem o site real, diga
+       isso em vez de supor.
