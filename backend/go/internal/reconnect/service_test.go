@@ -9,25 +9,28 @@ import (
 
 func TestSplitCommandIgualAoRust(t *testing.T) {
 	cases := []struct {
-		in   string
-		want []string
+		name  string
+		input string
+		want  []string
 	}{
-		{"", nil},
-		{"echo ola", []string{"echo", "ola"}},
-		{`"a b" c`, []string{"a b", "c"}},
-		{"'x y' z", []string{"x y", "z"}},
-		{"  um   dois  ", []string{"um", "dois"}},
+		{name: "vazio", input: "", want: nil},
+		{name: "duas palavras", input: "echo ola", want: []string{"echo", "ola"}},
+		{name: "aspas duplas agrupam", input: `"a b" c`, want: []string{"a b", "c"}},
+		{name: "aspas simples agrupam", input: "'x y' z", want: []string{"x y", "z"}},
+		{name: "espaços extras são ignorados", input: "  um   dois  ", want: []string{"um", "dois"}},
 	}
 	for _, tc := range cases {
-		got := SplitCommand(tc.in)
-		if len(got) != len(tc.want) {
-			t.Fatalf("%q: %#v", tc.in, got)
-		}
-		for i := range got {
-			if got[i] != tc.want[i] {
-				t.Fatalf("%q: %#v", tc.in, got)
+		t.Run(tc.name, func(t *testing.T) {
+			got := SplitCommand(tc.input)
+			if len(got) != len(tc.want) {
+				t.Fatalf("SplitCommand(%q) veio %#v, esperava %#v", tc.input, got, tc.want)
 			}
-		}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("SplitCommand(%q)[%d] veio %q, esperava %q", tc.input, i, got[i], tc.want[i])
+				}
+			}
+		})
 	}
 }
 

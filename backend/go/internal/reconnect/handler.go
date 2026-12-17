@@ -9,14 +9,23 @@ import (
 	"time"
 )
 
+// requestBody é o corpo de POST /reconnect com os mesmos nomes do Rust:
+// method diz o tipo de comando ("none", "router_script" ou "curl_command"),
+// command traz o script/URL (pode conter {router_ip}) e router_ip substitui
+// esse marcador antes de executar.
 type requestBody struct {
 	Method   string `json:"method"`
 	Command  string `json:"command"`
 	RouterIP string `json:"router_ip"`
 }
 
-// Handler é POST /reconnect no listener fixo 127.0.0.1:48653.
-// O scheduler Rust chama isso no rate-limit. A resposta é {"ok": true|false}.
+// Handler atende POST /reconnect no listener fixo 127.0.0.1:48653, chamado
+// quando um host bloqueia por cota para pedir um IP novo. Lê {method, command,
+// router_ip} e executa o comando configurado pelo usuário via Attempt.
+// Responde 200 {"ok": true|false} (false quando pulou ou a internet não voltou
+// em 90s), 400 {"error":"JSON inválido"} em corpo inválido, 405 em método
+// diferente de POST e 504 {"error":"reconnect cancelado"} se a requisição for
+// cancelada durante a espera. Não liga o Tor: isso é decisão do usuário.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"método não permitido"}`, http.StatusMethodNotAllowed)
@@ -40,14 +49,17 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": ok})
 }
 
-// liveRuntime (26 linhas) implementa liveRuntime (26 linhas) no pacote reconnect, conforme o contrato de handler.go.
+// liveRuntime monta o Runtime de verdade: Run executa o comando externo com
+// exec.CommandContext (cancelar o contexto mata o processo), InternetUp faz
+// ping em 8.8.8.8 com os mesmos parâmetros do reconnect.rs (Windows usa
+// -n/-w; os demais usam -c/-W) e Sleep usa um timer que respeita o
+// cancelamento. Existe separado para os testes injetarem fakes sem rede.
 func liveRuntime() Runtime {
 	return Runtime{
 		Run: func(ctx context.Context, name string, args []string) error {
 			return exec.CommandContext(ctx, name, args...).Run()
 		},
 		InternetUp: func(ctx context.Context) bool {
-			// Mesmos argumentos do reconnect.rs: Windows usa -n/-w, o resto -c/-W.
 			args := []string{"-c", "1", "-W", "1", "8.8.8.8"}
 			if runtime.GOOS == "windows" {
 				args = []string{"-n", "1", "-w", "1000", "8.8.8.8"}
