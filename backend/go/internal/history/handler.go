@@ -1,4 +1,11 @@
-// Package history atende o histórico de downloads.
+// Package history atende o histórico de downloads: listagem com busca e
+// filtros, lista de hosts distintos, gravação (substituição em massa e upsert
+// de um item), remoção de um item e limpeza total.
+//
+// As rotas HTTP ficam neste único handler.go; o SQL de verdade está em
+// internal/db/history.go. Em termos de PHP, este arquivo seria o controller e
+// o pacote db seria o model/DAO. Os textos de erro das respostas JSON são os
+// mesmos do Rust porque a interface os mostra ao usuário.
 package history
 
 import (
@@ -10,7 +17,12 @@ import (
 	"gdownloader-go/internal/db"
 )
 
-// ListHistory lista history.
+// ListHistory atende GET /history. Lê da query string os filtros opcionais
+// q (busca FTS), host, from e to, mais page (base 0) e pageSize (aceita também
+// o antigo page_size); sem pageSize usa 80. Converte cada filtro preenchido em
+// ponteiro para o db.SearchHistory distinguir "ausente" de "vazio". Em falha
+// do banco responde 500 com a mensagem que a interface conhece; com histórico
+// vazio responde o array JSON [].
 func ListHistory(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	q := r.URL.Query()
 	qq := q.Get("q")
@@ -54,7 +66,9 @@ func ListHistory(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	json.NewEncoder(w).Encode(items)
 }
 
-// ListHistoryHosts lista history hosts.
+// ListHistoryHosts atende GET /history/hosts e devolve o array JSON dos hosts
+// distintos do histórico, para preencher o filtro de host na tela. Em erro do
+// banco responde 500; quando não há hosts devolve [] em vez de null.
 func ListHistoryHosts(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	hosts, err := db.ListHistoryHosts(database)
 	if err != nil {
@@ -68,7 +82,10 @@ func ListHistoryHosts(w http.ResponseWriter, r *http.Request, database *sql.DB) 
 	json.NewEncoder(w).Encode(hosts)
 }
 
-// SaveHistory grava e history no armazenamento ou na fila.
+// SaveHistory atende POST /history e substitui TODO o histórico pelo array
+// JSON enviado no corpo (importação/backup). O corpo é lido como RawMessage e
+// decodificado dentro de db.ReplaceHistoryRaw; JSON inválido devolve 400 e
+// falha de banco devolve 500. Em sucesso responde 204 sem corpo.
 func SaveHistory(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	var raw json.RawMessage
 	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
@@ -82,7 +99,9 @@ func SaveHistory(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// UpsertHistoryItem implementa upsertHistoryItem no pacote history, conforme o contrato de handler.go.
+// UpsertHistoryItem atende POST /history/item e insere ou atualiza UM item de
+// histórico (o id decide: se já existe, os campos são sobrescritos). Responde
+// 400 para JSON inválido, 500 se o banco falhar e 204 no sucesso.
 func UpsertHistoryItem(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	var raw json.RawMessage
 	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
@@ -96,7 +115,10 @@ func UpsertHistoryItem(w http.ResponseWriter, r *http.Request, database *sql.DB)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// DeleteHistoryItem apaga history item.
+// DeleteHistoryItem atende DELETE /history/{id} e remove uma entrada do
+// histórico. O id vem do PathValue (Go 1.22+); se o roteador não o preencheu
+// (rota registrada sem wildcard, como no repasse), ele é extraído à mão do
+// caminho depois de "/history/". Erro do banco responde 500; sucesso, 204.
 func DeleteHistoryItem(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	id := r.PathValue("id")
 	if id == "" {
@@ -110,7 +132,8 @@ func DeleteHistoryItem(w http.ResponseWriter, r *http.Request, database *sql.DB)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// ClearHistory apaga istory.
+// ClearHistory atende DELETE /history e apaga todo o histórico de uma vez.
+// Falha do banco responde 500; sucesso responde 204 sem corpo.
 func ClearHistory(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	if err := db.ClearHistory(database); err != nil {
 		http.Error(w, `{"error":"Falha ao limpar"}`, http.StatusInternalServerError)
