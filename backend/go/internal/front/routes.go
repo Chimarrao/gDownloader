@@ -76,7 +76,11 @@ func (f *Front) FileInfo(goHandler http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// shouldFallBackToLegacy (16 linhas) implementa shouldFallBackToLegacy (16 linhas) no pacote front, conforme o contrato de routes.go.
+// shouldFallBackToLegacy diz se a resposta do Go para /file-info deve ser
+// trocada pela do Rust: rota desconhecida (404) ou erro de sessão do YouTube
+// (corpo com "Sign in"/"session") vão ao Rust, que tenta de novo com yt-dlp.
+// Qualquer outro erro do Go, como site fora do ar, volta à interface para o
+// usuário ver o problema real.
 func shouldFallBackToLegacy(local *recorder) bool {
 	status := local.statusCode()
 	if status == http.StatusNotFound {

@@ -122,6 +122,8 @@ func (l *Legacy) LegacyPortHandler(token string) http.HandlerFunc {
 	}
 }
 
+// writeJSONError devolve o formato de erro do Rust ({"error": "..."}) com o
+// status HTTP indicado, para a interface mostrar a mensagem certa.
 func writeJSONError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

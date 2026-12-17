@@ -18,17 +18,20 @@ func newRecorder() *recorder {
 	return &recorder{header: http.Header{}}
 }
 
-// Header implementa header no pacote front, conforme o contrato de recorder.go.
+// Header devolve o mapa de cabeçalhos que o handler está montando. O recorder
+// só o guarda; o cliente de verdade recebe tudo junto no replay.
 func (r *recorder) Header() http.Header { return r.header }
 
-// WriteHeader escreve header na resposta.
+// WriteHeader guarda o primeiro status informado, como o net/http faz:
+// chamadas seguintes são ignoradas, e sem chamada o status vale 200.
 func (r *recorder) WriteHeader(status int) {
 	if r.status == 0 {
 		r.status = status
 	}
 }
 
-// Write escreve os dados na resposta.
+// Write anexa os bytes ao corpo guardado e, se nenhum status foi declarado,
+// marca 200 — mesmo comportamento de http.ResponseWriter.
 func (r *recorder) Write(data []byte) (int, error) {
 	if r.status == 0 {
 		r.status = http.StatusOK

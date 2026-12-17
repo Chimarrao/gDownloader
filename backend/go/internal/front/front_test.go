@@ -365,6 +365,67 @@ func TestKnownURLsJuntaAFilaDoMotorComAFilaDoRust(t *testing.T) {
 	}
 }
 
+func TestKnownURLsSomaMotorESemRust(t *testing.T) {
+	gateway := New(NewLegacy(0))
+	motor := &fakeEngine{ids: map[string]bool{}, items: []engine.Item{
+		{ID: "go-1", URL: "https://exemplo.com/x", Status: "downloading", Filename: "x.bin"},
+		{ID: "go-2", URL: "https://exemplo.com/x", Status: "complete", Filename: "x.bin"},
+		{ID: "go-3", URL: "   ", Status: "pending", Filename: "vazio.bin"},
+	}}
+	handler := gateway.knownURLs(motor)
+
+	rec := do(handler, http.MethodPost, "/downloads/known-urls", `{"urls":["https://exemplo.com/x","https://outro.com/y"]}`)
+
+	var parsed struct {
+		Known map[string]knownEntry `json:"known"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
+		t.Fatalf("resposta inválida (%s): %v", rec.Body.String(), err)
+	}
+	entry, found := parsed.Known["https://exemplo.com/x"]
+	if !found || entry.Location != "queue" || entry.Status != "Downloading" || entry.Filename != "x.bin" {
+		t.Fatalf("esperava o primeiro item do motor, veio %+v (found=%v)", entry, found)
+	}
+	if _, found := parsed.Known["https://outro.com/y"]; found {
+		t.Fatalf("URL desconhecida não devia aparecer: %s", rec.Body.String())
+	}
+}
+
+func TestKnownURLsFilaDoRustVenceAFilaDoMotor(t *testing.T) {
+	rust := newFakeRust(t, replyJSON(http.StatusOK, `{"known":{"https://exemplo.com/x":{"location":"queue","status":"Complete","filename":"rust.bin"}}}`))
+	motor := &fakeEngine{ids: map[string]bool{}, items: []engine.Item{
+		{ID: "go-1", URL: "https://exemplo.com/x", Status: "downloading", Filename: "x.bin"},
+	}}
+	router := downloadsRouter(t, rust, motor)
+
+	rec := do(router, http.MethodPost, "/downloads/known-urls", `{"urls":["https://exemplo.com/x"]}`)
+
+	var parsed struct {
+		Known map[string]knownEntry `json:"known"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
+		t.Fatalf("resposta inválida (%s): %v", rec.Body.String(), err)
+	}
+	if got := parsed.Known["https://exemplo.com/x"]; got.Location != "queue" || got.Filename != "rust.bin" {
+		t.Fatalf("a fila do Rust devia prevalecer, veio %+v", got)
+	}
+}
+
+func TestKnownURLsErroDoRustVoltaSemMisturarMotor(t *testing.T) {
+	rust := newFakeRust(t, replyJSON(http.StatusInternalServerError, `{"error":"quebrou"}`))
+	motor := &fakeEngine{ids: map[string]bool{}, items: []engine.Item{
+		{ID: "go-1", URL: "https://exemplo.com/x", Status: "downloading", Filename: "x.bin"},
+	}}
+	gateway := New(NewLegacy(rust.port(t)))
+	handler := gateway.knownURLs(motor)
+
+	rec := do(handler, http.MethodPost, "/downloads/known-urls", `{"urls":["https://exemplo.com/x"]}`)
+
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "quebrou") {
+		t.Fatalf("esperava o erro do Rust, veio %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestDuplicadosSoORustSabeResponder(t *testing.T) {
 	rust := newFakeRust(t, replyJSON(http.StatusOK, `[]`))
 	motor := &fakeEngine{ids: map[string]bool{"duplicates": true}}

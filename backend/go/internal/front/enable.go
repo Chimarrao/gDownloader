@@ -71,7 +71,9 @@ func (f *Front) ApplySpeedLimit(bytesPerSec uint64) {
 	f.motor.SetGlobalSpeedLimit(bytesPerSec)
 }
 
-// splitProviders (9 linhas) implementa splitProviders (9 linhas) no pacote front, conforme o contrato de enable.go.
+// splitProviders separa a lista de hosts de ENGINE_PROVIDERS ("PixelDrain,
+// Gofile") em nomes aparados, ignorando espaços e itens vazios. Lista vazia
+// devolve nil, e é isso que mantém o motor Go desligado.
 func splitProviders(raw string) []string {
 	var names []string
 	for _, name := range strings.Split(raw, ",") {

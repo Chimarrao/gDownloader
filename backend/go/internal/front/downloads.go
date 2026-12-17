@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/gorilla/mux"
 
@@ -167,123 +166,8 @@ func intField(raw []byte, field string) int {
 	return count
 }
 
-// knownURLs responde POST /downloads/known-urls no mesmo formato do Rust
-// ({"known": {url: {location, status, filename}}}), juntando a fila do Rust
-// com a do motor. Um item da fila (queue) tem prioridade sobre o histórico.
-func (f *Front) knownURLs(motor Engine) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, "corpo ilegível")
-			return
-		}
-		var request struct {
-			URLs []string `json:"urls"`
-		}
-		_ = json.Unmarshal(body, &request)
-
-		known := map[string]knownEntry{}
-		if f.legacy.Ready() {
-			fromRust := newRecorder()
-			f.legacy.ServeHTTP(fromRust, requestWithBody(r, body))
-			if fromRust.statusCode() != http.StatusOK {
-				fromRust.replay(w)
-				return
-			}
-			var parsed struct {
-				Known map[string]knownEntry `json:"known"`
-			}
-			if err := json.Unmarshal(fromRust.body.Bytes(), &parsed); err == nil {
-				for url, entry := range parsed.Known {
-					known[url] = entry
-				}
-			}
-		}
-
-		// Pendura a fila do motor: por URL normalizada (sem espaços e sem '#...').
-		engineByURL := map[string]knownEntry{}
-		for _, item := range motor.List() {
-			normalized := normalizeCaptureURL(item.URL)
-			if normalized == "" {
-				continue
-			}
-			if _, exists := engineByURL[normalized]; exists {
-				continue
-			}
-			engineByURL[normalized] = knownEntry{
-				Location: "queue",
-				Status:   rustStatusName(item.Status),
-				Filename: item.Filename,
-			}
-		}
-		for _, original := range request.URLs {
-			normalized := normalizeCaptureURL(original)
-			if normalized == "" {
-				continue
-			}
-			current, found := known[original]
-			if found && current.Location == "queue" {
-				continue
-			}
-			if entry, ok := engineByURL[normalized]; ok {
-				known[original] = entry
-			}
-		}
-		if known == nil {
-			known = map[string]knownEntry{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"known": known})
-	}
-}
-
-// knownEntry é uma entrada da resposta de /downloads/known-urls.
-type knownEntry struct {
-	Location string `json:"location"`
-	Status   string `json:"status"`
-	Filename string `json:"filename"`
-}
-
-// normalizeCaptureURL tira os espaços das pontas e o fragmento '#...', como
-// normalize_capture_url do Rust. É a chave de comparação de URLs.
-func normalizeCaptureURL(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if cut := strings.Index(trimmed, "#"); cut >= 0 {
-		trimmed = trimmed[:cut]
-	}
-	return strings.TrimSpace(trimmed)
-}
-
-// rustStatusName converte o status snake_case do motor no nome PascalCase que
-// o Rust usa em known-urls (format!("{:?}", download.status)).
-func rustStatusName(status string) string {
-	switch status {
-	case "pending":
-		return "Pending"
-	case "downloading":
-		return "Downloading"
-	case "verifying":
-		return "Verifying"
-	case "paused":
-		return "Paused"
-	case "complete":
-		return "Complete"
-	case "corrupted":
-		return "Corrupted"
-	case "error":
-		return "Error"
-	case "cancelled":
-		return "Cancelled"
-	case "rate_limited":
-		return "RateLimited"
-	case "waiting_captcha":
-		return "WaitingCaptcha"
-	case "disk_full":
-		return "DiskFull"
-	default:
-		return status
-	}
-}
-
+// writeJSON escreve o valor em JSON com o status dado. A interface sempre
+// recebe Content-Type application/json, inclusive nas respostas de erro.
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
