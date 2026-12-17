@@ -81,19 +81,19 @@ PRÓXIMO PASSO: o primeiro pacote da ordem "PENDENTE ➊" da §0 que ainda apare
 
 PENDENTE, nesta ordem:
   ➊ ETAPA 3 (continuação), pelo placar acima. Ordem dos pacotes que faltam (do menor ao maior):
-      onedriveengine, pcloudengine, torrentengine, engine, providers (o maior: um arquivo por vez; ~196 comentários
+      pcloudengine, torrentengine, engine, providers (o maior: um arquivo por vez; ~196 comentários
       de enchimento, 21 funções longas e 9 arquivos longos), e por último main.go (a função main()
       tem 354 linhas e o arquivo 404).
       Funções mais longas que restam: main() 354; youtube.go Download 327, InfoFor 158,
       BuildDownloadArgs 142, buildFormatChildren 118; direct_http.go DownloadSegmented 119 e
       DownloadSingle 118; engine.Register 102.
       Arquivos mais longos: youtube.go 1864, torrentengine/engine.go 789, providers/handler.go 597,
-      onedriveengine/engine.go 574, direct_http.go 559, pcloudengine/engine.go 536.
+      direct_http.go 559, pcloudengine/engine.go 536.
   ➋ ETAPA 4 — hosts, um por commit, de Rust para Go (§5). Nenhum host foi migrado ainda.
   ➌ FASE FINAL — remover o Rust (§5).
 
-PRÓXIMO PASSO EXATO: pacote `internal/onedriveengine` (R10=8, R4=2, R5=1) — comando do placar dele:
-`cd backend/go && go run ./cmd/readability -detail 40 ./internal/onedriveengine`. Depois siga a ordem acima.
+PRÓXIMO PASSO EXATO: pacote `internal/pcloudengine` (R10=10, R4=1, R5=1) — comando do placar dele:
+`cd backend/go && go run ./cmd/readability -detail 40 ./internal/pcloudengine`. Depois siga a ordem acima.
 
 
 --------------------------------------------------------------------------------

@@ -60,7 +60,8 @@ Este guia explica, com comparações com PHP, os conceitos de Go usados no
 | `internal/config` | Rotas `/config/*` (leituras/escritas, Tor runtime). | `handler.go` |
 | `internal/captcha` | Página de captcha e encaminhamento do token. | `handler.go` |
 | `internal/history`, `links`, `packages`, `stats`, `system`, `health`, `capturestate`, `archivepasswords`, `hashverify`, `integrity`, `reconnect`, `proxyintercept` | Rotas e utilidades migradas (histórico, containers, pacotes, estatísticas, discos, saúde, captura, senhas, hash, integridade, reconnect, proxy). | `handler.go` ou arquivo principal de cada um |
-| `internal/onedriveengine`, `pcloudengine` | Motores de nuvem em Go chamados pelo Rust na porta fixa 48653. | `engine.go` |
+| `internal/onedriveengine` | Motor OneDrive/SharePoint em Go (bootstrap com cookie anônimo, API OData, download com Range). | `client.go`, `job.go`, `download.go`, `handler.go` |
+| `internal/pcloudengine` | Motor pCloud em Go chamado pelo Rust na porta fixa 48653. | `engine.go` |
 | `internal/torrentengine`, `torrentapi` | Suporte a torrents (exclusivo do Go). | `engine.go` |
 | `cmd/readability` | Placar de legibilidade do código Go. | `main.go` |
 
@@ -94,7 +95,7 @@ Este guia explica, com comparações com PHP, os conceitos de Go usados no
 
 ## Estado da padronização (Etapa 3)
 
-O placar `go run ./cmd/readability -detail 0` está em **353 violações**:
-R1/R2/R3/R6/R7/R8/R9 zeradas; restam **39 funções com mais de 50 linhas (R4)**,
-**14 arquivos com mais de 300 linhas (R5)** e **300 comentários de enchimento (R10)**.
-O próximo pacote é `internal/onedriveengine`, seguindo a ordem do prompt de retomada.
+O placar `go run ./cmd/readability -detail 0` está em **342 violações**:
+R1/R2/R3/R6/R7/R8/R9 zeradas; restam **37 funções com mais de 50 linhas (R4)**,
+**13 arquivos com mais de 300 linhas (R5)** e **292 comentários de enchimento (R10)**.
+O próximo pacote é `internal/pcloudengine`, seguindo a ordem do prompt de retomada.
