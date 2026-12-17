@@ -54,15 +54,15 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-17, HEAD 952620d; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-17, HEAD 4ca8b17; NÃO edite à mão)
 
-PLACAR DE LEGIBILIDADE: TOTAL 183 violações (meta: 0)
-  R4: 20
-  R5: 9
-  R10: 154
+PLACAR DE LEGIBILIDADE: TOTAL 142 violações (meta: 0)
+  R4: 18
+  R5: 8
+  R10: 116
 
 Pacotes com violações (do pior para o melhor):
-   180  internal/providers  (R4=19, R5=8, R10=153)
+   139  internal/providers  (R4=17, R5=7, R10=115)
      3  .  (R4=1, R5=1, R10=1)
 
 Pacotes JÁ padronizados, com zero violações (26):
