@@ -3,17 +3,18 @@ package providers
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 )
 
 // Portado de backend/src/providers/drime.rs — Drime cloud share API.
 
-// DrimeProvider é o tipo de dados de providers usado por drime.go.
+// DrimeProvider implementa as regras do Drime, que expõe uma API de links compartilhados em
+// app.drime.cloud e aceita também o encurtador dri.me.
 type DrimeProvider struct{}
 
-// DrimeFileInfo é o tipo de dados de providers usado por drime.go.
+// DrimeFileInfo descreve um filho de pasta do Drime: nome, tamanho em bytes, MIME e a URL
+// da API que representa o arquivo, quando o id veio no JSON.
 type DrimeFileInfo struct {
 	Filename  string  `json:"filename"`
 	Size      uint64  `json:"size"`
@@ -21,7 +22,8 @@ type DrimeFileInfo struct {
 	SourceURL *string `json:"sourceUrl,omitempty"`
 }
 
-// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
+// Matches aceita o link de compartilhamento app.drime.cloud/drive/s/<hash> e o encurtado
+// dri.me/<hash>, conferindo host e formato do caminho.
 func (p DrimeProvider) Matches(rawURL string) bool {
 	if HostMatches(rawURL, []string{"app.drime.cloud"}) {
 		segs := PathSegments(rawURL)
@@ -34,7 +36,8 @@ func (p DrimeProvider) Matches(rawURL string) bool {
 	return false
 }
 
-// ExtractShareHash retira o hash do compartilhamento da URL.
+// ExtractShareHash devolve o hash do compartilhamento tanto depois de /drive/s/ quanto como
+// único segmento em dri.me; corta query string, fragmento e barras extras, e devolve nil sem hash.
 func (p DrimeProvider) ExtractShareHash(rawURL string) *string {
 	if pos := strings.Index(rawURL, "/drive/s/"); pos >= 0 {
 		after := rawURL[pos+9:]
@@ -59,7 +62,8 @@ func (p DrimeProvider) ExtractShareHash(rawURL string) *string {
 	return nil
 }
 
-// FetchSharePage busca share page no servidor remoto.
+// FetchSharePage lê uma página da lista de filhos do compartilhamento na API do Drime
+// (paginação por page) e devolve o JSON já decodificado em mapa.
 func (p DrimeProvider) FetchSharePage(client *http.Client, shareHash string, page int) (map[string]interface{}, error) {
 	url := fmt.Sprintf("https://app.drime.cloud/api/v1/shareable-links/%s?withEntries=true&page=%d&order=updated_at:desc", shareHash, page)
 	req, _ := http.NewRequest("GET", url, nil)
@@ -80,7 +84,9 @@ func (p DrimeProvider) FetchSharePage(client *http.Client, shareHash string, pag
 	return data, nil
 }
 
-// FetchAllFolderChildren busca all folder children no servidor remoto.
+// FetchAllFolderChildren busca a primeira página para descobrir last_page e junta os filhos
+// de todas as páginas seguintes; uma falha nas páginas extras é ignorada para não descartar
+// o que já veio, mas a falha da primeira página é devolvida.
 func (p DrimeProvider) FetchAllFolderChildren(client *http.Client, shareHash string) (map[string]interface{}, []map[string]interface{}, error) {
 	firstPage, err := p.FetchSharePage(client, shareHash, 1)
 	if err != nil {
@@ -120,7 +126,8 @@ func (p DrimeProvider) FetchAllFolderChildren(client *http.Client, shareHash str
 	return firstPage, children, nil
 }
 
-// drimeChildToInfo (23 linhas) implementa drimeChildToInfo (23 linhas) no pacote providers, conforme o contrato de drime.go.
+// drimeChildToInfo converte uma entrada JSON de folderChildren no DrimeFileInfo, usando
+// arquivo_drime como nome reserva e montando a URL da API só quando o id existe.
 func drimeChildToInfo(child map[string]interface{}) DrimeFileInfo {
 	name, _ := child["name"].(string)
 	if name == "" {
@@ -145,7 +152,9 @@ func drimeChildToInfo(child map[string]interface{}) DrimeFileInfo {
 	return DrimeFileInfo{Filename: name, Size: size, MimeType: mime, SourceURL: sourceURL}
 }
 
-// FileInfo implementa fileInfo no pacote providers, conforme o contrato de drime.go.
+// FileInfo busca o compartilhamento e devolve o resultado conforme o tipo da entrada: pasta
+// vira lista de arquivos (subpastas são ignoradas) com o tamanho somado; arquivo único devolve
+// nome e tamanho sem filhos.
 func (p DrimeProvider) FileInfo(client *http.Client, rawURL string) (string, uint64, bool, []DrimeFileInfo, error) {
 	shareHash := p.ExtractShareHash(rawURL)
 	if shareHash == nil {
@@ -186,15 +195,12 @@ func (p DrimeProvider) FileInfo(client *http.Client, rawURL string) (string, uin
 	case float64:
 		size = uint64(v)
 	}
-	var mime *string
-	if m, ok := entry["mime"].(string); ok {
-		mime = &m
-	}
-	_ = mime
 	return SanitizeFilename(name, "arquivo_drime"), size, false, nil, nil
 }
 
-// OpenDownloadResponse abre download response.
+// OpenDownloadResponse abre o GET do arquivo; com bytes já baixados manda Range e devolve se o
+// servidor respondeu 206. Se o Range foi recusado (400/416), refaz a requisição sem Range e
+// sinaliza que o corpo começa do zero.
 func (p DrimeProvider) OpenDownloadResponse(client *http.Client, entryID, shareID int64, existingBytes uint64) (*http.Response, bool, error) {
 	endpoint := fmt.Sprintf("https://app.drime.cloud/api/v1/file-entries/%d?shareable_link=%d", entryID, shareID)
 	req, _ := http.NewRequest("GET", endpoint, nil)
@@ -225,7 +231,3 @@ func (p DrimeProvider) OpenDownloadResponse(client *http.Client, entryID, shareI
 	}
 	return resp, false, nil
 }
-
-// Ensure imports used
-var _ = io.ReadAll
-var _ = json.Marshal

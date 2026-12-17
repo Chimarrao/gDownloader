@@ -15,27 +15,31 @@ const archiveHost = "archive.org"
 
 var archiveHosts = []string{"archive.org", "www.archive.org"}
 
-// ArchiveProvider é o tipo de dados de providers usado por archive.go.
+// ArchiveProvider implementa as regras do Internet Archive: reconhece links /download/<id>
+// (item inteiro) e /download/<id>/<arquivo>, e busca a lista de arquivos na API de metadados.
 type ArchiveProvider struct{}
 
-// ArchiveTargetType é o tipo de dados de providers usado por archive.go.
+// ArchiveTargetType diz se o link aponta para o item inteiro (ArchiveItem) ou para um arquivo
+// dentro dele (ArchiveFileKind).
 type ArchiveTargetType string
 
 const (
-	// ArchiveItem implementa archiveItem no pacote providers, conforme o contrato de archive.go.
+	// ArchiveItem marca o link /download/<id>, que representa o item completo (pasta).
 	ArchiveItem ArchiveTargetType = "item"
-	// ArchiveFileKind implementa archiveFileKind no pacote providers, conforme o contrato de archive.go.
+	// ArchiveFileKind marca o link /download/<id>/<arquivo>, que aponta para um arquivo só.
 	ArchiveFileKind ArchiveTargetType = "file"
 )
 
-// ArchiveTarget é o tipo de dados de providers usado por archive.go.
+// ArchiveTarget é o alvo que ParseTarget extraiu da URL: tipo, identificador do item e, no
+// caso de arquivo único, o nome já decodificado.
 type ArchiveTarget struct {
 	Type       ArchiveTargetType
 	Identifier string
 	Filename   string
 }
 
-// ArchiveFile é o tipo de dados de providers usado por archive.go.
+// ArchiveFile descreve um arquivo devolvido pela API de metadados, com nome, tamanho em bytes,
+// formato (MimeType) e a URL pronta para baixar.
 type ArchiveFile struct {
 	Filename  string  `json:"filename"`
 	Size      uint64  `json:"size"`
@@ -43,7 +47,8 @@ type ArchiveFile struct {
 	SourceURL string  `json:"sourceUrl"`
 }
 
-// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
+// Matches aceita só links do archive.org cujo caminho ParseTarget entende (/download/...);
+// páginas comuns do site, como a busca ou a home, ficam de fora.
 func (p ArchiveProvider) Matches(rawURL string) bool {
 	if !HostMatches(rawURL, archiveHosts) {
 		return false
@@ -51,7 +56,9 @@ func (p ArchiveProvider) Matches(rawURL string) bool {
 	return p.ParseTarget(rawURL) != nil
 }
 
-// ParseTarget interpreta a URL e diz qual tipo de alvo (arquivo, pasta, lista) ela é.
+// ParseTarget lê o caminho e distingue /download/<id> (item) de /download/<id>/<arquivo>
+// (arquivo); o nome do arquivo é decodificado com url.PathUnescape e vira nil se o formato
+// não casar com nenhum dos dois.
 func (p ArchiveProvider) ParseTarget(rawURL string) *ArchiveTarget {
 	if !HostMatches(rawURL, archiveHosts) {
 		return nil
@@ -71,12 +78,30 @@ func (p ArchiveProvider) ParseTarget(rawURL string) *ArchiveTarget {
 	}
 }
 
+// archiveFileURL monta o endereço de download do arquivo dentro do item, escapando as duas
+// partes do caminho para suportar espaços e acentos.
 func archiveFileURL(identifier, filename string) string {
 	return fmt.Sprintf("https://archive.org/download/%s/%s", url.PathEscape(identifier), url.PathEscape(filename))
 }
 
-// ItemFiles implementa itemFiles no pacote providers, conforme o contrato de archive.go.
+// ItemFiles busca os metadados do item na API do Internet Archive e devolve a lista de
+// arquivos prontos para download (sem subpastas, sem arquivos internos do próprio Archive e
+// sem tamanho zero); quando o item tem arquivos "original", só eles ficam.
 func (p ArchiveProvider) ItemFiles(client *http.Client, identifier string) ([]ArchiveFile, error) {
+	metadata, err := fetchArchiveMetadata(client, identifier)
+	if err != nil {
+		return nil, err
+	}
+	filesRaw, ok := metadata["files"].([]interface{})
+	if !ok {
+		return nil, fmt.Errorf("Internet Archive não retornou arquivos para este item")
+	}
+	return parseArchiveFiles(filesRaw, identifier), nil
+}
+
+// fetchArchiveMetadata faz o GET em /metadata/<id>, limita a leitura a 4 MiB e converte o
+// corpo em JSON; qualquer falha HTTP ou de JSON vira erro com o contexto do Archive.
+func fetchArchiveMetadata(client *http.Client, identifier string) (map[string]interface{}, error) {
 	resp, err := client.Get(fmt.Sprintf("https://archive.org/metadata/%s", url.PathEscape(identifier)))
 	if err != nil {
 		return nil, err
@@ -90,14 +115,23 @@ func (p ArchiveProvider) ItemFiles(client *http.Client, identifier string) ([]Ar
 	if err := json.Unmarshal(body, &metadata); err != nil {
 		return nil, err
 	}
-	filesRaw, ok := metadata["files"].([]interface{})
-	if !ok {
-		return nil, fmt.Errorf("Internet Archive não retornou arquivos para este item")
-	}
+	return metadata, nil
+}
+
+// parseArchiveFiles converte a lista JSON de arquivos em ArchiveFile, filtrando pastas,
+// derivados internos (__ia_*, _meta.xml, _meta.sqlite) e tamanho zero; se algum arquivo tem
+// source "original", apenas os originais são devolvidos.
+func parseArchiveFiles(filesRaw []interface{}, identifier string) []ArchiveFile {
 	var entries []ArchiveFile
-	var withSource []struct {
-		source string
-		file   ArchiveFile
+	hasOriginal := false
+	for _, entry := range filesRaw {
+		m, ok := entry.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if archiveEntryIsOriginal(m) {
+			hasOriginal = true
+		}
 	}
 	for _, entry := range filesRaw {
 		m, ok := entry.(map[string]interface{})
@@ -109,52 +143,54 @@ func (p ArchiveProvider) ItemFiles(client *http.Client, identifier string) ([]Ar
 		if name == "" || strings.HasSuffix(name, "/") || strings.HasPrefix(name, "__ia_") || name == fmt.Sprintf("%s_meta.xml", identifier) || name == fmt.Sprintf("%s_meta.sqlite", identifier) {
 			continue
 		}
-		var size uint64
-		switch v := m["size"].(type) {
-		case float64:
-			size = uint64(v)
-		case string:
-			fmt.Sscanf(v, "%d", &size)
-		case int:
-			size = uint64(v)
-		}
+		size := archiveEntrySize(m["size"])
 		if size == 0 {
 			continue
 		}
 		source, _ := m["source"].(string)
+		if hasOriginal && source != "original" {
+			continue
+		}
 		var mime *string
 		if f, ok := m["format"].(string); ok && f != "" {
 			mime = &f
 		}
-		file := ArchiveFile{
+		entries = append(entries, ArchiveFile{
 			Filename:  SanitizeFilename(name, "arquivo_archive"),
 			Size:      size,
 			MimeType:  mime,
 			SourceURL: archiveFileURL(identifier, name),
-		}
-		withSource = append(withSource, struct {
-			source string
-			file   ArchiveFile
-		}{source: source, file: file})
-		_ = entries
+		})
 	}
-	hasOriginal := false
-	for _, e := range withSource {
-		if e.source == "original" {
-			hasOriginal = true
-			break
-		}
-	}
-	for _, e := range withSource {
-		if hasOriginal && e.source != "original" {
-			continue
-		}
-		entries = append(entries, e.file)
-	}
-	return entries, nil
+	return entries
 }
 
-// FetchFileInfo busca file info no servidor remoto.
+// archiveEntryIsOriginal diz se a entrada JSON tem source "original", o que leva
+// parseArchiveFiles a descartar os derivados criados pelo próprio Internet Archive.
+func archiveEntryIsOriginal(entry map[string]interface{}) bool {
+	source, _ := entry["source"].(string)
+	return source == "original"
+}
+
+// archiveEntrySize lê o campo size, que a API manda como número ou texto, e devolve 0 quando
+// o valor falta ou não é numérico.
+func archiveEntrySize(raw interface{}) uint64 {
+	switch v := raw.(type) {
+	case float64:
+		return uint64(v)
+	case string:
+		var size uint64
+		fmt.Sscanf(v, "%d", &size)
+		return size
+	case int:
+		return uint64(v)
+	default:
+		return 0
+	}
+}
+
+// FetchFileInfo devolve os metadados do link: no arquivo único procura o nome na lista e o
+// devolve sozinho; no item soma o tamanho de todos os arquivos e devolve a pasta com filhos.
 func (p ArchiveProvider) FetchFileInfo(client *http.Client, rawURL string) (string, uint64, bool, []ArchiveFile, error) {
 	target := p.ParseTarget(rawURL)
 	if target == nil {
@@ -181,6 +217,3 @@ func (p ArchiveProvider) FetchFileInfo(client *http.Client, rawURL string) (stri
 	}
 	return SanitizeFilename(target.Identifier, "internet_archive"), total, true, files, nil
 }
-
-// Ensure import not unused
-var _ = url.PathEscape

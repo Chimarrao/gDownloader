@@ -13,10 +13,12 @@ import (
 
 // Portado de backend/src/providers/akirabox.rs — AkiraBox via Electron helper proxy.
 
-// AkiraboxProvider é o tipo de dados de providers usado por akirabox.go.
+// AkiraboxProvider concentra as regras do AkiraBox, que delega o trabalho pesado (navegador e
+// download) ao helper local do Electron em vez de falar direto com o site.
 type AkiraboxProvider struct{}
 
-// AkiraboxHelperJobStatus é o tipo de dados de providers usado por akirabox.go.
+// AkiraboxHelperJobStatus é o retrato de um download em andamento no helper: bytes movidos,
+// total, velocidade, tempo restante, nome do arquivo e o último erro, se houver.
 type AkiraboxHelperJobStatus struct {
 	Status          string  `json:"status"`
 	BytesDownloaded uint64  `json:"bytesDownloaded"`
@@ -27,7 +29,8 @@ type AkiraboxHelperJobStatus struct {
 	Error           *string `json:"error"`
 }
 
-// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
+// Matches aceita só o formato akirabox.to/<código>/file; links com outro caminho, como
+// /login ou domínios parecidos, não são do AkiraBox.
 func (p AkiraboxProvider) Matches(rawURL string) bool {
 	if !HostMatches(rawURL, []string{"akirabox.to", "www.akirabox.to"}) {
 		return false
@@ -47,7 +50,9 @@ func akiraboxHelperToken() string {
 	return strings.TrimSpace(os.Getenv("GDOWNLOADER_HELPER_TOKEN"))
 }
 
-// akiraboxProxyAction (26 linhas) implementa akiraboxProxyAction (26 linhas) no pacote providers, conforme o contrato de akirabox.go.
+// akiraboxProxyAction envia uma ação JSON ao servidor HTTP local que o Electron expõe na porta
+// AKIRABOX_PROXY_PORT, autenticada pelo GDOWNLOADER_HELPER_TOKEN, e decodifica a resposta.
+// Sem porta ou sem token devolve um erro em português que a interface já mostra ao usuário.
 func akiraboxProxyAction(payload interface{}) (map[string]interface{}, error) {
 	port := akiraboxProxyPort()
 	if port == "" {
@@ -75,12 +80,14 @@ func akiraboxProxyAction(payload interface{}) (map[string]interface{}, error) {
 	return out, nil
 }
 
-// HelperFileInfo implementa helperFileInfo no pacote providers, conforme o contrato de akirabox.go.
+// HelperFileInfo pede ao helper local os metadados do link (ação akirabox_file_info) e devolve
+// o JSON cru, que FetchFileInfo depois normaliza.
 func (p AkiraboxProvider) HelperFileInfo(rawURL string) (map[string]interface{}, error) {
 	return akiraboxProxyAction(map[string]interface{}{"action": "akirabox_file_info", "url": rawURL})
 }
 
-// HelperStartDownload implementa helperStartDownload no pacote providers, conforme o contrato de akirabox.go.
+// HelperStartDownload manda o helper baixar o link para destPath (ação akirabox_download_file) e
+// devolve o jobId para acompanhar; resposta sem jobId é tratada como erro.
 func (p AkiraboxProvider) HelperStartDownload(sourceURL, destPath string) (string, error) {
 	result, err := akiraboxProxyAction(map[string]interface{}{"action": "akirabox_download_file", "url": sourceURL, "destPath": destPath})
 	if err != nil {
@@ -93,7 +100,8 @@ func (p AkiraboxProvider) HelperStartDownload(sourceURL, destPath string) (strin
 	return jobID, nil
 }
 
-// HelperJobStatus implementa helperJobStatus no pacote providers, conforme o contrato de akirabox.go.
+// HelperJobStatus consulta um jobId no helper (ação akirabox_job_status) e converte a resposta
+// no struct AkiraboxHelperJobStatus para o chamador ler campos tipados.
 func (p AkiraboxProvider) HelperJobStatus(jobID string) (*AkiraboxHelperJobStatus, error) {
 	result, err := akiraboxProxyAction(map[string]interface{}{"action": "akirabox_job_status", "jobId": jobID})
 	if err != nil {
@@ -107,7 +115,8 @@ func (p AkiraboxProvider) HelperJobStatus(jobID string) (*AkiraboxHelperJobStatu
 	return &status, nil
 }
 
-// FetchFileInfo busca file info no servidor remoto.
+// FetchFileInfo obtém nome e tamanho pelo helper local e normaliza os campos: nome vazio vira
+// arquivo_akirabox, tamanho pode chegar como float64 ou int, e o nome sai sanitizado.
 func (p AkiraboxProvider) FetchFileInfo(rawURL string) (string, uint64, error) {
 	info, err := p.HelperFileInfo(rawURL)
 	if err != nil {

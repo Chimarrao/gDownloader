@@ -52,7 +52,8 @@ func (p SharePointProvider) PlanDownload(ctx context.Context, client *http.Clien
 	return name, contentLength(resp), downloadURL.String(), nil
 }
 
-// sharePointPage (17 linhas) implementa sharePointPage (17 linhas) no pacote providers, conforme o contrato de sharepoint_plan.go.
+// sharePointPage troca só esquema e host da URL pelo apiBase de teste, preservando o caminho;
+// base vazia devolve a URL original e base sem host vira erro.
 func sharePointPage(rawURL, apiBase string) (string, error) {
 	base := strings.TrimRight(strings.TrimSpace(apiBase), "/")
 	if base == "" {

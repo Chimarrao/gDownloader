@@ -63,7 +63,8 @@ func (p GofileProvider) gofileToken(ctx context.Context, client *http.Client, ba
 	return createGofileToken(ctx, client, base)
 }
 
-// createGofileToken (31 linhas) implementa createGofileToken (31 linhas) no pacote providers, conforme o contrato de gofile_plan.go.
+// createGofileToken cria uma sessão de convidado com POST em /accounts e devolve o token;
+// só é usado com base de teste para não sujar o cache global de sessão.
 func createGofileToken(ctx context.Context, client *http.Client, base string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/accounts", nil)
 	if err != nil {
@@ -96,7 +97,9 @@ func createGofileToken(ctx context.Context, client *http.Client, base string) (s
 	return data.Data.Token, nil
 }
 
-// gofileContents (41 linhas) implementa gofileContents (41 linhas) no pacote providers, conforme o contrato de gofile_plan.go.
+// gofileContents lê /contents/<id> com o token da sessão e traduz o status da API:
+// "ok" devolve o campo data, "error-rateLimit" vira RATE_LIMIT com espera de 120s e
+// "error-notPremium" vira o aviso de sessão de convidado expirada.
 func (p GofileProvider) gofileContents(ctx context.Context, client *http.Client, base, token, contentID string) (map[string]interface{}, error) {
 	endpoint := base + "/contents/" + contentID + "?contentFilter=&page=1&pageSize=1000&sortField=name&sortDirection=1"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)

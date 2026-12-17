@@ -53,7 +53,8 @@ func (p MediaFireProvider) PlanDownload(ctx context.Context, client *http.Client
 	return name, mediaFireSize(ctx, client, *link), *link, nil
 }
 
-// mediaFirePage (17 linhas) implementa mediaFirePage (17 linhas) no pacote providers, conforme o contrato de mediafire_plan.go.
+// mediaFirePage troca só esquema e host da URL pelo apiBase de teste, preservando caminho e
+// consulta; com apiBase vazio devolve a URL original.
 func mediaFirePage(rawURL, apiBase string) (string, error) {
 	base := strings.TrimRight(strings.TrimSpace(apiBase), "/")
 	if base == "" {
@@ -72,7 +73,8 @@ func mediaFirePage(rawURL, apiBase string) (string, error) {
 	return page.String(), nil
 }
 
-// mediaFireSize (15 linhas) implementa mediaFireSize (15 linhas) no pacote providers, conforme o contrato de mediafire_plan.go.
+// mediaFireSize faz um HEAD no link direto para descobrir o tamanho do arquivo; falha de
+// rede ou ausência de Content-Length devolvem 0 sem interromper o plano de download.
 func mediaFireSize(ctx context.Context, client *http.Client, rawURL string) uint64 {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
 	if err != nil {

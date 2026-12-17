@@ -12,32 +12,36 @@ import (
 
 // Portado de backend/src/providers/pixeldrain.rs
 
-// PixelDrainProvider é o tipo de dados de providers usado por pixeldrain.go.
+// PixelDrainProvider implementa as regras do PixelDrain, que tem API própria para arquivos
+// (/u/<id>) e listas (/l/<id>).
 type PixelDrainProvider struct{}
 
-// PixelDrainTargetType é o tipo de dados de providers usado por pixeldrain.go.
+// PixelDrainTargetType distingue um arquivo (/u/<id>) de uma lista (/l/<id>).
 type PixelDrainTargetType string
 
 const (
-	// PixelDrainFile implementa pixelDrainFile no pacote providers, conforme o contrato de pixeldrain.go.
+	// PixelDrainFile marca o link /u/<id>, que aponta para um arquivo só.
 	PixelDrainFile PixelDrainTargetType = "file"
-	// PixelDrainList implementa pixelDrainList no pacote providers, conforme o contrato de pixeldrain.go.
+	// PixelDrainList marca o link /l/<id>, que aponta para uma lista de arquivos.
 	PixelDrainList PixelDrainTargetType = "list"
 )
 
-// PixelDrainTarget é o tipo de dados de providers usado por pixeldrain.go.
+// PixelDrainTarget é o alvo que ParseTarget extraiu da URL: tipo, id e, nas listas, o índice
+// selecionado no fragmento #item=N.
 type PixelDrainTarget struct {
 	Type          PixelDrainTargetType
 	ID            string
 	SelectedIndex int
 }
 
-// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
+// Matches aceita qualquer URL de pixeldrain.com ou www.pixeldrain.com; o formato do caminho
+// (/u/ ou /l/) é validado depois em ParseTarget.
 func (p PixelDrainProvider) Matches(rawURL string) bool {
 	return HostMatches(rawURL, []string{"pixeldrain.com", "www.pixeldrain.com"})
 }
 
-// ParseTarget interpreta a URL e diz qual tipo de alvo (arquivo, pasta, lista) ela é.
+// ParseTarget lê os dois primeiros segmentos do caminho: /u/<id> vira arquivo, /l/<id> vira
+// lista com o índice do fragmento, e qualquer outro formato devolve nil.
 func (p PixelDrainProvider) ParseTarget(rawURL string) *PixelDrainTarget {
 	if !HostMatches(rawURL, []string{"pixeldrain.com", "www.pixeldrain.com"}) {
 		return nil
@@ -57,7 +61,8 @@ func (p PixelDrainProvider) ParseTarget(rawURL string) *PixelDrainTarget {
 	return nil
 }
 
-// ExtractSelectedIndex extrai selected index do conteúdo do site.
+// ExtractSelectedIndex procura item=N entre os pares do fragmento da URL e devolve N; quando
+// não encontra ou não é número, devolve 0 (primeiro item da lista).
 func (p PixelDrainProvider) ExtractSelectedIndex(rawURL string) int {
 	u := ParseURL(rawURL)
 	if u == nil {
@@ -75,7 +80,8 @@ func (p PixelDrainProvider) ExtractSelectedIndex(rawURL string) int {
 	return 0
 }
 
-// FetchFileInfo busca file info no servidor remoto.
+// FetchFileInfo consulta /api/file/<id>/info e devolve o JSON cru do arquivo; status HTTP
+// 400 ou maior vira erro.
 func (p PixelDrainProvider) FetchFileInfo(client *http.Client, id string) (map[string]interface{}, error) {
 	u := fmt.Sprintf("https://pixeldrain.com/api/file/%s/info", id)
 	resp, err := client.Get(u)
@@ -93,7 +99,8 @@ func (p PixelDrainProvider) FetchFileInfo(client *http.Client, id string) (map[s
 	return data, nil
 }
 
-// FetchListInfo busca list info no servidor remoto.
+// FetchListInfo consulta /api/list/<id> e devolve o JSON cru da lista, com nome, tamanho e os
+// arquivos que a compõem.
 func (p PixelDrainProvider) FetchListInfo(client *http.Client, id string) (map[string]interface{}, error) {
 	u := fmt.Sprintf("https://pixeldrain.com/api/list/%s", id)
 	resp, err := client.Get(u)
@@ -152,6 +159,8 @@ func (p PixelDrainProvider) PlanDownload(ctx context.Context, client *http.Clien
 	return safePixelName(info.Name), info.Size, base + "/api/file/" + url.PathEscape(target.ID), nil
 }
 
+// safePixelName limpa o nome vindo da API com filepath.Base e troca vazio, ponto, dois pontos
+// ou a barra do sistema por arquivo_pixeldrain.
 func safePixelName(name string) string {
 	name = filepath.Base(strings.TrimSpace(name))
 	if name == "" || name == "." || name == ".." || name == string(filepath.Separator) {
