@@ -12,6 +12,18 @@ import (
 // Não chame isto no processo que convive com o scheduler Rust: os dois
 // passariam a baixar a mesma fila.
 func Register(router *mux.Router, service *Service) {
+	registerQueueRoutes(router, service)
+	registerActionRoutes(router, service)
+	registerNumericOptionRoutes(router, service)
+	registerToggleOptionRoutes(router, service)
+	router.HandleFunc("/downloads/{id}", func(w http.ResponseWriter, r *http.Request) {
+		noContent(w, service.Cancel(mux.Vars(r)["id"]))
+	}).Methods(http.MethodDelete)
+}
+
+// registerQueueRoutes monta a coleção GET/POST /downloads e os comandos
+// globais de limpar encerrados, pausar todos e retomar todos.
+func registerQueueRoutes(router *mux.Router, service *Service) {
 	router.HandleFunc("/downloads", handleCollection(service)).Methods(http.MethodGet, http.MethodPost)
 	router.HandleFunc("/downloads/finished", func(w http.ResponseWriter, r *http.Request) {
 		noContent(w, service.ClearFinished())
@@ -22,7 +34,11 @@ func Register(router *mux.Router, service *Service) {
 	router.HandleFunc("/downloads/resume-all", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]int{"resumed": service.ResumeAll()})
 	}).Methods(http.MethodPost)
+}
 
+// registerActionRoutes registra as ações por id sem corpo JSON: log de eventos,
+// pausa, retomada, retry, restart, force, pin e as duas remoções.
+func registerActionRoutes(router *mux.Router, service *Service) {
 	router.HandleFunc("/downloads/{id}/events", func(w http.ResponseWriter, r *http.Request) {
 		rows, err := service.Log(mux.Vars(r)["id"])
 		if err != nil {
@@ -46,6 +62,20 @@ func Register(router *mux.Router, service *Service) {
 	router.HandleFunc("/downloads/{id}/force", func(w http.ResponseWriter, r *http.Request) {
 		noContent(w, service.Force(mux.Vars(r)["id"]))
 	}).Methods(http.MethodPost)
+	router.HandleFunc("/downloads/{id}/pin", func(w http.ResponseWriter, r *http.Request) {
+		noContent(w, service.TogglePin(mux.Vars(r)["id"]))
+	}).Methods(http.MethodPost)
+	router.HandleFunc("/downloads/{id}/remove-with-files", func(w http.ResponseWriter, r *http.Request) {
+		noContent(w, service.RemoveWithFiles(mux.Vars(r)["id"]))
+	}).Methods(http.MethodDelete)
+	router.HandleFunc("/downloads/{id}/remove", func(w http.ResponseWriter, r *http.Request) {
+		noContent(w, service.Remove(mux.Vars(r)["id"]))
+	}).Methods(http.MethodDelete)
+}
+
+// registerNumericOptionRoutes registra os POSTs que decodificam um valor
+// numérico no corpo JSON para alterar prioridade, limite KiB/s ou partes.
+func registerNumericOptionRoutes(router *mux.Router, service *Service) {
 	router.HandleFunc("/downloads/{id}/priority", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Priority int32 `json:"priority"`
@@ -73,6 +103,11 @@ func Register(router *mux.Router, service *Service) {
 		}
 		noContent(w, service.SetParallelParts(mux.Vars(r)["id"], body.ParallelParts))
 	}).Methods(http.MethodPost)
+}
+
+// registerToggleOptionRoutes registra o move (string dest_dir) e os POSTs
+// booleanos de rede (auto-tor e tor-required).
+func registerToggleOptionRoutes(router *mux.Router, service *Service) {
 	router.HandleFunc("/downloads/{id}/move", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			DestDir string `json:"dest_dir"`
@@ -81,9 +116,6 @@ func Register(router *mux.Router, service *Service) {
 			return
 		}
 		noContent(w, service.Move(mux.Vars(r)["id"], body.DestDir))
-	}).Methods(http.MethodPost)
-	router.HandleFunc("/downloads/{id}/pin", func(w http.ResponseWriter, r *http.Request) {
-		noContent(w, service.TogglePin(mux.Vars(r)["id"]))
 	}).Methods(http.MethodPost)
 	router.HandleFunc("/downloads/{id}/auto-tor", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -103,18 +135,11 @@ func Register(router *mux.Router, service *Service) {
 		}
 		noContent(w, service.SetTorRequired(mux.Vars(r)["id"], body.Enabled))
 	}).Methods(http.MethodPost)
-	router.HandleFunc("/downloads/{id}/remove-with-files", func(w http.ResponseWriter, r *http.Request) {
-		noContent(w, service.RemoveWithFiles(mux.Vars(r)["id"]))
-	}).Methods(http.MethodDelete)
-	router.HandleFunc("/downloads/{id}/remove", func(w http.ResponseWriter, r *http.Request) {
-		noContent(w, service.Remove(mux.Vars(r)["id"]))
-	}).Methods(http.MethodDelete)
-	router.HandleFunc("/downloads/{id}", func(w http.ResponseWriter, r *http.Request) {
-		noContent(w, service.Cancel(mux.Vars(r)["id"]))
-	}).Methods(http.MethodDelete)
 }
 
-// handleCollection (21 linhas) implementa handleCollection (21 linhas) no pacote engine, conforme o contrato de handler.go.
+// handleCollection atende GET /downloads (lista atual) e POST /downloads:
+// decodifica AddRequest, devolve 400 com o erro de Add em caso de falha ou 200
+// com o item; outros métodos respondem 405 com o mesmo texto do Rust.
 func handleCollection(service *Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -153,7 +178,8 @@ func noContent(w http.ResponseWriter, err error) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// writeServiceErr (8 linhas) implementa writeServiceErr (8 linhas) no pacote engine, conforme o contrato de handler.go.
+// writeServiceErr converte *httpError no status e na mensagem originais do
+// Rust; qualquer outro tipo de erro vira 500 com err.Error() no campo error.
 func writeServiceErr(w http.ResponseWriter, err error) {
 	var httpErr *httpError
 	if errors.As(err, &httpErr) {

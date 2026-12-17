@@ -152,7 +152,9 @@ func (s *Service) Resume(id string) error {
 	return s.restart(id, false, false)
 }
 
-// run (42 linhas) implementa run (42 linhas) no pacote engine, conforme o contrato de service.go.
+// run executa uma tentativa de download: evita duas goroutines para o mesmo
+// id com s.running, reserva a vaga em claimLocked, prepara client/plano e
+// transfere; erros de qualquer etapa chegam a finish, que decide o estado.
 func (s *Service) run(id string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -194,110 +196,4 @@ func (s *Service) run(id string) {
 		s.pace(id, started, got)
 	})
 	s.finish(id, done, ctx, err)
-}
-
-// report (23 linhas) implementa report (23 linhas) no pacote engine, conforme o contrato de service.go.
-func (s *Service) report(id string, got, total uint64, started time.Time) {
-	s.mu.Lock()
-	current := s.items[id]
-	if current == nil {
-		s.mu.Unlock()
-		return
-	}
-	current.BytesDownloaded = got
-	current.Size = total
-	elapsed := time.Since(started).Seconds()
-	if elapsed > 0 {
-		current.SpeedBps = uint64(float64(got) / elapsed)
-		if total > got && current.SpeedBps > 0 {
-			current.EtaSecs = (total - got) / current.SpeedBps
-		}
-	}
-	stamp := nowUnix()
-	current.LastProgressAt = &stamp
-	speed, eta := current.SpeedBps, current.EtaSecs
-	packageID := current.PackageID
-	s.mu.Unlock()
-	s.publish(newProgress(id, got, total, speed, eta, "downloading", packageID))
-}
-
-// finish (41 linhas) implementa finish (41 linhas) no pacote engine, conforme o contrato de service.go.
-func (s *Service) finish(id string, done uint64, ctx context.Context, err error) {
-	s.mu.Lock()
-	delete(s.cancels, id)
-	delete(s.running, id)
-	current := s.items[id]
-	if current == nil {
-		s.mu.Unlock()
-		s.schedule()
-		return
-	}
-	current.BytesDownloaded = done
-	if err == nil && current.Status != "paused" && current.Status != "cancelled" && !current.IsFolder {
-		path, size, hash := current.DestPath, current.Size, current.ExpectedHash
-		s.mu.Unlock()
-		if hash != nil {
-			s.publish(newStatus(id, "verifying"))
-		}
-		err = checkCompleted(path, size, hash)
-		s.mu.Lock()
-		current = s.items[id]
-		if current == nil {
-			s.mu.Unlock()
-			s.schedule()
-			return
-		}
-		current.BytesDownloaded = done
-	}
-	event, schedule, retryAfter := finishStatus(current, ctx, err)
-	snapshot := *current
-	s.mu.Unlock()
-	_ = Save(context.Background(), s.db, snapshot)
-	if event != nil {
-		s.publish(*event)
-	}
-	if retryAfter > 0 {
-		time.AfterFunc(retryAfter, func() { s.schedule() })
-	}
-	if schedule {
-		s.schedule()
-	}
-}
-
-// finishStatus (36 linhas) implementa finishStatus (36 linhas) no pacote engine, conforme o contrato de service.go.
-func finishStatus(current *Item, ctx context.Context, err error) (*Event, bool, time.Duration) {
-	if err != nil && (ctx.Err() != nil || current.Status == "paused" || current.Status == "cancelled") {
-		if current.Status == "pending" || current.Status == "cancelled" {
-			return nil, true, 0
-		}
-		alreadyPaused := current.Status == "paused"
-		current.Status = "paused"
-		current.SpeedBps = 0
-		if alreadyPaused {
-			return nil, true, 0
-		}
-		event := newStatus(current.ID, "paused")
-		return &event, true, 0
-	}
-	if err != nil {
-		if current.Status == "paused" || current.Status == "pending" || current.Status == "cancelled" {
-			return nil, true, 0
-		}
-		if event, schedule, ok := corruptedStatus(current, err); ok {
-			return event, schedule, 0
-		}
-		return applyFailure(current, err.Error())
-	}
-	if current.Status == "paused" || current.Status == "cancelled" {
-		return nil, true, 0
-	}
-	finished := nowUnix()
-	current.Status = "complete"
-	current.CompletedAt = &finished
-	current.SpeedBps = 0
-	current.EtaSecs = 0
-	current.Error = nil
-	current.ErrorKind = nil
-	event := newComplete(current.ID, current.DestPath)
-	return &event, true, 0
 }

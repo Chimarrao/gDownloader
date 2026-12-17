@@ -12,14 +12,16 @@ type httpError struct {
 	msg    string
 }
 
-// Error implementa error no pacote engine, conforme o contrato de commands.go.
+// Error devolve a mensagem original sem alterações para o handler HTTP e o
+// JSON de erro; o status HTTP fica no campo status.
 func (e *httpError) Error() string { return e.msg }
 
 func fail(status int, msg string) error {
 	return &httpError{status: status, msg: msg}
 }
 
-// isOpenStatus (8 linhas) implementa isOpenStatus (8 linhas) no pacote engine, conforme o contrato de commands.go.
+// isOpenStatus reconhece os estados ainda em aberto na fila (pendente, baixando,
+// verificando, aguardando limite ou captcha); remove e limpeza os preservam.
 func isOpenStatus(status string) bool {
 	switch status {
 	case "pending", "downloading", "verifying", "rate_limited", "waiting_captcha":

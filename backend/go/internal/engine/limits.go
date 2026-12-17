@@ -80,7 +80,10 @@ func (s *Service) pace(id string, started time.Time, done uint64) {
 	}
 }
 
-// effectiveBytesPerSec (38 linhas) implementa effectiveBytesPerSec (38 linhas) no pacote engine, conforme o contrato de limits.go.
+// effectiveBytesPerSec calcula o teto instantâneo deste item em bytes/s: o
+// limite individual (KiB/s convertido) e a cota do teto global dividida entre
+// os downloads ativos, com piso de 64 KiB/s para a cota. Se só um dos dois
+// existe, vale ele; sem nenhum, zero libera a velocidade.
 func (s *Service) effectiveBytesPerSec(id string) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -120,7 +123,9 @@ func (s *Service) effectiveBytesPerSec(id string) uint64 {
 	}
 }
 
-// excessIDsLocked (33 linhas) implementa excessIDsLocked (33 linhas) no pacote engine, conforme o contrato de limits.go.
+// excessIDsLocked escolhe, entre os que estão baixando, os IDs que sobram
+// quando passam do máximo: menor prioridade fica por último e, no empate,
+// quem começou mais recentemente é devolvido à fila.
 func (s *Service) excessIDsLocked() []string {
 	type slot struct {
 		id       string

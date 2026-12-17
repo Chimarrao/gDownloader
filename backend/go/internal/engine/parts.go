@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -35,36 +33,8 @@ func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL
 	if err := dropStaleParts(ctx, database, key, dest, parts, meta.etag, meta.lastModified); err != nil {
 		return 0, err
 	}
-	partCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var once sync.Once
-	var partErr error
-	var group sync.WaitGroup
-	for _, part := range parts {
-		group.Add(1)
-		go func(part providers.PartRange) {
-			defer group.Done()
-			err := copyPart(partCtx, client, rawURL, partFile(dest, part.Index), part, headers, func(got uint64) {
-				savePart(ctx, database, key, rawURL, meta, part, got)
-				total := sumParts(dest, parts)
-				if pace != nil {
-					pace(total)
-				}
-				if onProgress != nil {
-					onProgress(total, meta.size)
-				}
-			})
-			if err != nil {
-				once.Do(func() {
-					partErr = err
-					cancel()
-				})
-			}
-		}(part)
-	}
-	group.Wait()
-	if partErr != nil {
-		return sumParts(dest, parts), partErr
+	if err := runParts(ctx, database, client, rawURL, dest, key, meta, parts, headers, onProgress, pace); err != nil {
+		return sumParts(dest, parts), err
 	}
 	paths := make([]string, len(parts))
 	for i, part := range parts {
@@ -80,96 +50,106 @@ func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL
 	return meta.size, nil
 }
 
-type probeResult struct {
-	size         uint64
-	ranges       bool
-	etag         string
-	lastModified string
+// runParts dispara uma goroutine por parte e cancela as demais no primeiro
+// erro; depois do WaitGroup devolve esse erro para transfer decidir o retorno.
+func runParts(ctx context.Context, database *sql.DB, client *http.Client, rawURL, dest, key string, meta probeResult, parts []providers.PartRange, headers http.Header, onProgress ProgressFunc, pace func(uint64)) error {
+	partCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var once sync.Once
+	var partErr error
+	var group sync.WaitGroup
+	for _, part := range parts {
+		group.Add(1)
+		go func(part providers.PartRange) {
+			defer group.Done()
+			err := copyPart(partCtx, client, rawURL, partFile(dest, part.Index), part, headers, func(got uint64) {
+				reportPartProgress(ctx, database, key, rawURL, meta, dest, parts, part, got, onProgress, pace)
+			})
+			if err != nil {
+				once.Do(func() {
+					partErr = err
+					cancel()
+				})
+			}
+		}(part)
+	}
+	group.Wait()
+	return partErr
 }
 
-// probeTransfer (16 linhas) implementa probeTransfer (16 linhas) no pacote engine, conforme o contrato de parts.go.
-func probeTransfer(ctx context.Context, client *http.Client, rawURL string, headers http.Header) (probeResult, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
-	if err != nil {
-		return probeResult{}, fmt.Errorf("montar sonda: %w", err)
+// reportPartProgress persiste o avanço da parte e recalcula o total somando
+// todas as partes presentes no disco antes de alimentar pace e onProgress.
+func reportPartProgress(ctx context.Context, database *sql.DB, key, rawURL string, meta probeResult, dest string, parts []providers.PartRange, part providers.PartRange, got uint64, onProgress ProgressFunc, pace func(uint64)) {
+	savePart(ctx, database, key, rawURL, meta, part, got)
+	total := sumParts(dest, parts)
+	if pace != nil {
+		pace(total)
 	}
-	copyHeaders(req.Header, headers)
-	resp, err := client.Do(req)
-	if err != nil || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode >= 400 {
-		if resp != nil {
-			resp.Body.Close()
-		}
-		return probeRange(ctx, client, rawURL, headers)
+	if onProgress != nil {
+		onProgress(total, meta.size)
 	}
-	defer resp.Body.Close()
-	return readProbe(resp), nil
 }
 
-// probeRange (17 linhas) implementa probeRange (17 linhas) no pacote engine, conforme o contrato de parts.go.
-func probeRange(ctx context.Context, client *http.Client, rawURL string, headers http.Header) (probeResult, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return probeResult{}, fmt.Errorf("montar sonda: %w", err)
-	}
-	copyHeaders(req.Header, headers)
-	req.Header.Set("Range", "bytes=0-0")
-	resp, err := client.Do(req)
-	if err != nil {
-		return probeResult{}, fmt.Errorf("sondar %s: %w", rawURL, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return probeResult{}, fmt.Errorf("sondar %s: %s", rawURL, resp.Status)
-	}
-	return readProbe(resp), nil
-}
-
-// readProbe (16 linhas) implementa readProbe (16 linhas) no pacote engine, conforme o contrato de parts.go.
-func readProbe(resp *http.Response) probeResult {
-	result := probeResult{
-		etag:         resp.Header.Get("ETag"),
-		lastModified: resp.Header.Get("Last-Modified"),
-	}
-	if n, err := strconv.ParseUint(resp.Header.Get("Content-Length"), 10, 64); err == nil {
-		result.size = n
-	}
-	if total := totalFromContentRange(resp.Header.Get("Content-Range")); total > result.size {
-		result.size = total
-	}
-	if strings.Contains(strings.ToLower(resp.Header.Get("Accept-Ranges")), "bytes") || resp.StatusCode == http.StatusPartialContent {
-		result.ranges = true
-	}
-	return result
-}
-
-// copyPart (57 linhas) implementa copyPart (57 linhas) no pacote engine, conforme o contrato de parts.go.
+// copyPart baixa a faixa de uma parte para path: se o arquivo já tem bytes,
+// pede o restante via Range e continua com append; parte completa só reporta
+// onChunk(partLen) sem tocar na rede.
 func copyPart(ctx context.Context, client *http.Client, rawURL, path string, part providers.PartRange, headers http.Header, onChunk func(uint64)) error {
-	var already uint64
-	if info, err := os.Stat(path); err == nil && !info.IsDir() {
-		already = uint64(info.Size())
-	}
+	already := existingPartSize(path)
 	partLen := part.End - part.Start + 1
 	if already >= partLen {
 		onChunk(partLen)
 		return nil
 	}
+	resp, err := requestPart(ctx, client, rawURL, path, part, already, headers)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	file, err := openPartFile(path, part.Index, already)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return copyPartBody(file, resp.Body, part.Index, already, onChunk)
+}
+
+// existingPartSize devolve o tamanho de um arquivo de parte regular já no
+// disco, ou 0 se ele não existir ou for diretório.
+func existingPartSize(path string) uint64 {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return 0
+	}
+	return uint64(info.Size())
+}
+
+// requestPart cria a pasta da parte, monta o GET com Range a partir de already
+// e exige 206 Partial Content; qualquer falha preserva as mensagens usadas
+// pelo retry e fecha o corpo quando o status não é o esperado.
+func requestPart(ctx context.Context, client *http.Client, rawURL, path string, part providers.PartRange, already uint64, headers http.Header) (*http.Response, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("criar pasta da parte: %w", err)
+		return nil, fmt.Errorf("criar pasta da parte: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return fmt.Errorf("montar parte: %w", err)
+		return nil, fmt.Errorf("montar parte: %w", err)
 	}
 	copyHeaders(req.Header, headers)
 	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", part.Start+already, part.End))
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("baixar parte %d: %w", part.Index, err)
+		return nil, fmt.Errorf("baixar parte %d: %w", part.Index, err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusPartialContent {
-		return fmt.Errorf("parte %d respondeu %s", part.Index, resp.Status)
+		resp.Body.Close()
+		return nil, fmt.Errorf("parte %d respondeu %s", part.Index, resp.Status)
 	}
+	return resp, nil
+}
+
+// openPartFile abre path em append quando já havia bytes ou truncando quando
+// começa do zero; o erro identifica o índice da parte para diagnóstico.
+func openPartFile(path string, index int, already uint64) (*os.File, error) {
 	flags := os.O_CREATE | os.O_WRONLY
 	if already > 0 {
 		flags |= os.O_APPEND
@@ -178,16 +158,22 @@ func copyPart(ctx context.Context, client *http.Client, rawURL, path string, par
 	}
 	file, err := os.OpenFile(path, flags, 0o644)
 	if err != nil {
-		return fmt.Errorf("abrir parte %d: %w", part.Index, err)
+		return nil, fmt.Errorf("abrir parte %d: %w", index, err)
 	}
-	defer file.Close()
+	return file, nil
+}
+
+// copyPartBody copia o corpo da resposta para dst em blocos de 32 KiB,
+// somando os bytes aos já existentes e chamando onChunk a cada bloco escrito;
+// erros de gravação e leitura citam o índice da parte.
+func copyPartBody(dst io.Writer, body io.Reader, index int, initial uint64, onChunk func(uint64)) error {
 	buf := make([]byte, 32*1024)
-	got := already
+	got := initial
 	for {
-		n, readErr := resp.Body.Read(buf)
+		n, readErr := body.Read(buf)
 		if n > 0 {
-			if _, err := file.Write(buf[:n]); err != nil {
-				return fmt.Errorf("gravar parte %d: %w", part.Index, err)
+			if _, err := dst.Write(buf[:n]); err != nil {
+				return fmt.Errorf("gravar parte %d: %w", index, err)
 			}
 			got += uint64(n)
 			onChunk(got)
@@ -196,12 +182,14 @@ func copyPart(ctx context.Context, client *http.Client, rawURL, path string, par
 			return nil
 		}
 		if readErr != nil {
-			return fmt.Errorf("ler parte %d: %w", part.Index, readErr)
+			return fmt.Errorf("ler parte %d: %w", index, readErr)
 		}
 	}
 }
 
-// savePart (16 linhas) implementa savePart (16 linhas) no pacote engine, conforme o contrato de parts.go.
+// savePart grava ou atualiza em direct_http_parts o progresso de uma parte
+// (chave download_key+part_index, etag, datas, faixa e bytes); database nil
+// desliga a persistência sem afetar o download.
 func savePart(ctx context.Context, database *sql.DB, key, rawURL string, meta probeResult, part providers.PartRange, got uint64) {
 	if database == nil {
 		return
@@ -219,7 +207,9 @@ func savePart(ctx context.Context, database *sql.DB, key, rawURL string, meta pr
 	)
 }
 
-// dropStaleParts (29 linhas) implementa dropStaleParts (29 linhas) no pacote engine, conforme o contrato de parts.go.
+// dropStaleParts compara ETag e Last-Modified das partes salvas com os do
+// servidor; se qualquer linha divergir, limpa o registro da chave e apaga os
+// .partN em disco para a transferência recomeçar com metadados atuais.
 func dropStaleParts(ctx context.Context, database *sql.DB, key, dest string, parts []providers.PartRange, etag, lastModified string) error {
 	if database == nil {
 		return nil
@@ -257,7 +247,8 @@ func clearParts(ctx context.Context, database *sql.DB, key string) {
 	_, _ = database.ExecContext(ctx, `DELETE FROM direct_http_parts WHERE download_key = ?`, key)
 }
 
-// sumParts (10 linhas) implementa sumParts (10 linhas) no pacote engine, conforme o contrato de parts.go.
+// sumParts soma os tamanhos dos arquivos .partN existentes no disco e ignora
+// partes ainda ausentes ou diretórios, devolvendo o total já baixado.
 func sumParts(dest string, parts []providers.PartRange) uint64 {
 	var total uint64
 	for _, part := range parts {

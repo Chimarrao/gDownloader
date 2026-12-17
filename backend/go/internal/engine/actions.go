@@ -155,7 +155,10 @@ func torRequiredMessage(enabled bool) string {
 	return "Tor obrigatório: desativado para este download"
 }
 
-// restart (42 linhas) implementa restart (42 linhas) no pacote engine, conforme o contrato de actions.go.
+// restart reabre um download encerrado ou pausado para a fila. Recusa item em
+// andamento com 409; quando pedido, apaga o final e artefatos temporários e
+// zera os bytes, senão mantém o parcial para retomar. Limpa erro, contagem de
+// tentativas e conclusão antes de gravar e acordar o agendador.
 func (s *Service) restart(id string, deleteExisting, resetProgress bool) error {
 	s.mu.Lock()
 	item := s.items[id]
@@ -199,7 +202,8 @@ func (s *Service) restart(id string, deleteExisting, resetProgress bool) error {
 	return nil
 }
 
-// update (12 linhas) implementa update (12 linhas) no pacote engine, conforme o contrato de actions.go.
+// update aplica uma alteração no item sob o mutex, tira um snapshot e grava
+// com persist, que registra o evento, publica o estado e mantém a linha em dia.
 func (s *Service) update(id string, change func(*Item), kind, message string) error {
 	s.mu.Lock()
 	item := s.items[id]
@@ -213,7 +217,8 @@ func (s *Service) update(id string, change func(*Item), kind, message string) er
 	return s.persist(id, snapshot, snapshot.Status, kind, message)
 }
 
-// take (14 linhas) implementa take (14 linhas) no pacote engine, conforme o contrato de actions.go.
+// take valida com allow e só então remove o item da memória, devolvendo o
+// destino para quem chama limpar arquivos depois de soltar o mutex.
 func (s *Service) take(id string, allow func(*Item) error) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -229,7 +234,8 @@ func (s *Service) take(id string, allow func(*Item) error) (string, error) {
 	return dest, nil
 }
 
-// persist (8 linhas) implementa persist (8 linhas) no pacote engine, conforme o contrato de actions.go.
+// persist salva o snapshot no SQLite e, na sequência, registra o evento e
+// publica o status; falha na gravação interrompe antes dos efeitos colaterais.
 func (s *Service) persist(id string, item Item, status, kind, message string) error {
 	if err := Save(context.Background(), s.db, item); err != nil {
 		return err
@@ -243,7 +249,8 @@ func (s *Service) record(id, kind, message string) {
 	_ = insertEvent(context.Background(), s.db, id, kind, message)
 }
 
-// waitIdle (12 linhas) implementa waitIdle (12 linhas) no pacote engine, conforme o contrato de actions.go.
+// waitIdle espera até 3s a goroutine de run soltar a marca de running depois
+// de uma pausa, para retomar sem sobrepor duas tentativas do mesmo item.
 func (s *Service) waitIdle(id string) {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -257,7 +264,8 @@ func (s *Service) waitIdle(id string) {
 	}
 }
 
-// seed (13 linhas) implementa seed (13 linhas) no pacote engine, conforme o contrato de actions.go.
+// seed coloca na memória um item restaurado do banco, completando status
+// pendente e data de criação quando a linha antiga não os trazia, e persiste.
 func (s *Service) seed(item Item) {
 	if item.Status == "" {
 		item.Status = "pending"

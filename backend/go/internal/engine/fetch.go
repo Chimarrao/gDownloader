@@ -26,17 +26,9 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 	if info, err := os.Stat(dest); err == nil {
 		already = uint64(info.Size())
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	req, err := newFetchRequest(ctx, rawURL, headers, already)
 	if err != nil {
-		return already, fmt.Errorf("montar pedido: %w", err)
-	}
-	for key, values := range headers {
-		for _, value := range values {
-			req.Header.Add(key, value)
-		}
-	}
-	if already > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", already))
+		return already, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -47,14 +39,60 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 		return already, nil
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 240))
-		text := strings.TrimSpace(string(snippet))
-		if strings.HasPrefix(text, "RATE_LIMIT:") || strings.HasPrefix(text, "CAPTCHA_REQUIRED:") || strings.HasPrefix(text, "PREMIUM_REQUIRED:") || strings.HasPrefix(text, "REMOVED:") {
-			return already, fmt.Errorf("%s", text)
-		}
-		return already, fmt.Errorf("servidor respondeu %s", resp.Status)
+		return already, responseStatusError(resp)
 	}
 
+	file, start, err := openFetchFile(dest, resp, already)
+	if err != nil {
+		return start, err
+	}
+	defer file.Close()
+
+	total := fetchTotal(resp, start)
+	done, err := copyFetchBody(file, resp.Body, dest, start, total, onProgress, pace)
+	if err != nil {
+		return done, err
+	}
+	if onProgress != nil {
+		onProgress(done, total)
+	}
+	return done, nil
+}
+
+// newFetchRequest monta o GET com os cabeçalhos do provider e, quando já há
+// bytes no disco, adiciona Range aberto para o servidor continuar dali.
+func newFetchRequest(ctx context.Context, rawURL string, headers http.Header, already uint64) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("montar pedido: %w", err)
+	}
+	for key, values := range headers {
+		for _, value := range values {
+			req.Header.Add(key, value)
+		}
+	}
+	if already > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", already))
+	}
+	return req, nil
+}
+
+// responseStatusError lê até 240 bytes do corpo de erro: mensagens especiais
+// (RATE_LIMIT, CAPTCHA_REQUIRED, PREMIUM_REQUIRED, REMOVED) são repassadas como
+// estão para o classificador de falhas; o resto vira o status HTTP.
+func responseStatusError(resp *http.Response) error {
+	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 240))
+	text := strings.TrimSpace(string(snippet))
+	if strings.HasPrefix(text, "RATE_LIMIT:") || strings.HasPrefix(text, "CAPTCHA_REQUIRED:") || strings.HasPrefix(text, "PREMIUM_REQUIRED:") || strings.HasPrefix(text, "REMOVED:") {
+		return fmt.Errorf("%s", text)
+	}
+	return fmt.Errorf("servidor respondeu %s", resp.Status)
+}
+
+// openFetchFile abre dest no modo append para 206 (retomada) ou truncando para
+// 200; devolve o already ajustado (0 quando o servidor ignorou o Range) para o
+// cálculo do total e para o valor de retorno em caso de falha de abertura.
+func openFetchFile(dest string, resp *http.Response, already uint64) (*os.File, uint64, error) {
 	flags := os.O_CREATE | os.O_WRONLY
 	if resp.StatusCode == http.StatusPartialContent {
 		flags |= os.O_APPEND
@@ -64,24 +102,34 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 	}
 	file, err := os.OpenFile(dest, flags, 0o644)
 	if err != nil {
-		return already, fmt.Errorf("abrir %s: %w", dest, err)
+		return nil, already, fmt.Errorf("abrir %s: %w", dest, err)
 	}
-	defer file.Close()
+	return file, already, nil
+}
 
-	total := already
+// fetchTotal calcula o total de bytes do arquivo: em 206 usa o Content-Range
+// (ou o já existente) e em 200 usa Content-Length quando presente.
+func fetchTotal(resp *http.Response, already uint64) uint64 {
 	if resp.StatusCode == http.StatusPartialContent {
 		if n := totalFromContentRange(resp.Header.Get("Content-Range")); n > 0 {
-			total = n
+			return n
 		}
-	} else if resp.ContentLength > 0 {
-		total = uint64(resp.ContentLength)
+		return already
 	}
+	if resp.ContentLength > 0 {
+		return uint64(resp.ContentLength)
+	}
+	return already
+}
 
+// copyFetchBody copia o corpo em blocos de 32 KiB, aplicando pace a cada bloco
+// e reportando progresso no máximo a cada 100 ms; erros preservam a mensagem
+// de gravação/leitura usada pelo retry.
+func copyFetchBody(file *os.File, body io.Reader, dest string, done, total uint64, onProgress ProgressFunc, pace func(uint64)) (uint64, error) {
 	buf := make([]byte, 32*1024)
-	done := already
 	lastReport := time.Now()
 	for {
-		n, readErr := resp.Body.Read(buf)
+		n, readErr := body.Read(buf)
 		if n > 0 {
 			if _, err := file.Write(buf[:n]); err != nil {
 				return done, fmt.Errorf("gravar %s: %w", dest, err)
@@ -96,19 +144,16 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 			}
 		}
 		if readErr == io.EOF {
-			break
+			return done, nil
 		}
 		if readErr != nil {
 			return done, fmt.Errorf("ler corpo: %w", readErr)
 		}
 	}
-	if onProgress != nil {
-		onProgress(done, total)
-	}
-	return done, nil
 }
 
-// totalFromContentRange (11 linhas) implementa totalFromContentRange (11 linhas) no pacote engine, conforme o contrato de fetch.go.
+// totalFromContentRange lê o total depois da barra em Content-Range
+// (ex.: "bytes 100-199/1000") e devolve 0 se o cabeçalho não tiver esse formato.
 func totalFromContentRange(header string) uint64 {
 	parts := strings.Split(header, "/")
 	if len(parts) != 2 {

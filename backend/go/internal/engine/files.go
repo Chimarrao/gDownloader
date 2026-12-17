@@ -36,6 +36,15 @@ func (s *Service) Move(id, destDir string) error {
 	if newPath == oldPath {
 		return nil
 	}
+	if err := s.relocateDownload(id, oldPath, newPath, destDir, active); err != nil {
+		return err
+	}
+	return s.updateMovedItem(id, newPath, destDir, active)
+}
+
+// relocateDownload pausa e espera a transferência terminar quando o item está
+// ativo, cria a pasta de destino e move o arquivo principal e suas partes.
+func (s *Service) relocateDownload(id, oldPath, newPath, destDir string, active bool) error {
 	if active {
 		if err := s.Pause(id); err != nil {
 			return err
@@ -48,6 +57,13 @@ func (s *Service) Move(id, destDir string) error {
 	if err := moveDownloadFiles(oldPath, newPath); err != nil {
 		return fail(500, "Falha ao mover o arquivo: "+err.Error())
 	}
+	return nil
+}
+
+// updateMovedItem grava o novo dest_path no item ainda existente, rebaixa um
+// item ativo para pending com taxas zeradas, persiste o snapshot e registra o
+// evento; item ativo volta ao agendador para retomar na pasta nova.
+func (s *Service) updateMovedItem(id, newPath, destDir string, active bool) error {
 	s.mu.Lock()
 	current := s.items[id]
 	if current == nil {
@@ -72,7 +88,9 @@ func (s *Service) Move(id, destDir string) error {
 	return nil
 }
 
-// cleanupTempArtifacts (19 linhas) implementa cleanupTempArtifacts (19 linhas) no pacote engine, conforme o contrato de files.go.
+// cleanupTempArtifacts apaga os temporários de um download: o marcador .merging,
+// a árvore .parts e os irmãos cujo nome começa com o basename de dest seguido
+// de ".part"; falhas de leitura ou remoção são ignoradas de propósito.
 func cleanupTempArtifacts(dest string) {
 	_ = os.Remove(dest + ".merging")
 	_ = os.RemoveAll(dest + ".parts")
@@ -93,7 +111,8 @@ func cleanupTempArtifacts(dest string) {
 	}
 }
 
-// removeFinalFile (11 linhas) implementa removeFinalFile (11 linhas) no pacote engine, conforme o contrato de files.go.
+// removeFinalFile apaga o arquivo ou diretório final em dest; se o caminho
+// não existir (ou o stat falhar), não faz nada.
 func removeFinalFile(dest string) {
 	info, err := os.Stat(dest)
 	if err != nil {
@@ -106,7 +125,9 @@ func removeFinalFile(dest string) {
 	_ = os.Remove(dest)
 }
 
-// deleteArtifacts (16 linhas) implementa deleteArtifacts (16 linhas) no pacote engine, conforme o contrato de files.go.
+// deleteArtifacts apaga dest quando preserve é false: RemoveAll para pasta e
+// Remove para arquivo, tratando caminho inexistente como sucesso. O parâmetro
+// booleano não é usado aqui; quem decide preservar é o chamador.
 func deleteArtifacts(dest string, _ bool, preserve bool) error {
 	if preserve {
 		return nil
@@ -124,7 +145,9 @@ func deleteArtifacts(dest string, _ bool, preserve bool) error {
 	return os.Remove(dest)
 }
 
-// moveDownloadFiles (26 linhas) implementa moveDownloadFiles (26 linhas) no pacote engine, conforme o contrato de files.go.
+// moveDownloadFiles procura em parent o arquivo base e os irmãos base.part*
+// (ignorando diretórios) e move cada um para newParent/newBase com o mesmo
+// sufixo; erro ao listar a pasta de origem é ignorado.
 func moveDownloadFiles(oldPath, newPath string) error {
 	base := filepath.Base(oldPath)
 	parent := filepath.Dir(oldPath)
@@ -152,7 +175,9 @@ func moveDownloadFiles(oldPath, newPath string) error {
 	return nil
 }
 
-// moveOneFile (22 linhas) implementa moveOneFile (22 linhas) no pacote engine, conforme o contrato de files.go.
+// moveOneFile tenta os.Rename e, se falhar (ex.: origem e destino em sistemas
+// de arquivos diferentes), copia o conteúdo para o destino e só remove a
+// origem depois de fechar o arquivo de saída com sucesso.
 func moveOneFile(from, to string) error {
 	if err := os.Rename(from, to); err == nil {
 		return nil

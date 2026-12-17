@@ -28,11 +28,28 @@ func (s *Service) groupNew(id string) Item {
 	}
 	keys := groupKeys(item.Provider, item.URL, item.Filename)
 	name := item.Filename
-	var matches []string
-	var packageID string
+	packageID := ""
 	if item.PackageID != nil {
 		packageID = *item.PackageID
 	}
+	matches, packageID := s.collectGroupMatchesLocked(keys, id, packageID)
+	s.mu.Unlock()
+	if len(matches) == 0 {
+		return *item
+	}
+	ids := append(matches, id)
+	if packageID == "" {
+		packageID = s.createGroupPackage(name)
+	}
+	s.assignGroupPackage(ids, packageID)
+	return s.groupedItem(id)
+}
+
+// collectGroupMatchesLocked percorre s.items sob s.mu procurando outros ids
+// com alguma chave de grupo em comum; aproveita um PackageID já existente de
+// qualquer membro quando o item ainda não tem um.
+func (s *Service) collectGroupMatchesLocked(keys []string, id, packageID string) ([]string, string) {
+	var matches []string
 	for _, other := range s.items {
 		if other.ID == id || !sharesGroup(keys, groupKeys(other.Provider, other.URL, other.Filename)) {
 			continue
@@ -42,18 +59,24 @@ func (s *Service) groupNew(id string) Item {
 			packageID = *other.PackageID
 		}
 	}
-	s.mu.Unlock()
-	if len(matches) == 0 {
-		return *item
-	}
-	if packageID == "" {
-		packageID = uuid.NewString()
-		_, _ = s.db.ExecContext(context.Background(), `
-			INSERT INTO packages (id, name, color, comment, dest_dir_override, priority, created_at)
-			VALUES (?, ?, '#7c6fff', NULL, NULL, 0, ?)`,
-			packageID, name, nowUnix())
-	}
-	ids := append(matches, id)
+	return matches, packageID
+}
+
+// createGroupPackage cria uma linha em packages com a cor padrão e devolve o
+// uuid usado também nos downloads; falha de banco é ignorada como no Rust.
+func (s *Service) createGroupPackage(name string) string {
+	packageID := uuid.NewString()
+	_, _ = s.db.ExecContext(context.Background(), `
+		INSERT INTO packages (id, name, color, comment, dest_dir_override, priority, created_at)
+		VALUES (?, ?, '#7c6fff', NULL, NULL, 0, ?)`,
+		packageID, name, nowUnix())
+	return packageID
+}
+
+// assignGroupPackage aponta os itens em memória para packageID e atualiza a
+// coluna package_id de cada linha no SQLite; a gravação em disco ocorre fora
+// de s.mu para não segurar o lock durante I/O.
+func (s *Service) assignGroupPackage(ids []string, packageID string) {
 	s.mu.Lock()
 	for _, memberID := range ids {
 		if member := s.items[memberID]; member != nil {
@@ -66,6 +89,11 @@ func (s *Service) groupNew(id string) Item {
 		_, _ = s.db.ExecContext(context.Background(),
 			`UPDATE downloads SET package_id = ? WHERE id = ?`, packageID, memberID)
 	}
+}
+
+// groupedItem devolve uma cópia do item atualizado ou Item{} se ele já tiver
+// sido removido durante o agrupamento.
+func (s *Service) groupedItem(id string) Item {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if current := s.items[id]; current != nil {
@@ -82,7 +110,8 @@ func groupKeys(provider, rawURL, filename string) []string {
 	return keys
 }
 
-// sourceGroupKey (9 linhas) implementa sourceGroupKey (9 linhas) no pacote engine, conforme o contrato de group.go.
+// sourceGroupKey identifica a origem do download como provider::URL sem
+// fragmento, para reconhecer o mesmo link com ângulos/âncoras diferentes.
 func sourceGroupKey(provider, rawURL string) string {
 	page := rawURL
 	if cut := len(page); cut > 0 {
@@ -93,7 +122,8 @@ func sourceGroupKey(provider, rawURL string) string {
 	return providers.ProviderID(provider) + "::" + trimSpace(page)
 }
 
-// archivePartBase (16 linhas) implementa archivePartBase (16 linhas) no pacote engine, conforme o contrato de group.go.
+// archivePartBase reduz nomes de conjuntos de arquivos (.partN.rar/.zip/.7z,
+// .r00, .z01 e .001) a uma chave base comum; vazio quando não é parte de um.
 func archivePartBase(filename string) string {
 	lower := lowerASCII(filename)
 	if m := archivePartPattern.FindStringSubmatch(lower); m != nil {
@@ -111,7 +141,8 @@ func archivePartBase(filename string) string {
 	return ""
 }
 
-// sharesGroup (10 linhas) implementa sharesGroup (10 linhas) no pacote engine, conforme o contrato de group.go.
+// sharesGroup informa se as duas listas de chaves têm pelo menos um valor em
+// comum, base do agrupamento por origem ou por conjunto de arquivos.
 func sharesGroup(left, right []string) bool {
 	for _, key := range left {
 		for _, other := range right {
@@ -123,7 +154,8 @@ func sharesGroup(left, right []string) bool {
 	return false
 }
 
-// indexByte (8 linhas) implementa indexByte (8 linhas) no pacote engine, conforme o contrato de group.go.
+// indexByte devolve o índice da primeira ocorrência de ch em value ou -1;
+// equivale a strings.IndexByte, mantendo o comportamento da porta do Rust.
 func indexByte(value string, ch byte) int {
 	for i := 0; i < len(value); i++ {
 		if value[i] == ch {
@@ -133,7 +165,8 @@ func indexByte(value string, ch byte) int {
 	return -1
 }
 
-// trimSpace (10 linhas) implementa trimSpace (10 linhas) no pacote engine, conforme o contrato de group.go.
+// trimSpace corta espaços, tabs e quebras de linha nas duas pontas; não trata
+// outros caracteres Unicode, diferente de strings.TrimSpace.
 func trimSpace(value string) string {
 	start, end := 0, len(value)
 	for start < end && (value[start] == ' ' || value[start] == '\t' || value[start] == '\n') {
@@ -145,7 +178,8 @@ func trimSpace(value string) string {
 	return value[start:end]
 }
 
-// lowerASCII (9 linhas) implementa lowerASCII (9 linhas) no pacote engine, conforme o contrato de group.go.
+// lowerASCII converte apenas letras A-Z em a-z e preserva os demais bytes
+// (inclusive acentos), como o to_ascii_lowercase usado no agrupamento.
 func lowerASCII(value string) string {
 	buf := []byte(value)
 	for i, ch := range buf {

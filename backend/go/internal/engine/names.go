@@ -7,7 +7,9 @@ import (
 	"gdownloader-go/internal/ws"
 )
 
-// publish (9 linhas) implementa publish (9 linhas) no pacote engine, conforme o contrato de names.go.
+// publish entrega o evento ao consumidor interno da fila sem bloquear quando
+// o buffer está cheio e espelha no hub global /ws, que pode estar ausente nos
+// testes; é o mesmo payload enviado ao Rust.
 func (s *Service) publish(event Event) {
 	select {
 	case s.events <- event:
@@ -18,7 +20,9 @@ func (s *Service) publish(event Event) {
 	ws.Broadcast(event)
 }
 
-// filenameFromRequest (14 linhas) implementa filenameFromRequest (14 linhas) no pacote engine, conforme o contrato de names.go.
+// filenameFromRequest usa o nome explícito do pedido; sem ele, pega o último
+// segmento do caminho da URL e cai em "arquivo" quando a URL é inválida ou o
+// caminho não tem nome útil.
 func filenameFromRequest(req AddRequest) string {
 	if req.Filename != nil && *req.Filename != "" {
 		return *req.Filename

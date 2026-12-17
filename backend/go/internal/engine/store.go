@@ -7,28 +7,10 @@ import (
 	"time"
 )
 
-// Save grava o item no SQLite compartilhado com o Rust.
-// package_id não entra no UPDATE de propósito: o assign do pacote grava
-// essa coluna por outro caminho e um snapshot de progresso não pode apagá-la.
-// request_headers também fica só na memória: o Rust não tem coluna para ele.
-func Save(ctx context.Context, database *sql.DB, item Item) error {
-	children, err := encodeJSON(item.Children)
-	if err != nil {
-		return fmt.Errorf("gravar filhos do download %s: %w", item.ID, err)
-	}
-	selected, err := encodeJSON(item.SelectedChildren)
-	if err != nil {
-		return fmt.Errorf("gravar seleção do download %s: %w", item.ID, err)
-	}
-	hash, err := encodeJSON(item.ExpectedHash)
-	if err != nil {
-		return fmt.Errorf("gravar hash do download %s: %w", item.ID, err)
-	}
-	route, err := encodeJSON(item.NetworkRoute)
-	if err != nil {
-		return fmt.Errorf("gravar rota do download %s: %w", item.ID, err)
-	}
-	_, err = database.ExecContext(ctx, `
+// saveDownloadSQL insere o download completo e, quando o id já existe, atualiza
+// todos os campos que o motor Go controla; package_id e request_headers ficam
+// de fora do UPDATE de propósito para um snapshot de progresso não apagá-los.
+const saveDownloadSQL = `
 		INSERT INTO downloads (
 			id, url, provider, identity_key, filename, dest_path, size, bytes_downloaded,
 			status, is_folder, children_json, max_retries, speed_limit_kib, parallel_parts,
@@ -75,7 +57,18 @@ func Save(ctx context.Context, database *sql.DB, item Item) error {
 			thumbnail_data = excluded.thumbnail_data,
 			channel_name = excluded.channel_name,
 			channel_thumbnail_url = excluded.channel_thumbnail_url,
-			updated_at = excluded.updated_at`,
+			updated_at = excluded.updated_at`
+
+// Save grava o item no SQLite compartilhado com o Rust.
+// package_id não entra no UPDATE de propósito: o assign do pacote grava
+// essa coluna por outro caminho e um snapshot de progresso não pode apagá-la.
+// request_headers também fica só na memória: o Rust não tem coluna para ele.
+func Save(ctx context.Context, database *sql.DB, item Item) error {
+	children, selected, hash, route, err := encodeSaveFields(item)
+	if err != nil {
+		return err
+	}
+	_, err = database.ExecContext(ctx, saveDownloadSQL,
 		item.ID, item.URL, item.Provider, item.IdentityKey, item.Filename, item.DestPath,
 		item.Size, item.BytesDownloaded, item.Status, boolInt(item.IsFolder), children,
 		item.MaxRetries, item.SpeedLimitKib, item.ParallelParts, selected, hash, item.Error,
@@ -89,6 +82,24 @@ func Save(ctx context.Context, database *sql.DB, item Item) error {
 		return fmt.Errorf("gravar download %s: %w", item.ID, err)
 	}
 	return nil
+}
+
+// encodeSaveFields serializa os quatro campos JSON do download (filhos, seleção,
+// hash e rota) para texto ou NULL; falha identifica o campo e o download.
+func encodeSaveFields(item Item) (children, selected, hash, route any, err error) {
+	if children, err = encodeJSON(item.Children); err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("gravar filhos do download %s: %w", item.ID, err)
+	}
+	if selected, err = encodeJSON(item.SelectedChildren); err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("gravar seleção do download %s: %w", item.ID, err)
+	}
+	if hash, err = encodeJSON(item.ExpectedHash); err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("gravar hash do download %s: %w", item.ID, err)
+	}
+	if route, err = encodeJSON(item.NetworkRoute); err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("gravar rota do download %s: %w", item.ID, err)
+	}
+	return children, selected, hash, route, nil
 }
 
 func boolInt(value bool) int {
@@ -112,7 +123,8 @@ func (s *Service) Log(id string) ([]LogEntry, error) {
 	return listEvents(context.Background(), s.db, id, 80)
 }
 
-// DeleteItem apaga item.
+// DeleteItem remove definitivamente a linha do download no SQLite pelo id,
+// sem tocar nos arquivos do disco; usado após tirar o item da fila em memória.
 func DeleteItem(ctx context.Context, database *sql.DB, id string) error {
 	if _, err := database.ExecContext(ctx, `DELETE FROM downloads WHERE id = ?`, id); err != nil {
 		return fmt.Errorf("apagar download %s: %w", id, err)
@@ -120,7 +132,9 @@ func DeleteItem(ctx context.Context, database *sql.DB, id string) error {
 	return nil
 }
 
-// deleteFinished (11 linhas) implementa deleteFinished (11 linhas) no pacote engine, conforme o contrato de store.go.
+// deleteFinished limpa do banco os downloads complete e os estados terminais
+// (cancelled, error, corrupted, disk_full) sem progresso retomável: bytes
+// baixados zero ou arquivo já inteiro em disco.
 func deleteFinished(ctx context.Context, database *sql.DB) error {
 	_, err := database.ExecContext(ctx, `
 		DELETE FROM downloads
@@ -133,7 +147,8 @@ func deleteFinished(ctx context.Context, database *sql.DB) error {
 	return nil
 }
 
-// insertEvent (10 linhas) implementa insertEvent (10 linhas) no pacote engine, conforme o contrato de store.go.
+// insertEvent registra uma linha em download_events com o tipo, mensagem e
+// horário atual; erro inclui o id do download para facilitar o diagnóstico.
 func insertEvent(ctx context.Context, database *sql.DB, id, kind, message string) error {
 	_, err := database.ExecContext(ctx,
 		`INSERT INTO download_events (download_id, kind, message, created_at) VALUES (?, ?, ?, ?)`,
@@ -145,7 +160,8 @@ func insertEvent(ctx context.Context, database *sql.DB, id, kind, message string
 	return nil
 }
 
-// listEvents (27 linhas) implementa listEvents (27 linhas) no pacote engine, conforme o contrato de store.go.
+// listEvents consulta até limit eventos do download em ordem decrescente de
+// created_at e id; límites fora de 1..200 viram 80 como na rota do Rust.
 func listEvents(ctx context.Context, database *sql.DB, id string, limit int) ([]LogEntry, error) {
 	if limit < 1 || limit > 200 {
 		limit = 80

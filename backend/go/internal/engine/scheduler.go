@@ -27,7 +27,9 @@ func (s *Service) schedule() {
 	}
 }
 
-// noteTorWaitLocked (27 linhas) implementa noteTorWaitLocked (27 linhas) no pacote engine, conforme o contrato de scheduler.go.
+// noteTorWaitLocked marca os pendentes que exigem Tor sem porta com o texto e
+// o tipo tor_required, e retira essa marca quando a espera acabou; devolve as
+// cópias alteradas para gravar fora do lock. Roda com s.mu preso.
 func (s *Service) noteTorWaitLocked() []Item {
 	var changed []Item
 	for _, item := range s.items {
@@ -56,7 +58,10 @@ func (s *Service) noteTorWaitLocked() []Item {
 	return changed
 }
 
-// selectPendingLocked (47 linhas) implementa selectPendingLocked (47 linhas) no pacote engine, conforme o contrato de scheduler.go.
+// selectPendingLocked escolhe os IDs que ocupam as vagas livres (máximo menos
+// ativos): maior prioridade primeiro, depois o provider com menos downloads
+// ativos e, por fim, o mais antigo. Ignora quem já roda e quem exige Tor sem
+// porta. Roda com s.mu preso e devolve no máximo o número de vagas.
 func (s *Service) selectPendingLocked() []string {
 	slots := s.maxActive - s.activeCountLocked()
 	if slots < 1 {
@@ -148,7 +153,8 @@ func (s *Service) claimLocked(id string) (bool, Item, bool) {
 	return true, *item, true
 }
 
-// activeCountLocked (9 linhas) implementa activeCountLocked (9 linhas) no pacote engine, conforme o contrato de scheduler.go.
+// activeCountLocked conta downloads baixando ou verificando para comparar com
+// o máximo permitido; precisa de s.mu preso.
 func (s *Service) activeCountLocked() int {
 	count := 0
 	for _, item := range s.items {

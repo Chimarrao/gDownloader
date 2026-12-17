@@ -28,7 +28,8 @@ func (s *Service) Restore(ctx context.Context) error {
 	return nil
 }
 
-// ownedNames (9 linhas) implementa ownedNames (9 linhas) no pacote engine, conforme o contrato de restore.go.
+// ownedNames copia sob o mutex os nomes dos providers assumidos por este motor
+// para filtrar a consulta de restauração sem manter o lock durante o SQLite.
 func (s *Service) ownedNames() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

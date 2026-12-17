@@ -51,7 +51,7 @@ Este guia explica, com comparações com PHP, os conceitos de Go usados no
 | --- | --- | --- |
 | `main.go` | Sobe o processo Go: abre SQLite, migra, cria a porta de entrada, o motor e as rotas. | `main()` |
 | `internal/front` | Porta de entrada pública. Atende o que é do Go e repassa o resto ao Rust. `legacy.go` é o repasse; `downloads.go` decide o dono de `/downloads`; `known_urls.go` soma `known-urls` dos dois backends; `routes.go` decide `/file-info`; `enable.go` liga o motor. | `front.New`, `RegisterDownloads` |
-| `internal/engine` | Fila e motor de download em Go: Add, Pause/Resume, agendador, partes paralelas, retry, captcha, Tor, hash, restore. | `service.go`, `handler.go`, `parts.go`, `scheduler.go` |
+| `internal/engine` | Fila e motor de download em Go: Add, Pause/Resume, agendador, partes paralelas, retry, captcha, Tor, hash, restore. | `service.go`, `finish.go`, `handler.go`, `parts.go`, `probe.go`, `scheduler.go` |
 | `internal/providers` | Um arquivo por site: detecção (host + formato), file-info e resolução do link. `handler.go` atende `/providers`, `/detect`, `/file-info`. | `detection.go`, `handler.go`, `<host>.go` |
 | `internal/ws` | WebSocket `/ws`: eventos do motor Go + relay dos eventos do Rust. | `handler.go` |
 | `internal/db` | Acesso ao SQLite compartilhado (config, histórico, cache, fila). | `doc.go`, `open.go` |
@@ -96,7 +96,7 @@ Este guia explica, com comparações com PHP, os conceitos de Go usados no
 
 ## Estado da padronização (Etapa 3)
 
-O placar `go run ./cmd/readability -detail 0` está em **303 violações**:
-R1/R2/R3/R6/R7/R8/R9 zeradas; restam **32 funções com mais de 50 linhas (R4)**,
-**11 arquivos com mais de 300 linhas (R5)** e **260 comentários de enchimento (R10)**.
-O próximo pacote é `internal/engine`, seguindo a ordem do prompt de retomada.
+O placar `go run ./cmd/readability -detail 0` está em **229 violações**:
+R1/R2/R3/R6/R7/R8/R9 zeradas; restam **22 funções com mais de 50 linhas (R4)**,
+**10 arquivos com mais de 300 linhas (R5)** e **197 comentários de enchimento (R10)**.
+O próximo pacote é `internal/providers`, seguindo a ordem do prompt de retomada.
