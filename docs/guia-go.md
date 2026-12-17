@@ -62,7 +62,8 @@ Este guia explica, com comparações com PHP, os conceitos de Go usados no
 | `internal/history`, `links`, `packages`, `stats`, `system`, `health`, `capturestate`, `archivepasswords`, `hashverify`, `integrity`, `reconnect`, `proxyintercept` | Rotas e utilidades migradas (histórico, containers, pacotes, estatísticas, discos, saúde, captura, senhas, hash, integridade, reconnect, proxy). | `handler.go` ou arquivo principal de cada um |
 | `internal/onedriveengine` | Motor OneDrive/SharePoint em Go (bootstrap com cookie anônimo, API OData, download com Range). | `client.go`, `job.go`, `download.go`, `handler.go` |
 | `internal/pcloudengine` | Motor pCloud em Go (publinkData, API de download e Range). | `client.go`, `job.go`, `download.go`, `handler.go` |
-| `internal/torrentengine`, `torrentapi` | Suporte a torrents (exclusivo do Go). | `engine.go` |
+| `internal/torrentengine` | Motor BitTorrent em Go: client direto, client isolado por Tor (kill switch), persistência SQLite e sampler de taxas. | `client.go`, `engine.go`, `status.go`, `persist.go`, `sampler.go`, `actions.go` |
+| `internal/torrentapi` | Rotas `/torrents/*` sobre o motor BitTorrent. | `handler.go` |
 | `cmd/readability` | Placar de legibilidade do código Go. | `main.go` |
 
 ## 3) Caminho de `POST /downloads` até o banco
@@ -95,7 +96,7 @@ Este guia explica, com comparações com PHP, os conceitos de Go usados no
 
 ## Estado da padronização (Etapa 3)
 
-O placar `go run ./cmd/readability -detail 0` está em **330 violações**:
-R1/R2/R3/R6/R7/R8/R9 zeradas; restam **36 funções com mais de 50 linhas (R4)**,
-**12 arquivos com mais de 300 linhas (R5)** e **282 comentários de enchimento (R10)**.
-O próximo pacote é `internal/torrentengine`, seguindo a ordem do prompt de retomada.
+O placar `go run ./cmd/readability -detail 0` está em **303 violações**:
+R1/R2/R3/R6/R7/R8/R9 zeradas; restam **32 funções com mais de 50 linhas (R4)**,
+**11 arquivos com mais de 300 linhas (R5)** e **260 comentários de enchimento (R10)**.
+O próximo pacote é `internal/engine`, seguindo a ordem do prompt de retomada.

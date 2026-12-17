@@ -54,21 +54,20 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-17, HEAD e801ab8; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-17, HEAD c70c798; NÃO edite à mão)
 
-PLACAR DE LEGIBILIDADE: TOTAL 330 violações (meta: 0)
-  R4: 36
-  R5: 12
-  R10: 282
+PLACAR DE LEGIBILIDADE: TOTAL 303 violações (meta: 0)
+  R4: 32
+  R5: 11
+  R10: 260
 
 Pacotes com violações (do pior para o melhor):
    226  internal/providers  (R4=21, R5=9, R10=196)
     74  internal/engine  (R4=10, R5=1, R10=63)
-    27  internal/torrentengine  (R4=4, R5=1, R10=22)
      3  .  (R4=1, R5=1, R10=1)
 
-Pacotes JÁ padronizados, com zero violações (24):
-  cmd/readability, internal/archivepasswords, internal/captcha, internal/capturestate, internal/config, internal/contract, internal/db, internal/front, internal/hashverify, internal/health, internal/history, internal/integrity, internal/links, internal/migrations, internal/models, internal/onedriveengine, internal/packages, internal/pcloudengine, internal/proxyintercept, internal/reconnect, internal/stats, internal/system, internal/torrentapi, internal/ws
+Pacotes JÁ padronizados, com zero violações (25):
+  cmd/readability, internal/archivepasswords, internal/captcha, internal/capturestate, internal/config, internal/contract, internal/db, internal/front, internal/hashverify, internal/health, internal/history, internal/integrity, internal/links, internal/migrations, internal/models, internal/onedriveengine, internal/packages, internal/pcloudengine, internal/proxyintercept, internal/reconnect, internal/stats, internal/system, internal/torrentapi, internal/torrentengine, internal/ws
 
 PRÓXIMO PASSO: o primeiro pacote da ordem "PENDENTE ➊" da §0 que ainda aparece na lista acima.
 <!-- /AUTO:PLACAR -->
