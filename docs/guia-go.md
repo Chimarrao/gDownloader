@@ -54,7 +54,8 @@ Este guia explica, com comparações com PHP, os conceitos de Go usados no
 | `internal/engine` | Fila e motor de download em Go: Add, Pause/Resume, agendador, partes paralelas, retry, captcha, Tor, hash, restore. | `service.go`, `handler.go`, `parts.go`, `scheduler.go` |
 | `internal/providers` | Um arquivo por site: detecção (host + formato), file-info e resolução do link. `handler.go` atende `/providers`, `/detect`, `/file-info`. | `detection.go`, `handler.go`, `<host>.go` |
 | `internal/ws` | WebSocket `/ws`: eventos do motor Go + relay dos eventos do Rust. | `handler.go` |
-| `internal/db` | Acesso ao SQLite compartilhado (config, histórico, cache, fila). | `db.go` |
+| `internal/db` | Acesso ao SQLite compartilhado (config, histórico, cache, fila). | `doc.go`, `open.go` |
+| `internal/models` | Structs JSON da API: `download.go`, `settings.go`, `records.go`. | `Download`, `PublicSettings`, `FileInfo` |
 | `internal/migrations` | Cria/atualiza tabelas (idempotente, compartilhado com o Rust). | `migrations.go` |
 | `internal/config` | Rotas `/config/*` (leituras/escritas, Tor runtime). | `handler.go` |
 | `internal/captcha` | Página de captcha e encaminhamento do token. | `handler.go` |
@@ -93,7 +94,7 @@ Este guia explica, com comparações com PHP, os conceitos de Go usados no
 
 ## Estado da padronização (Etapa 3)
 
-O placar `go run ./cmd/readability -detail 0` está em **370 violações**:
+O placar `go run ./cmd/readability -detail 0` está em **369 violações**:
 R1/R2/R3/R6/R7/R8/R9 zeradas; restam **40 funções com mais de 50 linhas (R4)**,
-**16 arquivos com mais de 300 linhas (R5)** e **314 comentários de enchimento (R10)**.
-O próximo pacote é `internal/models`, seguindo a ordem do prompt de retomada.
+**15 arquivos com mais de 300 linhas (R5)** e **314 comentários de enchimento (R10)**.
+O próximo pacote é `internal/proxyintercept`, seguindo a ordem do prompt de retomada.

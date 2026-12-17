@@ -59,11 +59,11 @@ ATENÇÃO (lições das rodadas anteriores):
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-16, HEAD 2676a43; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-16, HEAD f7bc349; NÃO edite à mão)
 
-PLACAR DE LEGIBILIDADE: TOTAL 370 violações (meta: 0)
+PLACAR DE LEGIBILIDADE: TOTAL 369 violações (meta: 0)
   R4: 40
-  R5: 16
+  R5: 15
   R10: 314
 
 Pacotes com violações (do pior para o melhor):
@@ -74,17 +74,16 @@ Pacotes com violações (do pior para o melhor):
     12  internal/pcloudengine  (R4=1, R5=1, R10=10)
     11  internal/onedriveengine  (R4=2, R5=1, R10=8)
      3  .  (R4=1, R5=1, R10=1)
-     1  internal/models  (R5=1)
 
-Pacotes JÁ padronizados, com zero violações (20):
-  cmd/readability, internal/archivepasswords, internal/captcha, internal/capturestate, internal/config, internal/contract, internal/db, internal/front, internal/hashverify, internal/health, internal/history, internal/integrity, internal/links, internal/migrations, internal/packages, internal/reconnect, internal/stats, internal/system, internal/torrentapi, internal/ws
+Pacotes JÁ padronizados, com zero violações (21):
+  cmd/readability, internal/archivepasswords, internal/captcha, internal/capturestate, internal/config, internal/contract, internal/db, internal/front, internal/hashverify, internal/health, internal/history, internal/integrity, internal/links, internal/migrations, internal/models, internal/packages, internal/reconnect, internal/stats, internal/system, internal/torrentapi, internal/ws
 
 PRÓXIMO PASSO: o primeiro pacote da ordem "PENDENTE ➊" da §0 que ainda aparece na lista acima.
 <!-- /AUTO:PLACAR -->
 
 PENDENTE, nesta ordem:
   ➊ ETAPA 3 (continuação), pelo placar acima. Ordem dos pacotes que faltam (do menor ao maior):
-      models, ws, proxyintercept, onedriveengine,
+      proxyintercept, onedriveengine,
       pcloudengine, torrentengine, engine, providers (o maior: um arquivo por vez; ~196 comentários
       de enchimento, 21 funções longas e 9 arquivos longos), e por último main.go (a função main()
       tem 354 linhas e o arquivo 404).
@@ -97,8 +96,8 @@ PENDENTE, nesta ordem:
   ➋ ETAPA 4 — hosts, um por commit, de Rust para Go (§5). Nenhum host foi migrado ainda.
   ➌ FASE FINAL — remover o Rust (§5).
 
-PRÓXIMO PASSO EXATO: pacote `internal/models` (R5=1) — comando do placar dele:
-`cd backend/go && go run ./cmd/readability -detail 40 ./internal/models`. Depois siga a ordem acima.
+PRÓXIMO PASSO EXATO: pacote `internal/proxyintercept` (R10=14, R4=1, R5=1) — comando do placar dele:
+`cd backend/go && go run ./cmd/readability -detail 40 ./internal/proxyintercept`. Depois siga a ordem acima.
 
 
 --------------------------------------------------------------------------------
