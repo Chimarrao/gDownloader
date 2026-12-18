@@ -44,3 +44,6 @@ backend/database/api-downloads.json
 # Gerados a cada execução dos backends / cópias de segurança locais do banco
 backend/database/api-port
 backend/database/*.bak-*
+
+# Pasta de configuração de outra ferramenta de IA
+.commandcode/
