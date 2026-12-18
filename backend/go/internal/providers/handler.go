@@ -1,3 +1,7 @@
+// Package providers é a camada HTTP dos sites de download: lista os sites, detecta de qual
+// site é um link, devolve nome e tamanho de um arquivo (/file-info) e mantém o cache dessas
+// respostas. A lógica de cada site (reconhecer o link, resolver o endereço real) fica em
+// providers/sites; aqui só entram as rotas e o encaixe com o banco.
 package providers
 
 import (
@@ -10,6 +14,7 @@ import (
 
 	"gdownloader-go/internal/db"
 	"gdownloader-go/internal/models"
+	"gdownloader-go/internal/providers/sites"
 )
 
 type urlQuery struct {
@@ -28,83 +33,6 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 // Provider detection helpers — portado de providers/mod.rs detect_provider
 // Simple host-based detection to mirror Rust priority.
-
-// detectProviderName devolve o nome do provider que reconhece a URL, seguindo
-// EXATAMENTE a ordem de detect_provider em backend/rust/src/providers/mod.rs.
-// Cada provider valida host E formato do caminho (a mesma lógica de matches()
-// do Rust); o primeiro que casar vence. Por último, qualquer URL http/https
-// vira "Direct HTTP" (a regra que o Go precisa manter depois de tirar o Rust).
-func detectProviderName(rawURL string) string {
-	if megaMatches(rawURL) {
-		return "Mega"
-	}
-	if (MediaFireProvider{}).Matches(rawURL) {
-		return "MediaFire"
-	}
-	if (DrimeProvider{}).Matches(rawURL) {
-		return "Drime"
-	}
-	if (FichierProvider{}).Matches(rawURL) {
-		return "1Fichier"
-	}
-	if teraboxMatches(rawURL) {
-		return "Terabox"
-	}
-	if (TransferItProvider{}).Matches(rawURL) {
-		return "Transfer.it"
-	}
-	if (SendNowProvider{}).Matches(rawURL) {
-		return "Send.now"
-	}
-	if (ArchiveProvider{}).Matches(rawURL) {
-		return "Internet Archive"
-	}
-	if (YouTubeProvider{}).Matches(rawURL) {
-		return "YouTube"
-	}
-	// O OneDrive de empresa vem antes do SharePoint genérico (como no Rust).
-	if oneDriveBusinessMatches(rawURL) {
-		return "OneDrive"
-	}
-	if (SharePointProvider{}).Matches(rawURL) {
-		return "OneDrive"
-	}
-	if pCloudMatches(rawURL) {
-		return "pCloud"
-	}
-	if (GDriveProvider{}).Matches(rawURL) {
-		return "Google Drive"
-	}
-	if (GofileProvider{}).Matches(rawURL) {
-		return "Gofile"
-	}
-	if (PixelDrainProvider{}).Matches(rawURL) {
-		return "PixelDrain"
-	}
-	if (RapidgatorProvider{}).Matches(rawURL) {
-		return "Rapidgator"
-	}
-	if (BruploadProvider{}).Matches(rawURL) {
-		return "BRUpload"
-	}
-	if (BrfilesProvider{}).Matches(rawURL) {
-		return "BRFiles"
-	}
-	if (MoonDLProvider{}).Matches(rawURL) {
-		return "MoonDL"
-	}
-	if (AkiraboxProvider{}).Matches(rawURL) {
-		return "AkiraBox"
-	}
-	if katfileMatches(rawURL) {
-		return "Katfile"
-	}
-	if (DirectHTTPProvider{}).Matches(rawURL) {
-		return "Direct HTTP"
-	}
-	return ""
-}
-
 // accountStateForProvider (8 linhas) implementa accountStateForProvider (8 linhas) no pacote providers, conforme o contrato de handler.go.
 func accountStateForProvider(providerName string, secure models.SecureSettings) *ProviderAccountState {
 	if providerName == "Terabox" && secure.TeraboxAccount != nil {
@@ -122,32 +50,32 @@ type ProviderAccountState struct {
 }
 
 // descriptorByName (9 linhas) implementa descriptorByName (9 linhas) no pacote providers, conforme o contrato de handler.go.
-func descriptorByName(name string) ProviderDescriptor {
-	descs := AllProviderDescriptors()
+func descriptorByName(name string) sites.ProviderDescriptor {
+	descs := sites.AllProviderDescriptors()
 	for _, d := range descs {
 		if d.Name == name {
 			return d
 		}
 	}
-	return ProviderDescriptor{ID: "unknown", Name: "Unknown", Color: "#64748b"}
+	return sites.ProviderDescriptor{ID: "unknown", Name: "Unknown", Color: "#64748b"}
 }
 
 // ListProviders GET /providers
 func ListProviders(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	secure, _ := db.LoadSecureSettings(database)
-	descs := AllProviderDescriptors()
+	descs := sites.AllProviderDescriptors()
 	type enriched struct {
-		ID           string                `json:"id"`
-		Name         string                `json:"name"`
-		Icon         string                `json:"icon"`
-		Color        string                `json:"color"`
-		Capabilities ProviderCapabilities  `json:"capabilities"`
-		AccountState *ProviderAccountState `json:"accountState,omitempty"`
+		ID           string                     `json:"id"`
+		Name         string                     `json:"name"`
+		Icon         string                     `json:"icon"`
+		Color        string                     `json:"color"`
+		Capabilities sites.ProviderCapabilities `json:"capabilities"`
+		AccountState *ProviderAccountState      `json:"accountState,omitempty"`
 	}
 	var out []enriched
 	for _, d := range descs {
 		// Normalize ID using providerIDFromName
-		id := providerIDFromName(d.Name)
+		id := sites.ProviderID(d.Name)
 		acc := accountStateForProvider(d.Name, secure)
 		out = append(out, enriched{
 			ID: id, Name: d.Name, Icon: id, Color: d.Color, Capabilities: d.Capabilities, AccountState: acc,
@@ -163,7 +91,7 @@ func DetectProvider(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		writeError(w, http.StatusBadRequest, "url obrigatório")
 		return
 	}
-	name := detectProviderName(rawURL)
+	name := sites.DetectProviderName(rawURL)
 	if name == "" {
 		writeError(w, http.StatusBadRequest, "URL não reconhecida por nenhum provider suportado")
 		return
@@ -173,7 +101,7 @@ func DetectProvider(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	// Enrich account state
 	acc := accountStateForProvider(desc.Name, secure)
 	// Ensure ID uses providerIDFromName mapping
-	id := providerIDFromName(desc.Name)
+	id := sites.ProviderID(desc.Name)
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"id":           id,
 		"name":         desc.Name,
@@ -191,7 +119,7 @@ func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		writeError(w, http.StatusBadRequest, "url obrigatório")
 		return
 	}
-	name := detectProviderName(rawURL)
+	name := sites.DetectProviderName(rawURL)
 	if name == "" {
 		writeError(w, http.StatusBadRequest, "URL não reconhecida")
 		return
@@ -227,7 +155,7 @@ func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		return
 	}
 	// Save to cache
-	providerID := providerIDFromName(name)
+	providerID := sites.ProviderID(name)
 	_ = db.SaveCachedFileInfo(database, rawURL, providerID, info.Filename, info.Size, info.DurationSecs, info.MimeType, info.IsFolder, info.Children, info.ThumbnailURL, info.ChannelName, info.ChannelThumbnailURL)
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"name":                info.Filename,
@@ -293,7 +221,7 @@ func fetchDirectHTTPInfo(rawURL string) (models.FileInfo, error) {
 	if err != nil {
 		return models.FileInfo{}, err
 	}
-	req.Header.Set("User-Agent", DefaultUserAgent)
+	req.Header.Set("User-Agent", sites.DefaultUserAgent)
 	resp, err := client.Do(req)
 	if err != nil || (resp != nil && resp.StatusCode >= 400 && resp.StatusCode != http.StatusPartialContent) {
 		if resp != nil {
@@ -301,7 +229,7 @@ func fetchDirectHTTPInfo(rawURL string) (models.FileInfo, error) {
 		}
 		// fallback to GET with range 0-0
 		req2, _ := http.NewRequest("GET", rawURL, nil)
-		req2.Header.Set("User-Agent", DefaultUserAgent)
+		req2.Header.Set("User-Agent", sites.DefaultUserAgent)
 		req2.Header.Set("Range", "bytes=0-0")
 		resp2, err2 := client.Do(req2)
 		if err2 != nil {
@@ -312,7 +240,7 @@ func fetchDirectHTTPInfo(rawURL string) (models.FileInfo, error) {
 			// Try plain GET without range as last resort (some servers ignore Range)
 			_ = resp.Body.Close()
 			req3, _ := http.NewRequest("GET", rawURL, nil)
-			req3.Header.Set("User-Agent", DefaultUserAgent)
+			req3.Header.Set("User-Agent", sites.DefaultUserAgent)
 			resp3, err3 := client.Do(req3)
 			if err3 != nil {
 				return models.FileInfo{}, err3
@@ -344,7 +272,7 @@ func fetchDirectHTTPInfo(rawURL string) (models.FileInfo, error) {
 		filename = handlerFilenameFromURL(rawURL)
 	}
 	// Fallback if disposition filename contains path
-	filename = SanitizeFilename(filename, "arquivo")
+	filename = sites.SanitizeFilename(filename, "arquivo")
 	var mime *string
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
 		mime = &ct
@@ -417,7 +345,7 @@ func handlerFilenameFromURL(raw string) string {
 // fetchGofileInfo (33 linhas) implementa fetchGofileInfo (33 linhas) no pacote providers, conforme o contrato de handler.go.
 func fetchGofileInfo(rawURL string) (models.FileInfo, error) {
 	// Use Go provider if available
-	p := GofileProvider{}
+	p := sites.GofileProvider{}
 	client := &http.Client{}
 	name, size, isFolder, files, err := p.FileInfo(client, rawURL)
 	if err != nil {
@@ -451,13 +379,13 @@ func fetchGofileInfo(rawURL string) (models.FileInfo, error) {
 
 // fetchPixelDrainInfo (69 linhas) implementa fetchPixelDrainInfo (69 linhas) no pacote providers, conforme o contrato de handler.go.
 func fetchPixelDrainInfo(rawURL string) (models.FileInfo, error) {
-	p := PixelDrainProvider{}
+	p := sites.PixelDrainProvider{}
 	target := p.ParseTarget(rawURL)
 	if target == nil {
 		return fetchDirectHTTPInfo(rawURL)
 	}
 	client := &http.Client{}
-	if target.Type == PixelDrainFile {
+	if target.Type == sites.PixelDrainFile {
 		data, err := p.FetchFileInfo(client, target.ID)
 		if err != nil {
 			return models.FileInfo{}, err
@@ -473,7 +401,7 @@ func fetchPixelDrainInfo(rawURL string) (models.FileInfo, error) {
 		case int64:
 			size = uint64(v)
 		}
-		return models.FileInfo{Filename: SanitizeFilename(name, "arquivo"), Size: size, IsFolder: false}, nil
+		return models.FileInfo{Filename: sites.SanitizeFilename(name, "arquivo"), Size: size, IsFolder: false}, nil
 	}
 	// list
 	data, err := p.FetchListInfo(client, target.ID)
@@ -517,17 +445,17 @@ func fetchPixelDrainInfo(rawURL string) (models.FileInfo, error) {
 	if len(files) > 0 {
 		ch = &files
 	}
-	return models.FileInfo{Filename: SanitizeFilename(title, "arquivo"), Size: total, IsFolder: true, Children: ch}, nil
+	return models.FileInfo{Filename: sites.SanitizeFilename(title, "arquivo"), Size: total, IsFolder: true, Children: ch}, nil
 }
 
 func fetchMediaFireInfo(rawURL string) (models.FileInfo, error) {
-	return MediaFireProvider{}.FileInfo(rawURL)
+	return sites.MediaFireProvider{}.FileInfo(rawURL)
 }
 
 // fetchGDriveInfo (30 linhas) implementa fetchGDriveInfo (30 linhas) no pacote providers, conforme o contrato de handler.go.
 func fetchGDriveInfo(rawURL string) (models.FileInfo, error) {
 	// Use GDrive provider parsing
-	p := GDriveProvider{}
+	p := sites.GDriveProvider{}
 	if id := p.ExtractID(rawURL); id != nil {
 		// Try HEAD on download URL
 		dlURL := p.DownloadURL(*id)
@@ -538,7 +466,7 @@ func fetchGDriveInfo(rawURL string) (models.FileInfo, error) {
 		// fallback to parsing title from HTML?
 		client := &http.Client{}
 		req, _ := http.NewRequest("GET", rawURL, nil)
-		req.Header.Set("User-Agent", DefaultUserAgent)
+		req.Header.Set("User-Agent", sites.DefaultUserAgent)
 		resp, err := client.Do(req)
 		if err == nil {
 			defer resp.Body.Close()
@@ -551,16 +479,16 @@ func fetchGDriveInfo(rawURL string) (models.FileInfo, error) {
 		return info, nil
 	}
 	if fid := p.ExtractFolderID(rawURL); fid != nil {
-		return models.FileInfo{Filename: SanitizeFilename(*fid, "pasta"), IsFolder: true, Size: 0}, nil
+		return models.FileInfo{Filename: sites.SanitizeFilename(*fid, "pasta"), IsFolder: true, Size: 0}, nil
 	}
 	return fetchDirectHTTPInfo(rawURL)
 }
 
 // fetchYouTubeInfo (29 linhas) implementa fetchYouTubeInfo (29 linhas) no pacote providers, conforme o contrato de handler.go.
 func fetchYouTubeInfo(rawURL string, database *sql.DB, cachedThumb *string) (models.FileInfo, error) {
-	p := YouTubeProvider{}
+	p := sites.YouTubeProvider{}
 	// Build DownloadContext from PublicSettings like Rust does (DownloadContext::default + public settings)
-	ctx := DefaultDownloadContext()
+	ctx := sites.DefaultDownloadContext()
 	ctx.CachedChannelThumbnailURL = cachedThumb
 	if database != nil {
 		if pub, err := db.LoadPublicSettings(database); err == nil {
@@ -588,10 +516,3 @@ func fetchYouTubeInfo(rawURL string, database *sql.DB, cachedThumb *string) (mod
 }
 
 var _ = fmt.Sprintf
-
-// DetectProviderName devolve o nome do provider de uma URL ("PixelDrain",
-// "MediaFire"...) ou "" quando nenhum reconhece. É o mesmo nome gravado na
-// coluna `provider` da tabela downloads.
-func DetectProviderName(rawURL string) string {
-	return detectProviderName(rawURL)
-}

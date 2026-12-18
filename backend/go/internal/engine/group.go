@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"gdownloader-go/internal/providers"
+	"gdownloader-go/internal/providers/sites"
 )
 
 var (
@@ -105,7 +105,7 @@ func (s *Service) groupedItem(id string) Item {
 func groupKeys(provider, rawURL, filename string) []string {
 	keys := []string{sourceGroupKey(provider, rawURL)}
 	if base := archivePartBase(filename); base != "" {
-		keys = append(keys, providers.ProviderID(provider)+"::archive::"+base)
+		keys = append(keys, sites.ProviderID(provider)+"::archive::"+base)
 	}
 	return keys
 }
@@ -119,7 +119,7 @@ func sourceGroupKey(provider, rawURL string) string {
 			page = page[:hash]
 		}
 	}
-	return providers.ProviderID(provider) + "::" + trimSpace(page)
+	return sites.ProviderID(provider) + "::" + trimSpace(page)
 }
 
 // archivePartBase reduz nomes de conjuntos de arquivos (.partN.rar/.zip/.7z,

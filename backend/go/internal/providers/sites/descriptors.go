@@ -1,4 +1,4 @@
-package providers
+package sites
 
 // Este arquivo reúne o catálogo de hosts exibido na interface: capacidades de cada
 // um, o id estável usado no banco e a lista montada por AllProviderDescriptors.

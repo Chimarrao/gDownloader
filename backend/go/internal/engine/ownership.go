@@ -5,7 +5,7 @@ import (
 
 	"github.com/gorilla/mux"
 
-	"gdownloader-go/internal/providers"
+	"gdownloader-go/internal/providers/sites"
 )
 
 // SetProviders define quais providers o motor Go assume. Os nomes são os da
@@ -27,7 +27,7 @@ func (s *Service) SetProviders(names []string) {
 // http/https sem host conhecido. Texto solto ou ftp:// (que o /detect também
 // recusa) NÃO são do motor: vão ao Rust, que responde HTTP 400.
 func (s *Service) OwnsURL(rawURL string) bool {
-	name := providers.DetectProviderName(rawURL)
+	name := sites.DetectProviderName(rawURL)
 	if name == "" {
 		return false
 	}

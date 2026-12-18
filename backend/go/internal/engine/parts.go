@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"gdownloader-go/internal/providers"
+	"gdownloader-go/internal/providers/sites"
 )
 
 // transfer baixa a URL para dest. Com mais de uma parte e servidor que aceita
@@ -25,11 +25,11 @@ func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL
 	if err != nil || !meta.ranges || meta.size == 0 || partCount < 2 {
 		return Fetch(ctx, client, rawURL, dest, onProgress, headers, pace)
 	}
-	parts := providers.BuildParts(meta.size, int(partCount))
+	parts := sites.BuildParts(meta.size, int(partCount))
 	if len(parts) < 2 {
 		return Fetch(ctx, client, rawURL, dest, onProgress, headers, pace)
 	}
-	key := providers.DirectHTTPProvider{}.DownloadKey(rawURL, dest)
+	key := sites.DirectHTTPProvider{}.DownloadKey(rawURL, dest)
 	if err := dropStaleParts(ctx, database, key, dest, parts, meta.etag, meta.lastModified); err != nil {
 		return 0, err
 	}
@@ -40,7 +40,7 @@ func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL
 	for i, part := range parts {
 		paths[i] = partFile(dest, part.Index)
 	}
-	if err := providers.MergePartsInto(dest, paths, meta.size); err != nil {
+	if err := sites.MergePartsInto(dest, paths, meta.size); err != nil {
 		return sumParts(dest, parts), fmt.Errorf("juntar partes de %s: %w", dest, err)
 	}
 	clearParts(ctx, database, key)
@@ -52,7 +52,7 @@ func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL
 
 // runParts dispara uma goroutine por parte e cancela as demais no primeiro
 // erro; depois do WaitGroup devolve esse erro para transfer decidir o retorno.
-func runParts(ctx context.Context, database *sql.DB, client *http.Client, rawURL, dest, key string, meta probeResult, parts []providers.PartRange, headers http.Header, onProgress ProgressFunc, pace func(uint64)) error {
+func runParts(ctx context.Context, database *sql.DB, client *http.Client, rawURL, dest, key string, meta probeResult, parts []sites.PartRange, headers http.Header, onProgress ProgressFunc, pace func(uint64)) error {
 	partCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var once sync.Once
@@ -60,7 +60,7 @@ func runParts(ctx context.Context, database *sql.DB, client *http.Client, rawURL
 	var group sync.WaitGroup
 	for _, part := range parts {
 		group.Add(1)
-		go func(part providers.PartRange) {
+		go func(part sites.PartRange) {
 			defer group.Done()
 			err := copyPart(partCtx, client, rawURL, partFile(dest, part.Index), part, headers, func(got uint64) {
 				reportPartProgress(ctx, database, key, rawURL, meta, dest, parts, part, got, onProgress, pace)
@@ -79,7 +79,7 @@ func runParts(ctx context.Context, database *sql.DB, client *http.Client, rawURL
 
 // reportPartProgress persiste o avanço da parte e recalcula o total somando
 // todas as partes presentes no disco antes de alimentar pace e onProgress.
-func reportPartProgress(ctx context.Context, database *sql.DB, key, rawURL string, meta probeResult, dest string, parts []providers.PartRange, part providers.PartRange, got uint64, onProgress ProgressFunc, pace func(uint64)) {
+func reportPartProgress(ctx context.Context, database *sql.DB, key, rawURL string, meta probeResult, dest string, parts []sites.PartRange, part sites.PartRange, got uint64, onProgress ProgressFunc, pace func(uint64)) {
 	savePart(ctx, database, key, rawURL, meta, part, got)
 	total := sumParts(dest, parts)
 	if pace != nil {
@@ -93,7 +93,7 @@ func reportPartProgress(ctx context.Context, database *sql.DB, key, rawURL strin
 // copyPart baixa a faixa de uma parte para path: se o arquivo já tem bytes,
 // pede o restante via Range e continua com append; parte completa só reporta
 // onChunk(partLen) sem tocar na rede.
-func copyPart(ctx context.Context, client *http.Client, rawURL, path string, part providers.PartRange, headers http.Header, onChunk func(uint64)) error {
+func copyPart(ctx context.Context, client *http.Client, rawURL, path string, part sites.PartRange, headers http.Header, onChunk func(uint64)) error {
 	already := existingPartSize(path)
 	partLen := part.End - part.Start + 1
 	if already >= partLen {
@@ -126,7 +126,7 @@ func existingPartSize(path string) uint64 {
 // requestPart cria a pasta da parte, monta o GET com Range a partir de already
 // e exige 206 Partial Content; qualquer falha preserva as mensagens usadas
 // pelo retry e fecha o corpo quando o status não é o esperado.
-func requestPart(ctx context.Context, client *http.Client, rawURL, path string, part providers.PartRange, already uint64, headers http.Header) (*http.Response, error) {
+func requestPart(ctx context.Context, client *http.Client, rawURL, path string, part sites.PartRange, already uint64, headers http.Header) (*http.Response, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("criar pasta da parte: %w", err)
 	}
@@ -190,7 +190,7 @@ func copyPartBody(dst io.Writer, body io.Reader, index int, initial uint64, onCh
 // savePart grava ou atualiza em direct_http_parts o progresso de uma parte
 // (chave download_key+part_index, etag, datas, faixa e bytes); database nil
 // desliga a persistência sem afetar o download.
-func savePart(ctx context.Context, database *sql.DB, key, rawURL string, meta probeResult, part providers.PartRange, got uint64) {
+func savePart(ctx context.Context, database *sql.DB, key, rawURL string, meta probeResult, part sites.PartRange, got uint64) {
 	if database == nil {
 		return
 	}
@@ -210,7 +210,7 @@ func savePart(ctx context.Context, database *sql.DB, key, rawURL string, meta pr
 // dropStaleParts compara ETag e Last-Modified das partes salvas com os do
 // servidor; se qualquer linha divergir, limpa o registro da chave e apaga os
 // .partN em disco para a transferência recomeçar com metadados atuais.
-func dropStaleParts(ctx context.Context, database *sql.DB, key, dest string, parts []providers.PartRange, etag, lastModified string) error {
+func dropStaleParts(ctx context.Context, database *sql.DB, key, dest string, parts []sites.PartRange, etag, lastModified string) error {
 	if database == nil {
 		return nil
 	}
@@ -249,7 +249,7 @@ func clearParts(ctx context.Context, database *sql.DB, key string) {
 
 // sumParts soma os tamanhos dos arquivos .partN existentes no disco e ignora
 // partes ainda ausentes ou diretórios, devolvendo o total já baixado.
-func sumParts(dest string, parts []providers.PartRange) uint64 {
+func sumParts(dest string, parts []sites.PartRange) uint64 {
 	var total uint64
 	for _, part := range parts {
 		info, err := os.Stat(partFile(dest, part.Index))

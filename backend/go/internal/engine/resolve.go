@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"gdownloader-go/internal/providers"
+	"gdownloader-go/internal/providers/sites"
 )
 
 // downloadPlan é o que a fila precisa antes de gravar o item.
@@ -25,23 +25,23 @@ type downloadPlan struct {
 // resolução; links sem provider conhecido viram Direct HTTP usando a própria
 // URL como fetchURL e identidade "direct_http".
 func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error) {
-	pixel := providers.PixelDrainProvider{}
+	pixel := sites.PixelDrainProvider{}
 	if pixel.Matches(rawURL) {
 		return s.planPixelDrain(ctx, pixel, rawURL)
 	}
-	mediafire := providers.MediaFireProvider{}
+	mediafire := sites.MediaFireProvider{}
 	if mediafire.Matches(rawURL) {
 		return s.planMediaFire(ctx, mediafire, rawURL)
 	}
-	drive := providers.GDriveProvider{}
+	drive := sites.GDriveProvider{}
 	if drive.Matches(rawURL) {
 		return s.planGoogleDrive(ctx, drive, rawURL)
 	}
-	onedrive := providers.SharePointProvider{}
+	onedrive := sites.SharePointProvider{}
 	if onedrive.Matches(rawURL) {
 		return s.planOneDrive(ctx, onedrive, rawURL)
 	}
-	gofile := providers.GofileProvider{}
+	gofile := sites.GofileProvider{}
 	if gofile.Matches(rawURL) {
 		return s.planGofile(ctx, gofile, rawURL)
 	}
@@ -54,7 +54,7 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 
 // planPixelDrain resolve um link do PixelDrain pela API (com apiBase de teste)
 // e devolve o plano com o nome, tamanho e URL de download obtidos.
-func (s *Service) planPixelDrain(ctx context.Context, pixel providers.PixelDrainProvider, rawURL string) (downloadPlan, error) {
+func (s *Service) planPixelDrain(ctx context.Context, pixel sites.PixelDrainProvider, rawURL string) (downloadPlan, error) {
 	name, size, fetchURL, err := pixel.PlanDownload(
 		ctx, nil, rawURL, s.apiBaseFor("pixeldrain.com"),
 	)
@@ -72,7 +72,7 @@ func (s *Service) planPixelDrain(ctx context.Context, pixel providers.PixelDrain
 
 // planMediaFire resolve um link do MediaFire pela API e devolve o plano com
 // nome, tamanho e URL direta; erros do provider sobem sem alteração.
-func (s *Service) planMediaFire(ctx context.Context, mediafire providers.MediaFireProvider, rawURL string) (downloadPlan, error) {
+func (s *Service) planMediaFire(ctx context.Context, mediafire sites.MediaFireProvider, rawURL string) (downloadPlan, error) {
 	name, size, fetchURL, err := mediafire.PlanDownload(
 		ctx, nil, rawURL, s.apiBaseFor("mediafire.com"),
 	)
@@ -90,7 +90,7 @@ func (s *Service) planMediaFire(ctx context.Context, mediafire providers.MediaFi
 
 // planGoogleDrive resolve um link do Google Drive pela API, incluindo a
 // confirmação de arquivo grande quando o provider fizer, e devolve o plano.
-func (s *Service) planGoogleDrive(ctx context.Context, drive providers.GDriveProvider, rawURL string) (downloadPlan, error) {
+func (s *Service) planGoogleDrive(ctx context.Context, drive sites.GDriveProvider, rawURL string) (downloadPlan, error) {
 	name, size, fetchURL, err := drive.PlanDownload(
 		ctx, nil, rawURL, s.apiBaseFor("drive.google.com"),
 	)
@@ -109,7 +109,7 @@ func (s *Service) planGoogleDrive(ctx context.Context, drive providers.GDrivePro
 // planOneDrive resolve links do OneDrive/SharePoint escolhendo o host de API
 // conforme o domínio (SharePoint mantém o subdomínio; 1drv.ms e OneDrive
 // pessoal usam os hosts padrão) e devolve o plano do arquivo.
-func (s *Service) planOneDrive(ctx context.Context, onedrive providers.SharePointProvider, rawURL string) (downloadPlan, error) {
+func (s *Service) planOneDrive(ctx context.Context, onedrive sites.SharePointProvider, rawURL string) (downloadPlan, error) {
 	name, size, fetchURL, err := onedrive.PlanDownload(
 		ctx, nil, rawURL, s.apiBaseFor(onedriveHostKey(rawURL)),
 	)
@@ -127,7 +127,7 @@ func (s *Service) planOneDrive(ctx context.Context, onedrive providers.SharePoin
 
 // planGofile resolve um link do Gofile e devolve o plano com o cabeçalho
 // Cookie accountToken=<token> exigido pela API de download.
-func (s *Service) planGofile(ctx context.Context, gofile providers.GofileProvider, rawURL string) (downloadPlan, error) {
+func (s *Service) planGofile(ctx context.Context, gofile sites.GofileProvider, rawURL string) (downloadPlan, error) {
 	name, size, fetchURL, token, err := gofile.PlanDownload(
 		ctx, nil, rawURL, s.apiBaseFor("gofile.io"),
 	)

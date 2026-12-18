@@ -1,4 +1,4 @@
-package providers
+package sites
 
 import "strings"
 
@@ -97,4 +97,87 @@ func pCloudMatches(rawURL string) bool {
 		}
 	}
 	return false
+}
+
+// detectProviderName devolve o nome do provider que reconhece a URL, seguindo
+// EXATAMENTE a ordem de detect_provider em backend/rust/src/providers/mod.rs.
+// Cada provider valida host E formato do caminho (a mesma lógica de matches()
+// do Rust); o primeiro que casar vence. Por último, qualquer URL http/https
+// vira "Direct HTTP" (a regra que o Go precisa manter depois de tirar o Rust).
+func detectProviderName(rawURL string) string {
+	if megaMatches(rawURL) {
+		return "Mega"
+	}
+	if (MediaFireProvider{}).Matches(rawURL) {
+		return "MediaFire"
+	}
+	if (DrimeProvider{}).Matches(rawURL) {
+		return "Drime"
+	}
+	if (FichierProvider{}).Matches(rawURL) {
+		return "1Fichier"
+	}
+	if teraboxMatches(rawURL) {
+		return "Terabox"
+	}
+	if (TransferItProvider{}).Matches(rawURL) {
+		return "Transfer.it"
+	}
+	if (SendNowProvider{}).Matches(rawURL) {
+		return "Send.now"
+	}
+	if (ArchiveProvider{}).Matches(rawURL) {
+		return "Internet Archive"
+	}
+	if (YouTubeProvider{}).Matches(rawURL) {
+		return "YouTube"
+	}
+	// O OneDrive de empresa vem antes do SharePoint genérico (como no Rust).
+	if oneDriveBusinessMatches(rawURL) {
+		return "OneDrive"
+	}
+	if (SharePointProvider{}).Matches(rawURL) {
+		return "OneDrive"
+	}
+	if pCloudMatches(rawURL) {
+		return "pCloud"
+	}
+	if (GDriveProvider{}).Matches(rawURL) {
+		return "Google Drive"
+	}
+	if (GofileProvider{}).Matches(rawURL) {
+		return "Gofile"
+	}
+	if (PixelDrainProvider{}).Matches(rawURL) {
+		return "PixelDrain"
+	}
+	if (RapidgatorProvider{}).Matches(rawURL) {
+		return "Rapidgator"
+	}
+	if (BruploadProvider{}).Matches(rawURL) {
+		return "BRUpload"
+	}
+	if (BrfilesProvider{}).Matches(rawURL) {
+		return "BRFiles"
+	}
+	if (MoonDLProvider{}).Matches(rawURL) {
+		return "MoonDL"
+	}
+	if (AkiraboxProvider{}).Matches(rawURL) {
+		return "AkiraBox"
+	}
+	if katfileMatches(rawURL) {
+		return "Katfile"
+	}
+	if (DirectHTTPProvider{}).Matches(rawURL) {
+		return "Direct HTTP"
+	}
+	return ""
+}
+
+// DetectProviderName devolve o nome do provider de uma URL ("PixelDrain",
+// "MediaFire"...) ou "" quando nenhum reconhece. É o mesmo nome gravado na
+// coluna `provider` da tabela downloads.
+func DetectProviderName(rawURL string) string {
+	return detectProviderName(rawURL)
 }

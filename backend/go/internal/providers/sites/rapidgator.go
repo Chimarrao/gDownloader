@@ -1,5 +1,9 @@
-// Package providers detecta e resolve links de cada site de download.
-package providers
+// Package sites reúne o código de cada site de download (Mega, MediaFire, Google Drive,
+// 1Fichier, YouTube...): reconhece o link, descobre nome e tamanho e resolve o endereço real
+// do arquivo. Cada site tem o seu arquivo; common.go guarda as funções que todos usam,
+// detection.go decide a qual site um link pertence e descriptors.go descreve cada site
+// (cor, ícone, o que ele suporta).
+package sites
 
 import (
 	"encoding/json"
