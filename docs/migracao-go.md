@@ -54,12 +54,12 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-18, HEAD e406fec; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-18, HEAD 9817985; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 23728 (início 26512; já saiu 11%)
+  linhas de Rust: 23590 (início 26512; já saiu 11%)
   arquivos de site (host) no Rust: 21 (início 22; já saiu 5%)
-  rotas HTTP no Rust: 37 (início 61; já saiu 39%)
+  rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
 PLACAR DE LEGIBILIDADE: TOTAL 134 violações (meta: 0)
   R4: 17
@@ -128,7 +128,8 @@ nesta mesma doc).
 - `go test -race ./internal/index.go/ ./internal/tools/ws/ ./internal/engine/`
 - `python3 tools/e2e/front_e2e.py` (Rust+Go reais, banco temporário, download com WebSocket,
   CORS, queda e volta do Rust). `E2E_ENGINE="Direct HTTP"` roda com o motor baixando.
-- `python3 tools/e2e/detect_compare.py` compara `/detect` do Rust e do Go.
+- `python3 tools/e2e/detect_compare.py` compara `/detect` do Go com o golden congelado do Rust
+  (`tools/e2e/detect_golden.json`), já que a rota morta `/detect` saiu do Rust na Fase 2e.
 
 ---
 
@@ -253,7 +254,9 @@ perdeu `routes/clicknload.rs`, `create_cnl_router` e o listener. Próximo passo:
 `/file-info/cache/stats` são atendidos pelo Go (contrato + e2e) e saíram do Rust. **Fase 2d concluída:**
 Rust e Go subiam os dois o proxy de interceptação em 127.0.0.1:9667; `proxy_intercept.rs` (379 linhas),
 `sua chamada no main.rs`, a rota em `lib.rs` e a dependência `rcgen` foram apagados. O Go é o único
-dono do proxy e das rotas /intercept*.
+dono do proxy e das rotas /intercept*. **Fase 2e concluída (Fase 2 inteira):** as rotas mortas
+`/providers`, `/detect` e GET `/captcha` saíram do Rust; `detect_compare.py` passou a comparar o Go
+com o golden congelado `tools/e2e/detect_golden.json`. Próximo passo: Fase 3, PixelDrain.
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/cmd/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 

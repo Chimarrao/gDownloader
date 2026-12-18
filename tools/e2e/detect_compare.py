@@ -1,27 +1,24 @@
-"""Compara o /detect do Rust com o do Go em URLs de cada host.
+"""Confere o /detect do Go contra a base congelada da comparação com o Rust.
 
-Use depois de portar um host: a detecção do Go tem que concordar com a do Rust
-(o Rust valida o FORMATO do link; o Go ainda confere só o host em vários casos).
-Uso: python3 tools/e2e/detect_compare.py   (mesmos binários do front_e2e.py)
+Até a Fase 2e este script subia Rust e Go e comparava os dois. A rota /detect do
+Rust era uma rota morta (a interface fala só com o Go) e foi apagada; por isso
+os valores já provados iguais aos do Rust (0 diferenças em 97 URLs) ficaram
+congelados em tools/e2e/detect_golden.json. Agora o script sobe SÓ o Go e exige
+que ele continue devolvendo o mesmo provedor para cada URL.
 
-Única exceção permitida: pCloud. O Rust reconhece o link mas devolve "Unknown"
-(falta descritor); o Go devolve "pCloud", que é o correto.
+Única exceção histórica: pCloud. O Rust devolvia "Unknown" (faltava descritor) e
+o Go devolve "pCloud"; o golden guarda o valor do Go, que é o correto. Direct HTTP
+também já é o valor do Go (o Rust recusava link solto com HTTP 400).
+
+Uso: python3 tools/e2e/detect_compare.py   (mesmo binário do front_e2e.py)
 """
-import json, os, re, signal, subprocess, tempfile, urllib.request, urllib.error, urllib.parse
-REPO=os.path.abspath(os.path.join(os.path.dirname(__file__),"..",".."))
-RUST=os.environ.get("E2E_RUST_BIN",os.path.join(REPO,"backend/rust/target/debug/gdownloader-backend")); GO=os.environ.get("E2E_GO_BIN",os.path.join(REPO,"out/gdownloader-go"))
-root=tempfile.mkdtemp(); os.makedirs(root+"/database"); db=root+"/database/g.db"; procs=[]
-def start(b,extra):
-    p=subprocess.Popen([b,db],env={**os.environ,"GDOWNLOADER_DB_PATH":db,**extra},stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,preexec_fn=os.setsid); procs.append(p)
-    for _ in range(200):
-        m=re.search(r'"port":(\d+)',p.stdout.readline() or "")
-        if m: return int(m.group(1))
-def detect(port,u):
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/detect?url="+urllib.parse.quote(u,safe=""),timeout=10) as r:
-            d=json.load(r); return d.get("name")
-    except urllib.error.HTTPError as e: return f"HTTP {e.code}"
-urls="""
+import json, os, re, signal, subprocess, sys, tempfile, urllib.request, urllib.error, urllib.parse
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+GO = os.environ.get("E2E_GO_BIN", os.path.join(REPO, "out/gdownloader-go"))
+GOLDEN = os.path.join(REPO, "tools/e2e/detect_golden.json")
+
+urls = """
 https://mega.nz/file/AbCdEfGh#KeyKeyKeyKeyKeyKeyKeyKeyKeyKeyKeyKey
 https://mega.co.nz/file/AbCdEfGh
 https://mega.nz/file/AbCdEfGh
@@ -120,25 +117,54 @@ http://exemplo.com/a.bin
 ftp://exemplo.com/a.zip
 não é url
 """.strip().split("\n")
-try:
-    rp=start(RUST,{"GDL_LEGACY_MODE":"1"}); gp=start(GO,{"GDL_LEGACY_PORT":str(rp)})
-    diff=0
-    for u in urls:
-        a,b=detect(rp,u),detect(gp,u)
-        # Exceções documentadas:
-        # - pCloud: Rust reconhece mas devolve "Unknown" (falta descritor); Go devolve "pCloud".
-        # - Direct HTTP: desde a Etapa 2.2 esse host é do motor Go e saiu do Rust;
-        #   o Rust recusa links soltos http/https com HTTP 400 (esperado).
-        if a=="Unknown" and b=="pCloud":
-            print(f"~~ rust={a!s:18} go={b!s:18} {u}  (exceção: descritor de pCloud ausente no Rust)")
-            continue
-        if b=="Direct HTTP" and a=="HTTP 400":
-            print(f"~~ rust={a!s:18} go={b!s:18} {u}  (exceção: Direct HTTP é só do motor Go)")
-            continue
-        flag="  " if a==b else "!!"; diff+= a!=b
-        print(f"{flag} rust={a!s:18} go={b!s:18} {u}")
+
+
+def start_go(db):
+    """Sobe o Go com banco temporário e devolve (processo, porta)."""
+    p = subprocess.Popen([GO, db], env={**os.environ, "GDOWNLOADER_DB_PATH": db},
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         preexec_fn=os.setsid)
+    for _ in range(200):
+        m = re.search(r'"port":(\d+)', p.stdout.readline() or "")
+        if m:
+            return p, int(m.group(1))
+    raise RuntimeError("Go não ficou pronto")
+
+
+def detect(port, url):
+    """Chama GET /detect e devolve o nome do provider ou 'HTTP <código>'."""
+    try:
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/detect?url=" + urllib.parse.quote(url, safe=""),
+            timeout=10,
+        ) as response:
+            return json.load(response).get("name")
+    except urllib.error.HTTPError as error:
+        return f"HTTP {error.code}"
+
+
+def main():
+    golden = json.load(open(GOLDEN, encoding="utf-8"))["results"]
+    root = tempfile.mkdtemp()
+    os.makedirs(os.path.join(root, "database"))
+    proc, port = start_go(os.path.join(root, "database", "g.db"))
+    diff = 0
+    try:
+        for url in urls:
+            got = detect(port, url)
+            want = golden.get(url, "AUSENTE NO GOLDEN")
+            flag = "  " if got == want else "!!"
+            if got != want:
+                diff += 1
+            print(f"{flag} golden={want!s:18} go={got!s:18} {url}")
+    finally:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except Exception:
+            pass
     print(f"\n{diff} diferença(s) em {len(urls)} URLs")
-finally:
-    for p in procs:
-        try: os.killpg(os.getpgid(p.pid),signal.SIGKILL)
-        except Exception: pass
+    sys.exit(0 if diff == 0 else 1)
+
+
+if __name__ == "__main__":
+    main()

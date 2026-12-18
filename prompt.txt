@@ -66,12 +66,12 @@ front_e2e.py como verificação obrigatória. O que foi corrigido:
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-18, HEAD e406fec; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-18, HEAD 9817985; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 23728 (início 26512; já saiu 11%)
+  linhas de Rust: 23590 (início 26512; já saiu 11%)
   arquivos de site (host) no Rust: 21 (início 22; já saiu 5%)
-  rotas HTTP no Rust: 37 (início 61; já saiu 39%)
+  rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
 PLACAR DE LEGIBILIDADE: TOTAL 134 violações (meta: 0)
   R4: 17
@@ -99,9 +99,9 @@ O QUE AINDA EXISTE NO RUST (tudo isto precisa sair; números de 2026-12-18):
   - Dados: db.rs (1.463), models.rs (685), migrations.rs (612). (proxy_intercept.rs já foi apagado:
     o proxy da porta 9667 e as rotas /intercept* são do Go.)
   - Rotas HTTP que só existem no Rust: /config/downloads, /captcha/submit e o resto de
-    /downloads*. (Click'n'Load, /config/test-proxy e /file-info/cache* já migraram para o Go.)
-  - Rotas que o Go JÁ atende e que sobraram no Rust ("rotas mortas"): confirme com o contrato e apague
-    (Fase 2).
+    /downloads*. (Click'n'Load, /config/test-proxy, /file-info/cache* já migraram; as rotas mortas
+    /providers, /detect e GET /captcha saíram do Rust na Fase 2e, e o detect_compare passou a usar o
+    golden congelado tools/e2e/detect_golden.json.)
 
 PENDENTE, nesta ordem:
   ➊ FASE 1 — CONCLUÍDA: `cmd/contract` passa 16/16 e está ligado ao e2e (§5).
@@ -111,8 +111,9 @@ PENDENTE, nesta ordem:
      providers/sites sai com zero violações de legibilidade.
   ➍ FASE 4 — Apagar a fila, o banco e todo o Rust (§5).
 
-PRÓXIMO PASSO EXATO: Fase 2, item e (rotas mortas no Rust: /providers, /detect e GET /captcha já
-são do Go; verificar com grep em src/ e contrato e apagar). Comando para ver o contrato: veja a §3.
+PRÓXIMO PASSO EXATO: Fase 2 concluída; seguir para a Fase 3, item 1 (PixelDrain: portar o que
+faltar de providers/pixeldrain.rs para sites/pixeldrain.go, testes com servidor local, zero
+violações de legibilidade, ENGINE_PROVIDERS e apagar o Rust). Comando do contrato: veja a §3.
 
 
 --------------------------------------------------------------------------------
@@ -162,7 +163,8 @@ Mapa das pastas (veja pastas.md e docs/guia-go.md para a explicação completa):
   src/main/engine-providers.ts               ENGINE_PROVIDERS: a lista ÚNICA de hosts que o motor Go assume
   src/main/index.ts                          startBackendStack: sobe Rust e depois Go; trata queda de cada um
   tools/e2e/front_e2e.py                     teste ponta a ponta com Rust e Go reais (banco temporário)
-  tools/e2e/detect_compare.py                compara /detect do Rust com o do Go
+  tools/e2e/detect_compare.py                compara /detect do Go com o golden congelado do Rust
+  tools/e2e/detect_golden.json               respostas esperadas do /detect (97 URLs, 0 diffs com o Rust)
   tools/update_progress.py                   reescreve o PLACAR AUTOMÁTICO (prompt.txt e docs)
   tools/record-contract.sh                   REGRAVA os golden files a partir do Rust (não use sem motivo)
   docs/migracao-go.md                        arquitetura, lacunas, painel (docs/ é ignorada pelo git:

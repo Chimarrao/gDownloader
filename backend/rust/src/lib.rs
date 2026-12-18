@@ -138,8 +138,6 @@ pub fn create_router_with_state(state: ws::AppState) -> axum::Router {
     // .layer(cors) aplica o middleware de CORS em todas as rotas
     axum::Router::new()
         .route("/ws",            get(ws::ws_handler))
-        .route("/providers",     get(routes::providers::list_providers))
-        .route("/detect",        get(routes::providers::detect_provider))
         .route("/file-info",     get(routes::providers::get_file_info))
         .route("/config/public", get(routes::config::get_public_settings))
         .route("/config/public", post(routes::config::update_public_settings))
@@ -173,7 +171,6 @@ pub fn create_router_with_state(state: ws::AppState) -> axum::Router {
         .route("/downloads/:id/pin", post(routes::downloads::toggle_pin_download))
         .route("/downloads/:id/auto-tor", post(routes::downloads::set_auto_tor))
         .route("/downloads/:id/tor-required", post(routes::downloads::set_tor_required))
-        .route("/captcha", get(routes::captcha::captcha_page))
         .route("/captcha/submit", post(routes::captcha::submit_captcha))
 
         .with_state(state)
