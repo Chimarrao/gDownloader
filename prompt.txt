@@ -52,25 +52,21 @@ JÁ FEITO e provado (não refaça):
   - Verificação no HEAD: Go 358 casos de teste (-race) ok; Rust 160 ok; e2e 65/65 (config do projeto) e
     14/14 (motor desligado); detect_compare 0 diferenças.
 
-O CONTRATO ESTÁ QUEBRADO — 4 problemas reais, descobertos pelo cmd/contract (hoje 11/16 passam). Eles
-são a sua PRIMEIRA tarefa (Fase 1), porque o contrato é o juiz que diz se é seguro apagar Rust:
-  1. /providers e /detect (golden providers e detect-unknown): o Rust devolve capabilities com
-     freeCooldownSecs:null e maxParallelDownloadsFree:null; o Go OMITE esses campos (omitempty).
-  2. /stats/realtime (golden stats): o Rust devolve um tick inicial; o Go devolve {"ticks":[]}. Isto
-     depende de há quantos segundos o backend subiu: provavelmente é só tratar `ticks` como volátil.
-  3. GET /config/public (golden config-public): num banco NOVO o Go responde 500 {"error":"Falha ao
-     carregar settings"}; o Rust responde 200 com as configurações padrão (veja o golden). BUG REAL: afeta
-     quem instala o app pela primeira vez.
-  4. GET /config/legacy-migrations (golden legacy-migrations): o Go devolve as 24 migrações de ESQUEMA
-     dele (create_core_tables...), o Rust devolve []. O runner do Go (internal/db/migrations) grava na
-     tabela legacy_config_migrations, que é para as migrações de CONFIGURAÇÃO da interface. O certo é o
-     Go registrar as dele em schema_migrations (a tabela que o Rust usa), sem quebrar bancos que já têm as
-     linhas antigas (teste com cópia de banco).
-  (O golden intercept-status já foi resolvido: caCertPath virou campo volátil.)
+CONTRATO 16/16 — Fase 1 CONCLUÍDA (2026-12-18). O cmd/contract passa 16/16 e roda dentro do
+front_e2e.py como verificação obrigatória. O que foi corrigido:
+  1. /providers e /detect: capabilities agora emitem freeCooldownSecs:null e
+     maxParallelDownloadsFree:null (sem omitempty); /providers sem o campo icon e sem pCloud, como o
+     Rust; /detect continua devolvendo o descritor de pCloud.
+  2. /stats/realtime: `ticks` virou campo volátil no compare.go (o anel depende do tempo de subida).
+  3. GET /config/public em banco novo: devolve 200 com models.DefaultPublicSettings(), igual ao
+     PublicSettings::default do Rust (accentColor/proxyUsername/proxyPassword saem como null).
+  4. GET /config/legacy-migrations: o runner de esquema grava em schema_migrations (tabela do Rust);
+     as migrações de configuração ficam em app_kv na chave legacy_config_migrations, como o Rust.
+     Bancos antigos com a tabela legacy_config_migrations continuam funcionando (teste com banco antigo).
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-18, HEAD 67e73aa; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-18, HEAD 7453e30; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
   linhas de Rust: 24497 (início 26512; já saiu 8%)
@@ -108,15 +104,15 @@ O QUE AINDA EXISTE NO RUST (tudo isto precisa sair; números de 2026-12-18):
     (Fase 2).
 
 PENDENTE, nesta ordem:
-  ➊ FASE 1 — Fazer `cmd/contract` passar 16/16 e ligá-lo ao e2e (§5).
+  ➊ FASE 1 — CONCLUÍDA: `cmd/contract` passa 16/16 e está ligado ao e2e (§5).
   ➋ FASE 2 — Ganhos rápidos que NÃO dependem de migrar site nenhum (§5): Click'n'Load, test-proxy real,
      cache de file-info, proxy de interceptação duplicado, rotas mortas.
   ➌ FASE 3 — Os 21 sites, um por commit (§5). Cada site sai do Rust E o arquivo dele em
      providers/sites sai com zero violações de legibilidade.
   ➍ FASE 4 — Apagar a fila, o banco e todo o Rust (§5).
 
-PRÓXIMO PASSO EXATO: Fase 1, item 3 (GET /config/public em banco novo) — é o único que afeta usuário.
-Comando para ver o contrato: veja a §3 ("contrato"). Depois siga a ordem acima.
+PRÓXIMO PASSO EXATO: Fase 2, item a (Click'n'Load na porta 9666: portar routes/clicknload.rs para
+internal/tools/clicknload e apagar o Rust). Comando para ver o contrato: veja a §3 ("contrato").
 
 
 --------------------------------------------------------------------------------

@@ -2,41 +2,64 @@ package db
 
 import (
 	"database/sql"
-	"strings"
+	"encoding/json"
+	"sort"
 
 	"gdownloader-go/internal/models"
 )
 
-// LoadLegacyMigrations lê a tabela legacy_config_migrations em ordem de
-// versão, que registra quais migrações de configuração do app antigo já foram
-// aplicadas. Em bancos anteriores à migração 1 a tabela não existe: nesse caso
-// devolve lista vazia sem erro, e o chamador entende que nada foi migrado.
+// legacyMigrationsKey é a chave de app_kv onde o Rust guarda a lista JSON das
+// migrações de CONFIGURAÇÃO da interface já aplicadas. Não confundir com a
+// tabela schema_migrations, que controla o esquema do banco.
+const legacyMigrationsKey = "legacy_config_migrations"
+
+// LoadLegacyMigrations lê a lista JSON de migrações de configuração antigas
+// da chave legacy_config_migrations em app_kv, em ordem de versão. Quando a
+// chave não existe (banco novo ou criado pelo Rust sem migrações de config),
+// devolve lista vazia sem erro. JSON inválido sobe como erro para o chamador.
 func LoadLegacyMigrations(db *sql.DB) ([]models.LegacyConfigMigration, error) {
-	rows, err := db.Query(`SELECT version, name, applied_at FROM legacy_config_migrations ORDER BY version`)
+	raw, found, err := KV(db, legacyMigrationsKey)
 	if err != nil {
-		// Tabela pode não existir em DBs antigos antes da migração 1
-		if strings.Contains(err.Error(), "no such table") {
-			return []models.LegacyConfigMigration{}, nil
-		}
 		return nil, err
 	}
-	defer rows.Close()
-	var out []models.LegacyConfigMigration
-	for rows.Next() {
-		var m models.LegacyConfigMigration
-		if err := rows.Scan(&m.Version, &m.Name, &m.AppliedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
+	if !found || raw == "" {
+		return []models.LegacyConfigMigration{}, nil
 	}
-	return out, nil
+	var items []models.LegacyConfigMigration
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []models.LegacyConfigMigration{}
+	}
+	return items, nil
 }
 
 // MarkLegacyMigration registra que a migração de configuração 'version' foi
-// aplicada. É idempotente (ON CONFLICT DO NOTHING): chamar de novo para a
-// mesma versão não altera a data nem devolve erro, e applied_at é preenchido
-// pelo relógio do SQLite.
+// aplicada, gravando a lista JSON de volta em app_kv como o Rust faz. É
+// idempotente: se a versão já existe, não altera nada. A lista é ordenada por
+// versão antes de gravar, e applied_at é o segundo Unix atual.
 func MarkLegacyMigration(db *sql.DB, version int64, name string) error {
-	_, err := db.Exec(`INSERT INTO legacy_config_migrations(version,name,applied_at) VALUES(?,?,strftime('%s','now')) ON CONFLICT(version) DO NOTHING`, version, name)
-	return err
+	current, err := LoadLegacyMigrations(db)
+	if err != nil {
+		return err
+	}
+	for _, item := range current {
+		if item.Version == version {
+			return nil
+		}
+	}
+	current = append(current, models.LegacyConfigMigration{
+		Version:   version,
+		Name:      name,
+		AppliedAt: uint64(nowSecs()),
+	})
+	sort.Slice(current, func(i, j int) bool {
+		return current[i].Version < current[j].Version
+	})
+	encoded, err := json.Marshal(current)
+	if err != nil {
+		return err
+	}
+	return SetKV(db, legacyMigrationsKey, string(encoded))
 }

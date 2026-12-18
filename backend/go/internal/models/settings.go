@@ -54,12 +54,12 @@ type PublicSettings struct {
 	UiZoom                    float32              `json:"uiZoom"`
 	NativeNotification        bool                 `json:"nativeNotification"`
 	ClipboardMonitorEnabled   bool                 `json:"clipboardMonitorEnabled"`
-	AccentColor               *string              `json:"accentColor,omitempty"`
+	AccentColor               *string              `json:"accentColor"`
 	ProxyMode                 string               `json:"proxyMode"`
 	ProxyHost                 string               `json:"proxyHost"`
 	ProxyPort                 uint16               `json:"proxyPort"`
-	ProxyUsername             *string              `json:"proxyUsername,omitempty"`
-	ProxyPassword             *string              `json:"proxyPassword,omitempty"`
+	ProxyUsername             *string              `json:"proxyUsername"`
+	ProxyPassword             *string              `json:"proxyPassword"`
 	StartTor                  bool                 `json:"startTor"`
 	ReservedDiskMb            uint64               `json:"reservedDiskMb"`
 	UseReconnectOnRateLimit   bool                 `json:"useReconnectOnRateLimit"`
@@ -93,4 +93,75 @@ type PublicSettings struct {
 	YoutubeSplitChapters      bool                 `json:"youtubeSplitChapters"`
 	YoutubeDownloadPack       bool                 `json:"youtubeDownloadPack"`
 	InfiniteRetries           bool                 `json:"infiniteRetries"`
+}
+
+// DefaultPublicSettings devolve as configurações padrão de um banco novo,
+// iguais às de PublicSettings::default do Rust (models.rs). O handler usa
+// isto quando a chave public_settings ainda não existe ou está corrompida,
+// para quem instala o app pela primeira vez receber 200 com os padrões em vez
+// de um erro 500. As listas vazias são slices não-nil para virarem [] no JSON
+// (nil viraria null e quebraria o contrato com a interface).
+func DefaultPublicSettings() PublicSettings {
+	return PublicSettings{
+		Theme: "light", Locale: "pt-BR", OutputDir: "~/Downloads",
+		MaxConcurrentDownloads: 3, MaxRetriesPerDownload: 3,
+		SpeedLimitKib: 0, ParallelPartsPerDownload: 4,
+		FontSize: 14, FontFamily: "Inter", UiZoom: 1.0,
+		NativeNotification: true, ClipboardMonitorEnabled: false,
+		ProxyMode: "none", ProxyHost: "", ProxyPort: 0,
+		StartTor: false, ReservedDiskMb: 500,
+		UseReconnectOnRateLimit: false, ReconnectMethod: "none",
+		ReconnectCommand: "", RouterIP: "",
+		PostDownloadAction: "none", PostDownloadActionTrigger: "queue_empty",
+		PostDownloadCommand: "", PostDownloadWebhookURL: "",
+		AutoExtract: true, PasswordList: []string{}, DuplicateAction: "ask",
+		RemoteAccess:             defaultRemoteAccess(),
+		VisibleColumns:           defaultVisibleColumns(),
+		LastFilters:              defaultLastFilters(),
+		UiDensity:                "comfortable",
+		InterceptMode:            "off",
+		InterceptMinSizeMb:       1,
+		InterceptMimeAllowlist:   defaultInterceptMimeAllowlist(),
+		InterceptDomainBlocklist: []string{},
+		InterceptAskBeforeAdd:    false,
+		OnboardingCompleted:      false,
+		YoutubeUseCookies:        true,
+		YoutubeCookieBrowser:     "chrome",
+		YoutubeCookiesFile:       "",
+		YoutubeMergeFormat:       "mp4",
+		YoutubeDownloadSubs:      false,
+		YoutubeSubLangs:          "pt,en",
+		YoutubeEmbedSubs:         false,
+		YoutubeSplitChapters:     false,
+		YoutubeDownloadPack:      false,
+		InfiniteRetries:          false,
+	}
+}
+
+// defaultRemoteAccess monta o acesso remoto padrão: desligado, só em
+// loopback, usuário gdownloader, senha vazia e porta 9786.
+func defaultRemoteAccess() RemoteAccessSettings {
+	return RemoteAccessSettings{Enabled: false, AllowLan: false, Username: "gdownloader", Password: "", Port: 9786}
+}
+
+// defaultVisibleColumns devolve as colunas visíveis na ordem padrão da lista
+// de downloads (status, nome, tamanho, progresso, velocidade, ETA, host,
+// pacote, adicionado, concluído e hash).
+func defaultVisibleColumns() []string {
+	return []string{"status", "name", "size", "progress", "speed", "eta", "host", "package", "added", "completed", "hash"}
+}
+
+// defaultLastFilters devolve os filtros salvos vazios, com slices não-nil
+// para o JSON sair como [] e não null.
+func defaultLastFilters() DownloadListFilters {
+	return DownloadListFilters{Statuses: []string{}, Hosts: []string{}, Packages: []string{}}
+}
+
+// defaultInterceptMimeAllowlist devolve os tipos MIME que a interceptação
+// aceita por padrão (compactados, binário, vídeo, áudio e PDF).
+func defaultInterceptMimeAllowlist() []string {
+	return []string{
+		"application/zip", "application/x-rar", "application/x-7z-compressed",
+		"application/octet-stream", "video/", "audio/", "application/pdf",
+	}
 }

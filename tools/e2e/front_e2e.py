@@ -939,6 +939,24 @@ def scenario_cross_backend():
         stack.stop()
 
 
+def scenario_contract():
+    print("== contrato: Go responde igual aos golden files gravados do Rust")
+    root = new_root("contract")
+    stack = Stack(root, ENGINE)
+    stack.start_go()
+    try:
+        result = subprocess.run(
+            ["go", "run", "./cmd/contract", "-base", f"http://127.0.0.1:{stack.front}"],
+            cwd=os.path.join(REPO, "backend/go"),
+            capture_output=True, text=True, timeout=120,
+        )
+        output = (result.stdout or "") + (result.stderr or "")
+        ok = result.returncode == 0 and "16 requisições, 0 divergências" in output
+        check("cmd/contract passa 16/16 contra o Go na frente", ok, output[-600:])
+    finally:
+        stack.stop()
+
+
 def run_scenario(name, fn):
     try:
         fn()
@@ -949,7 +967,7 @@ def run_scenario(name, fn):
 def run_all():
     print(f"== subindo Rust interno e Go na frente (lista de providers: '{ENGINE or 'desligada'}')")
     only = os.environ.get("E2E_ONLY", "").strip()
-    scenarios = [("principal", scenario_main, False)]
+    scenarios = [("principal", scenario_main, False), ("contrato", scenario_contract, False)]
     if ENGINE:
         scenarios += [
             ("A9", scenario_a9, True),

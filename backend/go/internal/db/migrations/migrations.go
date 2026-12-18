@@ -6,8 +6,8 @@ import (
 )
 
 // Migration é uma migração do banco: Version (número crescente, usado como
-// chave em legacy_config_migrations), Name (rótulo gravado junto) e Apply (a
-// função que executa o SQL). A ordem da lista Migrations é a ordem de execução.
+// chave em schema_migrations), Name (rótulo gravado junto) e Apply (a função
+// que executa o SQL). A ordem da lista Migrations é a ordem de execução.
 type Migration struct {
 	Version int64
 	Name    string
@@ -87,28 +87,32 @@ func addColumnIfMissing(db *sql.DB, table, column, ddl string) error {
 	return nil
 }
 
-// Run aplica todas as migrações ainda não registradas em
-// legacy_config_migrations, na ordem de Migrations. Cria a tabela de controle
-// se não existir; para cada versão já gravada, pula. Falha numa migração
-// devolve erro com versão e nome ("migration %d %s: %w") e NÃO grava o
-// registro, para ela ser tentada de novo na próxima partida. Por não ser
-// transacional entre migrações, uma versão pode ficar aplicada sem registro se
-// o INSERT final falhar; os IF NOT EXISTS tornam a nova tentativa segura.
+// Run aplica todas as migrações ainda não registradas em schema_migrations,
+// na ordem de Migrations. A tabela de controle é a MESMA que o Rust usa
+// (version, name, applied_at), então os dois backends reconhecem o que o outro
+// já aplicou. Cria a tabela se não existir; para cada versão já gravada, pula.
+// Falha numa migração devolve erro com versão e nome ("migration %d %s: %w") e
+// NÃO grava o registro, para ela ser tentada de novo na próxima partida. Por
+// não ser transacional entre migrações, uma versão pode ficar aplicada sem
+// registro se o INSERT final falhar; os IF NOT EXISTS tornam a nova tentativa
+// segura. Bancos antigos que têm as linhas gravadas por engano na tabela
+// legacy_config_migrations continuam funcionando: as migrações são idempotentes
+// e rodam de novo para preencher schema_migrations, sem apagar nada.
 func Run(db *sql.DB) error {
-	// Garante tabela de controle de migrações
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS legacy_config_migrations(version INTEGER PRIMARY KEY, name TEXT, applied_at INTEGER)`); err != nil {
+	// Garante tabela de controle de migrações (mesmo DDL do Rust)
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`); err != nil {
 		return err
 	}
 	for _, m := range Migrations {
 		var exists int
-		err := db.QueryRow(`SELECT 1 FROM legacy_config_migrations WHERE version=?`, m.Version).Scan(&exists)
+		err := db.QueryRow(`SELECT 1 FROM schema_migrations WHERE version=?`, m.Version).Scan(&exists)
 		if err == nil {
 			continue // já aplicada
 		}
 		if err := m.Apply(db); err != nil {
 			return fmt.Errorf("migration %d %s: %w", m.Version, m.Name, err)
 		}
-		if _, err := db.Exec(`INSERT INTO legacy_config_migrations(version,name,applied_at) VALUES(?,?,strftime('%s','now'))`, m.Version, m.Name); err != nil {
+		if _, err := db.Exec(`INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,strftime('%s','now'))`, m.Version, m.Name); err != nil {
 			return err
 		}
 	}

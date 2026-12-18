@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"gdownloader-go/internal/db"
+	"gdownloader-go/internal/models"
 	"gdownloader-go/internal/providers/torrent/torrentengine"
 )
 
@@ -27,14 +28,14 @@ func SetTorrentEngine(e *torrentengine.Engine) {
 }
 
 // LoadPublicSettings atende GET /config/public: lê o JSON da chave
-// public_settings em app_kv e responde 200 com o objeto, ou 500 com
-// {"error":"Falha ao carregar settings"} se a linha não existir ou estiver
-// corrompida. A mensagem é a mesma do Rust, pois a interface a mostra.
+// public_settings em app_kv e responde 200 com o objeto. Se a linha ainda não
+// existe (banco novo) ou está corrompida, devolve 200 com as configurações
+// padrão, como o Rust faz com PublicSettings::default(); assim quem instala o
+// app pela primeira vez não recebe 500.
 func LoadPublicSettings(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	s, err := db.LoadPublicSettings(database)
 	if err != nil {
-		http.Error(w, `{"error":"Falha ao carregar settings"}`, http.StatusInternalServerError)
-		return
+		s = models.DefaultPublicSettings()
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(s)
@@ -54,19 +55,14 @@ func LoadSecureSettings(w http.ResponseWriter, r *http.Request, database *sql.DB
 }
 
 // LoadLegacyMigrations atende GET /config/legacy-migrations: lista as
-// migrações de configuração antigas já registradas, em ordem de versão, e
-// responde 500 com {"error":"Falha ao carregar migrações"} se a consulta
-// falhar. Quando não há nenhuma, devolve [] (lista vazia, nunca null).
+// migrações de CONFIGURAÇÃO antigas já registradas em app_kv, em ordem de
+// versão. Como o Rust, nunca devolve erro: se a leitura falhar, responde 200
+// com [] (lista vazia, nunca null). As migrações de esquema ficam em
+// schema_migrations e não aparecem aqui.
 func LoadLegacyMigrations(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	items, err := db.LoadLegacyMigrations(database)
-	if err != nil {
-		http.Error(w, `{"error":"Falha ao carregar migrações"}`, http.StatusInternalServerError)
-		return
-	}
-	if items == nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte("[]"))
-		return
+	if err != nil || items == nil {
+		items = []models.LegacyConfigMigration{}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(items)

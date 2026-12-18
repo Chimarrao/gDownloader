@@ -20,6 +20,11 @@ var volatile = map[string]bool{
 	"lastUsedAt": true, "port": true, "dbPath": true, "outputDir": true,
 	"output_dir": true, "version": true, "applied_at": true, "appliedAt": true,
 	"caCertPath": true,
+	// "ticks" é o anel de velocidade por segundo: o Rust grava um tick assim
+	// que sobe e o Go só grava no primeiro segundo, então o conteúdo depende
+	// de há quantos segundos o backend subiu. O formato do objeto continua
+	// conferido pelo golden; só a lista em si é volátil.
+	"ticks": true,
 }
 
 // Normalize tira campos voláteis e ordena objetos para a comparação ser estável.

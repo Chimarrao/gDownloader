@@ -7,12 +7,12 @@ package sites
 // ProviderCapabilities descreve o que o host suporta e quais limites aplicar na fila: pasta,
 // captcha automático, helper de navegador, login manual, limite grátis e partes paralelas.
 type ProviderCapabilities struct {
-	MaxParallelDownloadsFree     *int    `json:"maxParallelDownloadsFree,omitempty"`
+	MaxParallelDownloadsFree     *int    `json:"maxParallelDownloadsFree"`
 	RequiresBrowserHelper        bool    `json:"requiresBrowserHelper"`
 	SupportsFolder               bool    `json:"supportsFolder"`
 	SupportsManualAuth           bool    `json:"supportsManualAuth"`
 	SupportsAutoCaptcha          bool    `json:"supportsAutoCaptcha"`
-	FreeCooldownSecs             *uint64 `json:"freeCooldownSecs,omitempty"`
+	FreeCooldownSecs             *uint64 `json:"freeCooldownSecs"`
 	RequiresAccountForLargeFiles bool    `json:"requiresAccountForLargeFiles"`
 	SupportsParallelParts        bool    `json:"supportsParallelParts"`
 }
@@ -151,7 +151,6 @@ func AllProviderDescriptors() []ProviderDescriptor {
 		{"Internet Archive", "#5d6472"},
 		{"YouTube", "#FF0000"},
 		{"OneDrive", "#0a66d9"},
-		{"pCloud", "#2563eb"},
 		{"Direct HTTP", "#0f766e"},
 	}
 	out := make([]ProviderDescriptor, 0, len(names))

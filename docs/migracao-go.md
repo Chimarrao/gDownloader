@@ -54,7 +54,7 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-18, HEAD 67e73aa; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-18, HEAD 7453e30; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
   linhas de Rust: 24497 (início 26512; já saiu 8%)
@@ -239,6 +239,13 @@ Depois do download (`postprocess`):
 `verify_completed_download`, `check_completed_download_integrity`, `execute_post_download_action`, `hash_algorithm_label`, `spawn_thumbnail_cache`, `cleanup_temp_artifacts`, `delete_download_artifacts_for_download`, `child_artifact_path`, `remove_empty_parents_until`, `is_dir_empty`, `current_unix_secs`.
 
 ## Onde retomar
+
+**Fase 1 concluída (2026-12-18):** `cmd/contract` passa 16/16 e o `front_e2e.py` exige isso no cenário
+`contrato`. `/providers` e `/detect` devolvem os campos `null` das capabilities (e `/providers` não
+tem `icon` nem pCloud, como o Rust); `ticks` do `/stats/realtime` é volátil no contrato;
+`GET /config/public` em banco novo devolve os padrões de `models.DefaultPublicSettings()`;
+migrações de esquema vão para `schema_migrations` e as de configuração para `app_kv`
+(`legacy_config_migrations`), como o Rust. Próximo passo: Fase 2, item a (Click'n'Load).
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/cmd/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 

@@ -57,6 +57,16 @@ func descriptorByName(name string) sites.ProviderDescriptor {
 			return d
 		}
 	}
+	// pCloud não está na lista do Rust (/providers), mas o /detect do Go o
+	// reconhece e devolve o descritor correto; por isso ele é montado aqui.
+	if name == "pCloud" {
+		return sites.ProviderDescriptor{
+			ID:           "pcloud",
+			Name:         "pCloud",
+			Color:        "#2563eb",
+			Capabilities: sites.ProviderCapabilities{SupportsParallelParts: true},
+		}
+	}
 	return sites.ProviderDescriptor{ID: "unknown", Name: "Unknown", Color: "#64748b"}
 }
 
@@ -64,10 +74,11 @@ func descriptorByName(name string) sites.ProviderDescriptor {
 func ListProviders(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	secure, _ := db.LoadSecureSettings(database)
 	descs := sites.AllProviderDescriptors()
+	// O /providers do Rust devolve id, name, color, capabilities e
+	// accountState (quando existe); não tem o campo icon, que só o /detect usa.
 	type enriched struct {
 		ID           string                     `json:"id"`
 		Name         string                     `json:"name"`
-		Icon         string                     `json:"icon"`
 		Color        string                     `json:"color"`
 		Capabilities sites.ProviderCapabilities `json:"capabilities"`
 		AccountState *ProviderAccountState      `json:"accountState,omitempty"`
@@ -78,7 +89,7 @@ func ListProviders(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		id := sites.ProviderID(d.Name)
 		acc := accountStateForProvider(d.Name, secure)
 		out = append(out, enriched{
-			ID: id, Name: d.Name, Icon: id, Color: d.Color, Capabilities: d.Capabilities, AccountState: acc,
+			ID: id, Name: d.Name, Color: d.Color, Capabilities: d.Capabilities, AccountState: acc,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
