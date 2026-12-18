@@ -9,25 +9,29 @@ import (
 	"strings"
 )
 
-// Portado de backend/src/providers/gdrive.rs
+// GDriveProvider implementa as regras do Google Drive para arquivos e pastas públicas; o
+// parser de HTML/JS da página de confirmação fica em gdrive_parse.go.
 
-// GDriveProvider é o tipo de dados de providers usado por gdrive.go.
+// GDriveProvider é o tipo que agrupa os métodos do Google Drive (vazia: o estado fica em cada chamada).
 type GDriveProvider struct{}
 
-// GDriveFolderMime implementa gDriveFolderMime no pacote providers, conforme o contrato de gdrive.go.
+// GDriveFolderMime é o MIME que o Google Drive usa para marcar uma pasta (não arquivo) na
+// lista de filhos da pasta.
 const GDriveFolderMime = "application/vnd.google-apps.folder"
 
-// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
+// Matches aceita qualquer URL de drive.google.com; se é arquivo ou pasta quem decide é o
+// caminho, lido por ExtractID e ExtractFolderID.
 func (p GDriveProvider) Matches(rawURL string) bool {
 	return HostMatches(rawURL, []string{"drive.google.com"})
 }
 
-// IsFolderURL informa se a condição descrita no nome é verdadeira.
+// IsFolderURL diz se o link aponta para uma pasta, pelo trecho /drive/folders/ na URL.
 func (p GDriveProvider) IsFolderURL(rawURL string) bool {
 	return strings.Contains(rawURL, "/drive/folders/")
 }
 
-// ExtractFolderID extrai folder i d do conteúdo do site.
+// ExtractFolderID pega o id da pasta no formato /drive/folders/<id>, cortando barra,
+// query e fragmento; devolve nil se o trecho ou o id não existirem.
 func (p GDriveProvider) ExtractFolderID(rawURL string) *string {
 	pos := strings.Index(rawURL, "/drive/folders/")
 	if pos < 0 {
@@ -44,7 +48,8 @@ func (p GDriveProvider) ExtractFolderID(rawURL string) *string {
 	return &id
 }
 
-// ExtractID extrai i d do conteúdo do site.
+// ExtractID obtém o id de arquivo pelos dois formatos de link do Drive: /file/d/<id> ou o
+// parâmetro id=<id>; devolve nil quando nenhum deles aparece.
 func (p GDriveProvider) ExtractID(rawURL string) *string {
 	if pos := strings.Index(rawURL, "/file/d/"); pos >= 0 {
 		after := rawURL[pos+8:]
@@ -65,191 +70,15 @@ func (p GDriveProvider) ExtractID(rawURL string) *string {
 	return nil
 }
 
-// DownloadURL baixa u r l para o destino.
+// DownloadURL monta o endereço /uc?export=download&id=<id>, que tenta entregar o arquivo ou
+// a página de confirmação/vírus para arquivos grandes.
 func (p GDriveProvider) DownloadURL(id string) string {
 	return fmt.Sprintf("https://drive.google.com/uc?export=download&id=%s", id)
 }
 
-// isBinaryResponse (10 linhas) implementa isBinaryResponse (10 linhas) no pacote providers, conforme o contrato de gdrive.go.
-func isBinaryResponse(resp *http.Response) bool {
-	if resp.Header.Get("Content-Disposition") != "" {
-		return true
-	}
-	ct := strings.ToLower(resp.Header.Get("Content-Type"))
-	if ct == "" {
-		return false
-	}
-	return !strings.Contains(ct, "text/html")
-}
-
-func isHTMLResponse(resp *http.Response) bool {
-	ct := strings.ToLower(resp.Header.Get("Content-Type"))
-	return strings.Contains(ct, "text/html")
-}
-
-func decodeHTML(value string) string {
-	replacer := strings.NewReplacer("&amp;", "&", "&quot;", "\"", "&#039;", "'", "&#39;", "'", "&lt;", "<", "&gt;", ">")
-	return replacer.Replace(value)
-}
-
-func stripHTML(value string) string {
-	re := regexp.MustCompile(`(?is)<[^>]+>`)
-	without := re.ReplaceAllString(value, " ")
-	decoded := decodeHTML(without)
-	fields := strings.Fields(decoded)
-	return strings.Join(fields, " ")
-}
-
-// extractTitle (11 linhas) implementa extractTitle (11 linhas) no pacote providers, conforme o contrato de gdrive.go.
-func extractTitle(html, fallback string) string {
-	re := regexp.MustCompile(`(?is)<title>\s*(.*?)\s*(?:-\s*Google Drive)?\s*</title>`)
-	m := re.FindStringSubmatch(html)
-	if len(m) > 1 {
-		title := decodeHTML(strings.TrimSpace(m[1]))
-		if title != "" {
-			return title
-		}
-	}
-	return fallback
-}
-
-// ExtractDriveIVD extrai drive i v d do conteúdo do site.
-func (p GDriveProvider) ExtractDriveIVD(html string) *string {
-	marker := "window['_DRIVE_ivd'] = '"
-	pos := strings.Index(html, marker)
-	if pos < 0 {
-		return nil
-	}
-	start := pos + len(marker)
-	end := strings.Index(html[start:], "';")
-	if end < 0 {
-		return nil
-	}
-	raw := html[start : start+end]
-	decoded := decodeJSString(raw)
-	decoded = strings.ReplaceAll(decoded, "\\=", "=")
-	return &decoded
-}
-
-// decodeJSString (55 linhas) implementa decodeJSString (55 linhas) no pacote providers, conforme o contrato de gdrive.go.
-func decodeJSString(value string) string {
-	var b strings.Builder
-	runes := []rune(value)
-	for i := 0; i < len(runes); i++ {
-		ch := runes[i]
-		if ch != '\\' {
-			b.WriteRune(ch)
-			continue
-		}
-		if i+1 >= len(runes) {
-			b.WriteRune('\\')
-			break
-		}
-		next := runes[i+1]
-		i++
-		switch next {
-		case 'x':
-			if i+2 < len(runes) {
-				hex := string(runes[i+1 : i+3])
-				var v int
-				if _, err := fmt.Sscanf(hex, "%02x", &v); err == nil {
-					b.WriteRune(rune(v))
-					i += 2
-				}
-			}
-		case 'u':
-			if i+4 < len(runes) {
-				hex := string(runes[i+1 : i+5])
-				var v int
-				if _, err := fmt.Sscanf(hex, "%04x", &v); err == nil {
-					b.WriteRune(rune(v))
-					i += 4
-				}
-			}
-		case '/':
-			b.WriteRune('/')
-		case '\\':
-			b.WriteRune('\\')
-		case '"':
-			b.WriteRune('"')
-		case '\'':
-			b.WriteRune('\'')
-		case 'n':
-			b.WriteRune('\n')
-		case 'r':
-			b.WriteRune('\r')
-		case 't':
-			b.WriteRune('\t')
-		default:
-			b.WriteRune('\\')
-			b.WriteRune(next)
-		}
-	}
-	return b.String()
-}
-
-// ExtractConfirmDownloadURL extrai confirm download u r l do conteúdo do site.
-func (p GDriveProvider) ExtractConfirmDownloadURL(html string) *string {
-	re := regexp.MustCompile(`id="download-form"[^>]*action="([^"]+)"`)
-	m := re.FindStringSubmatch(html)
-	if len(m) < 2 {
-		return nil
-	}
-	u, err := ParseURL(m[1]).Parse(m[1])
-	_ = u
-	_ = err
-	// Use net/url parsing
-	parsed, err := regexp.Compile(`type="hidden"\s+name="([^"]+)"\s+value="([^"]*)"`)
-	if err != nil {
-		return nil
-	}
-	base := m[1]
-	// Append hidden inputs as query
-	for _, cap := range parsed.FindAllStringSubmatch(html, -1) {
-		name := cap[1]
-		value := decodeHTML(cap[2])
-		if strings.Contains(base, "?") {
-			base += "&" + name + "=" + value
-		} else {
-			base += "?" + name + "=" + value
-		}
-	}
-	return &base
-}
-
-// ExtractWarningPageMetadata extrai warning page metadata do conteúdo do site.
-func (p GDriveProvider) ExtractWarningPageMetadata(html, fallbackID string) (string, uint64) {
-	filename := fallbackID
-	re := regexp.MustCompile(`(?is)<span[^>]*class="uc-name-size"[^>]*>\s*<a [^>]+>([^<]+)</a>`)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		decoded := decodeHTML(strings.TrimSpace(m[1]))
-		if decoded != "" {
-			filename = decoded
-		}
-	}
-	size := uint64(0)
-	reSize := regexp.MustCompile(`(?is)\(([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?B?)\).*?too large`)
-	if m := reSize.FindStringSubmatch(html); len(m) > 1 {
-		var num float64
-		fmt.Sscanf(m[1], "%f", &num)
-		unit := strings.ToUpper(m[2])
-		var mult float64 = 1
-		switch unit {
-		case "KB", "K":
-			mult = 1024
-		case "MB", "M":
-			mult = 1024 * 1024
-		case "GB", "G":
-			mult = 1024 * 1024 * 1024
-		case "TB", "T":
-			mult = 1024 * 1024 * 1024 * 1024
-		}
-		size = uint64(num * mult)
-	}
-	return filename, size
-}
-
-// ResolveDownloadURL resolve download u r l até o endereço final.
+// ResolveDownloadURL faz o GET inicial e interpreta as duas respostas possíveis: binário
+// (arquivo em tamanho normal) devolve o link com nome e tamanho do cabeçalho; HTML (página
+// de confirmação) extrai nome, tamanho e a URL final com os campos ocultos do formulário.
 func (p GDriveProvider) ResolveDownloadURL(client *http.Client, id string) (string, *string, uint64, error) {
 	initialURL := p.DownloadURL(id)
 	resp, err := client.Get(initialURL)
@@ -285,7 +114,9 @@ func (p GDriveProvider) ResolveDownloadURL(client *http.Client, id string) (stri
 	return *confirmURL, &filename, size, nil
 }
 
-// EnsureDownloadResponse implementa ensureDownloadResponse no pacote providers, conforme o contrato de gdrive.go.
+// EnsureDownloadResponse confere se a resposta é o arquivo; quando vem uma página HTML,
+// lê até 2 MiB e monta uma mensagem com o título ou os parágrafos de erro do Drive, usando
+// RATE_LIMIT:86400 para cota pública e erro normal para o resto.
 func (p GDriveProvider) EnsureDownloadResponse(resp *http.Response) (*http.Response, error) {
 	if !isHTMLResponse(resp) {
 		return resp, nil
@@ -318,7 +149,9 @@ func (p GDriveProvider) ParseFolderChildrenFromIVD(ivd string) ([]map[string]int
 	return p.ParseFolderChildrenFromIVDWithPrefix(ivd, "")
 }
 
-// ParseFolderChildrenFromIVDWithPrefix interpreta folder children from i v d with prefix e devolve o valor estruturado.
+// ParseFolderChildrenFromIVDWithPrefix interpreta o JSON _DRIVE_ivd de uma pasta: cada
+// entrada é um array de 14+ campos (id, nome, mime, tamanho...) e vira um mapa com filename,
+// mimeType, size, isFolder, path (com prefixo de subpasta) e sourceUrl; pasta vazia é erro.
 func (p GDriveProvider) ParseFolderChildrenFromIVDWithPrefix(ivd, prefix string) ([]map[string]interface{}, error) {
 	var value []interface{}
 	if err := json.Unmarshal([]byte(ivd), &value); err != nil {
