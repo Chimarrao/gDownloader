@@ -1,7 +1,7 @@
-// Package contract compara respostas HTTP com golden files gravados do Rust.
+// Comando contract compara respostas HTTP com golden files gravados do Rust.
 // É o juiz da migração: o mesmo pedido tem que devolver o mesmo JSON no Go,
 // ignorando só o que muda entre execuções (ids, horários, caminhos da máquina).
-package contract
+package main
 
 import (
 	"bytes"
@@ -19,6 +19,7 @@ var volatile = map[string]bool{
 	"last_checked_at": true, "lastCheckedAt": true, "last_used_at": true,
 	"lastUsedAt": true, "port": true, "dbPath": true, "outputDir": true,
 	"output_dir": true, "version": true, "applied_at": true, "appliedAt": true,
+	"caCertPath": true,
 }
 
 // Normalize tira campos voláteis e ordena objetos para a comparação ser estável.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sobe o backend Rust num banco NOVO em /tmp e grava as respostas estáveis
-# em backend/go/internal/contract/testdata. Não toca no banco do usuário.
+# em backend/go/cmd/contract/testdata. Não toca no banco do usuário.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -28,12 +28,12 @@ if [ -z "$port" ]; then
   exit 1
 fi
 base="http://127.0.0.1:${port}"
-out="$root/backend/go/internal/contract/testdata"
+out="$root/backend/go/cmd/contract/testdata"
 mkdir -p "$out"
 python3 - "$base" "$out" << 'PY'
 import json, pathlib, sys, urllib.request
 base, out = sys.argv[1], pathlib.Path(sys.argv[2])
-volatile = {"id","created_at","createdAt","updated_at","updatedAt","timestamp","cached_at","cachedAt","last_checked_at","lastCheckedAt","last_used_at","lastUsedAt","port","dbPath","outputDir","output_dir","version","applied_at","appliedAt"}
+volatile = {"id","created_at","createdAt","updated_at","updatedAt","timestamp","cached_at","cachedAt","last_checked_at","lastCheckedAt","last_used_at","lastUsedAt","port","dbPath","outputDir","output_dir","version","applied_at","appliedAt","caCertPath"}
 
 def norm(v):
     if isinstance(v, dict):

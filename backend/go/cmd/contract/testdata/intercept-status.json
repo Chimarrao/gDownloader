@@ -1,0 +1,8 @@
+{
+  "status": 200,
+  "json": {
+    "enabled": false,
+    "proxyAddr": "127.0.0.1:9667",
+    "history": []
+  }
+}
