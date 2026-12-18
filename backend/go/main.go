@@ -18,6 +18,7 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/rs/cors"
 
+	front "gdownloader-go/internal"
 	"gdownloader-go/internal/archive/passwords"
 	"gdownloader-go/internal/captcha"
 	"gdownloader-go/internal/db"
@@ -25,7 +26,6 @@ import (
 	"gdownloader-go/internal/db/migrations"
 	"gdownloader-go/internal/engine/packages"
 	"gdownloader-go/internal/engine/stats"
-	"gdownloader-go/internal/front"
 	"gdownloader-go/internal/helpers/hashverify"
 	"gdownloader-go/internal/helpers/health"
 	"gdownloader-go/internal/providers"
