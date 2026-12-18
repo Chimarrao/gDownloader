@@ -34,6 +34,7 @@ import (
 	"gdownloader-go/internal/providers/torrent/torrentapi"
 	"gdownloader-go/internal/providers/torrent/torrentengine"
 	"gdownloader-go/internal/tools/capturestate"
+	"gdownloader-go/internal/tools/clicknload"
 	"gdownloader-go/internal/tools/config"
 	"gdownloader-go/internal/tools/integrity"
 	"gdownloader-go/internal/tools/links"
@@ -114,6 +115,19 @@ func main() {
 	legacy := front.NewLegacy(legacyPort)
 	gateway := front.New(legacy)
 	ws.UpstreamURL = legacy.WebSocketURL
+
+	// Click'n'Load — portado de routes/clicknload.rs: listener próprio em
+	// 127.0.0.1:9666. Os links entram pelo mesmo roteamento de POST /downloads
+	// (o dono do host decide motor Go ou Rust). Se a porta estiver ocupada
+	// (app do usuário aberto), avisa e segue sem derrubar o backend.
+	clicknloadHandler := clicknload.NewHandler(database, gateway.AddDownloadPayload)
+	go func() {
+		addr := "127.0.0.1:9666"
+		log.Printf("Click'n'Load ouvindo em %s", addr)
+		if err := http.ListenAndServe(addr, clicknloadHandler); err != nil {
+			log.Printf("Click'n'Load indisponível em %s: %v", addr, err)
+		}
+	}()
 
 	r := mux.NewRouter()
 	r.HandleFunc("/internal/legacy-port", legacy.LegacyPortHandler(os.Getenv("GDOWNLOADER_HELPER_TOKEN"))).Methods("POST")

@@ -48,24 +48,6 @@ pub fn create_router(db_path: &str) -> axum::Router {
     create_router_with_state(state)
 }
 
-pub fn create_cnl_router(state: ws::AppState) -> axum::Router {
-    use axum::routing::{get, post};
-    use tower_http::cors::{Any, CorsLayer};
-
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
-
-    axum::Router::new()
-        .route("/flash/add", post(routes::clicknload::flash_add))
-        .route("/flash/addcrypted", post(routes::clicknload::flash_addcrypted))
-        .route("/flash/addcrypted2", post(routes::clicknload::flash_addcrypted2))
-        .route("/jdcheck.js", get(routes::clicknload::jdcheck))
-        .with_state(state)
-        .layer(cors)
-}
-
 pub fn create_router_with_state(state: ws::AppState) -> axum::Router {
     // Recupera downloads interrompidos do SQLite em background
     {

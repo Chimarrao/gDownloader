@@ -54,12 +54,12 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-18, HEAD 7453e30; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-18, HEAD 230c4b8; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 24497 (início 26512; já saiu 8%)
+  linhas de Rust: 24240 (início 26512; já saiu 9%)
   arquivos de site (host) no Rust: 21 (início 22; já saiu 5%)
-  rotas HTTP no Rust: 45 (início 61; já saiu 26%)
+  rotas HTTP no Rust: 41 (início 61; já saiu 33%)
 
 PLACAR DE LEGIBILIDADE: TOTAL 134 violações (meta: 0)
   R4: 17
@@ -71,8 +71,8 @@ Pacotes com violações (do pior para o melhor):
     16  internal/providers  (R4=3, R5=1, R10=12)
      3  .  (R4=1, R5=1, R10=1)
 
-Pacotes JÁ padronizados, com zero violações (26):
-  cmd/contract, cmd/readability, internal, internal/archive/passwords, internal/captcha, internal/db, internal/db/history, internal/db/migrations, internal/engine, internal/engine/packages, internal/engine/stats, internal/helpers/hashverify, internal/helpers/health, internal/models, internal/providers/sites/engines/onedriveengine, internal/providers/sites/engines/pcloudengine, internal/providers/torrent/torrentapi, internal/providers/torrent/torrentengine, internal/tools/capturestate, internal/tools/config, internal/tools/integrity, internal/tools/links, internal/tools/proxyintercept, internal/tools/reconnect, internal/tools/system, internal/tools/ws
+Pacotes JÁ padronizados, com zero violações (27):
+  cmd/contract, cmd/readability, internal, internal/archive/passwords, internal/captcha, internal/db, internal/db/history, internal/db/migrations, internal/engine, internal/engine/packages, internal/engine/stats, internal/helpers/hashverify, internal/helpers/health, internal/models, internal/providers/sites/engines/onedriveengine, internal/providers/sites/engines/pcloudengine, internal/providers/torrent/torrentapi, internal/providers/torrent/torrentengine, internal/tools/capturestate, internal/tools/clicknload, internal/tools/config, internal/tools/integrity, internal/tools/links, internal/tools/proxyintercept, internal/tools/reconnect, internal/tools/system, internal/tools/ws
 
 PRÓXIMO PASSO: o primeiro item da lista PENDENTE da §0 (fase e item), ou o site da fila da Fase 3.
 <!-- /AUTO:PLACAR -->
@@ -245,7 +245,10 @@ Depois do download (`postprocess`):
 tem `icon` nem pCloud, como o Rust); `ticks` do `/stats/realtime` é volátil no contrato;
 `GET /config/public` em banco novo devolve os padrões de `models.DefaultPublicSettings()`;
 migrações de esquema vão para `schema_migrations` e as de configuração para `app_kv`
-(`legacy_config_migrations`), como o Rust. Próximo passo: Fase 2, item a (Click'n'Load).
+(`legacy_config_migrations`), como o Rust. **Fase 2a concluída:** Click'n'Load agora vive em
+`internal/tools/clicknload` (porta 9666, roteando pelo mesmo POST /downloads) e o Rust
+perdeu `routes/clicknload.rs`, `create_cnl_router` e o listener. Próximo passo: Fase 2, item b
+(/config/test-proxy real).
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/cmd/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 

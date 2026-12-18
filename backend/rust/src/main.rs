@@ -1,5 +1,5 @@
 use axum::response::IntoResponse;
-use gdownloader_backend::{create_cnl_router, create_router_with_state, create_state};
+use gdownloader_backend::{create_router_with_state, create_state};
 use tracing_subscriber::{
     filter::LevelFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Layer,
 };
@@ -128,21 +128,6 @@ async fn async_main() -> anyhow::Result<()> {
 
     let state = create_state(&db_path)?;
     gdownloader_backend::proxy_intercept::spawn_intercept_proxy_manager(state.clone());
-    let cnl_state = state.clone();
-    tokio::spawn(async move {
-        match tokio::net::TcpListener::bind("127.0.0.1:9666").await {
-            Ok(listener) => {
-                tracing::info!("Click'n'Load local rodando em 127.0.0.1:9666");
-                if let Err(error) = axum::serve(listener, create_cnl_router(cnl_state)).await {
-                    tracing::error!("Servidor Click'n'Load encerrou com erro: {error}");
-                }
-            }
-            Err(error) => {
-                tracing::warn!("Não foi possível abrir Click'n'Load em 127.0.0.1:9666: {error}");
-            }
-        }
-    });
-
     let mut app = create_router_with_state(state);
 
     // Acesso como API externa (opcional, via variáveis de ambiente):

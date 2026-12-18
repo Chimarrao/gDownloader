@@ -302,12 +302,31 @@ func (f *Front) addDownload(motor Engine) http.HandlerFunc {
 		}
 		_ = json.Unmarshal(body, &request)
 		replayed := requestWithBody(r, body)
-		if request.URL != "" && motor.OwnsURL(request.URL) {
+		if motor != nil && request.URL != "" && motor.OwnsURL(request.URL) {
 			motor.Handler().ServeHTTP(w, replayed)
 			return
 		}
 		f.legacy.ServeHTTP(w, replayed)
 	}
+}
+
+// AddDownloadPayload envia um corpo JSON de POST /downloads pelo mesmo
+// roteamento por dono (motor Go ou Rust) e devolve status e corpo. O
+// Click'n'Load usa isto para os links entrarem na fila certa, sem abrir uma
+// segunda porta de adição. Com o motor desligado, tudo vai ao Rust.
+func (f *Front) AddDownloadPayload(ctx context.Context, payload []byte) (int, []byte) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/downloads", bytes.NewReader(payload))
+	if err != nil {
+		return http.StatusInternalServerError, []byte(`{"error":"requisição inválida"}`)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	var motor Engine
+	if f.motor != nil {
+		motor = f.motor
+	}
+	rec := newRecorder()
+	f.addDownload(motor).ServeHTTP(rec, req)
+	return rec.statusCode(), rec.body.Bytes()
 }
 
 // listDownloads junta a fila do Rust com a do motor numa lista só, que é o
