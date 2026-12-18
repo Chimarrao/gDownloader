@@ -147,7 +147,6 @@ pub fn create_router_with_state(state: ws::AppState) -> axum::Router {
         .route("/file-info/cache", delete(routes::providers::clear_file_info_cache))
         .route("/config/public", get(routes::config::get_public_settings))
         .route("/config/public", post(routes::config::update_public_settings))
-        .route("/config/test-proxy", get(routes::config::test_proxy))
         .route("/config/legacy-migrations", get(routes::config::get_legacy_config_migrations))
         .route("/config/legacy-migrations", post(routes::config::record_legacy_config_migration))
         .route("/config/downloads", post(routes::config::update_download_config))

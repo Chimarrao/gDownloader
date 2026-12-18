@@ -267,21 +267,3 @@ func TestTorRuntimeEDownloadConfigSempreRespondem204(t *testing.T) {
 		})
 	}
 }
-
-func TestTestProxyDevolveStubFixado(t *testing.T) {
-	database := openConfigDB(t)
-	rec := callHandler(t, TestProxy, database, http.MethodGet, "/config/test-proxy", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status veio %d, esperava 200", rec.Code)
-	}
-	var body struct {
-		IP    string `json:"ip"`
-		IsTor bool   `json:"isTor"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("corpo inválido (%s): %v", rec.Body.String(), err)
-	}
-	if body.IP != "127.0.0.1" || body.IsTor {
-		t.Fatalf("stub veio %+v, esperava ip 127.0.0.1 e isTor false", body)
-	}
-}

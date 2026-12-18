@@ -45,63 +45,6 @@ pub async fn update_tor_runtime(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(serde::Serialize)]
-pub struct TestProxyResponse {
-    pub ip: String,
-    #[serde(rename = "isTor")]
-    pub is_tor: bool,
-}
-
-pub async fn test_proxy(
-    axum::extract::State(state): axum::extract::State<AppState>,
-) -> Result<Json<TestProxyResponse>, (StatusCode, Json<ApiError>)> {
-    let settings = state
-        .db
-        .lock()
-        .ok()
-        .and_then(|db| crate::db::load_public_settings(&db).ok())
-        .unwrap_or_default();
-    let client = <crate::providers::mediafire::MediaFireProvider as crate::providers::ProviderDefaults>::http_client_with_proxy(
-        &settings.proxy_mode,
-        &settings.proxy_host,
-        settings.proxy_port,
-        settings.proxy_username.as_deref(),
-        settings.proxy_password.as_deref(),
-    )
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiError::new(format!("Failed to create client: {}", e))),
-        )
-    })?;
-    let response = client
-        .get("https://check.torproject.org/api/ip")
-        .send()
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ApiError::new(format!("Request failed: {}", e))),
-            )
-        })?;
-    let json: serde_json::Value = response
-        .json()
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ApiError::new(format!("Parse failed: {}", e))),
-            )
-        })?;
-    let ip = json["IP"]
-        .as_str()
-        .or_else(|| json["origin"].as_str())
-        .unwrap_or("unknown")
-        .to_string();
-    let is_tor = json["IsTor"].as_bool().unwrap_or(false);
-    Ok(Json(TestProxyResponse { ip, is_tor }))
-}
-
 pub async fn get_secure_settings(
     axum::extract::State(state): axum::extract::State<AppState>,
 ) -> Json<SecureSettings> {

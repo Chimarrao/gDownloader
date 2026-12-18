@@ -162,15 +162,3 @@ func UpdateTorRuntime(w http.ResponseWriter, r *http.Request, database *sql.DB) 
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
-
-// TestProxy atende o contrato de GET /config/test-proxy com a resposta fixa
-// {"ip":"127.0.0.1","isTor":false}, pois o teste real de rede é feito pelo
-// Rust (a rota hoje é repassada a ele no main.go). Fica aqui para o dia em
-// que o proxy passar a ser testado pelo Go.
-func TestProxy(w http.ResponseWriter, r *http.Request, database *sql.DB) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
-		"ip":    "127.0.0.1",
-		"isTor": false,
-	})
-}

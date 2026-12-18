@@ -291,7 +291,9 @@ func main() {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})).Methods("POST")
-	r.Handle("/config/test-proxy", gateway.Legacy()).Methods("GET")
+	r.HandleFunc("/config/test-proxy", func(w http.ResponseWriter, req *http.Request) {
+		config.TestProxy(w, req, database)
+	}).Methods("GET")
 	r.HandleFunc("/config/tor-runtime", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
 		body, err := io.ReadAll(req.Body)
 		if err != nil {
