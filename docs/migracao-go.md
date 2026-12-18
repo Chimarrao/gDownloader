@@ -54,10 +54,10 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-18, HEAD e6b2fa6; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-18, HEAD e406fec; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 24110 (início 26512; já saiu 9%)
+  linhas de Rust: 23728 (início 26512; já saiu 11%)
   arquivos de site (host) no Rust: 21 (início 22; já saiu 5%)
   rotas HTTP no Rust: 37 (início 61; já saiu 39%)
 
@@ -250,7 +250,10 @@ migrações de esquema vão para `schema_migrations` e as de configuração para
 perdeu `routes/clicknload.rs`, `create_cnl_router` e o listener. Próximo passo: Fase 2, item b
 (/config/test-proxy real). **Fase 2b concluída:** `/config/test-proxy` é servido por
 `internal/tools/config` com proxy HTTP/SOCKS5/Tor real (check.torproject.org) e a rota saiu do Rust. **Fase 2c concluída:** `/file-info/cache` (GET/DELETE) e
-`/file-info/cache/stats` são atendidos pelo Go (contrato + e2e) e saíram do Rust.
+`/file-info/cache/stats` são atendidos pelo Go (contrato + e2e) e saíram do Rust. **Fase 2d concluída:**
+Rust e Go subiam os dois o proxy de interceptação em 127.0.0.1:9667; `proxy_intercept.rs` (379 linhas),
+`sua chamada no main.rs`, a rota em `lib.rs` e a dependência `rcgen` foram apagados. O Go é o único
+dono do proxy e das rotas /intercept*.
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/cmd/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 

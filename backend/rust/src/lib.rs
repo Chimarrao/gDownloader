@@ -7,7 +7,6 @@ pub mod hash_verify;
 pub mod integrity; // Verificação leve de integridade pós-download
 pub(crate) mod migrations; // Migrações do banco de dados SQLite
 pub mod models;    // Structs e enums de dados (Download, FileInfo, WsEvent, etc.)
-pub mod proxy_intercept;
 pub mod providers; // Lógica de cada provedor de download (Mega, MediaFire, etc.)
 pub mod routes;    // Handlers HTTP organizados por domínio
 pub mod stats;     // StatsManager e ring buffer de velocidade
@@ -177,7 +176,6 @@ pub fn create_router_with_state(state: ws::AppState) -> axum::Router {
         .route("/captcha", get(routes::captcha::captcha_page))
         .route("/captcha/submit", post(routes::captcha::submit_captcha))
 
-        .merge(proxy_intercept::routes())
         .with_state(state)
         .layer(cors)
 }

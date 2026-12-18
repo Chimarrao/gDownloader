@@ -127,7 +127,6 @@ async fn async_main() -> anyhow::Result<()> {
         .init();
 
     let state = create_state(&db_path)?;
-    gdownloader_backend::proxy_intercept::spawn_intercept_proxy_manager(state.clone());
     let mut app = create_router_with_state(state);
 
     // Acesso como API externa (opcional, via variáveis de ambiente):
