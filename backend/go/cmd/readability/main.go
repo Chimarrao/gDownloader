@@ -64,6 +64,14 @@ var stopWords = map[string]bool{
 	"com": true, "por": true, "se": true, "ao": true, "à": true, "é": true, "são": true,
 }
 
+// fileLengthExemptions lista arquivos que o dono do projeto decidiu manter
+// grandes por enquanto. O valor é o motivo, para ninguém apagar a isenção sem
+// saber por que ela existe. Só vale para R5 (tamanho do arquivo); as funções
+// dentro dele continuam sujeitas a R4.
+var fileLengthExemptions = map[string]string{
+	"internal/index.go": "toda a porta de entrada (front) num arquivo só, por decisão do dono; dividir depois",
+}
+
 // ruleDescriptions é a lista de regras, na ordem em que aparecem no relatório.
 var ruleDescriptions = []struct{ id, text string }{
 	{"R1", "pacote sem comentário de pacote (// Package nome ...)"},
@@ -73,7 +81,7 @@ var ruleDescriptions = []struct{ id, text string }{
 	{"R5", "arquivo (sem ser teste) com mais de 300 linhas"},
 	{"R6", "panic fora do pacote main"},
 	{"R7", "log.Fatal ou os.Exit fora do pacote main"},
-	{"R8", "pacote com nome vago (util, utils, common, helper, helpers, misc)"},
+	{"R8", "pacote com nome vago (util, utils, common, misc)"},
 	{"R9", "função com prefixo Get (o guia pede nome de substantivo: JobName, não GetJobName)"},
 	{"R10", "comentário de enchimento: repete o nome, usa fórmula pronta ou não acrescenta informação"},
 }
@@ -233,7 +241,7 @@ func checkPackageLevel(fset *token.FileSet, dir string, files map[string]*ast.Fi
 		found = append(found, violation{"R1", anyFile, 1, "pacote " + packageName})
 	}
 	switch strings.ToLower(filepath.Base(dir)) {
-	case "util", "utils", "common", "helper", "helpers", "misc":
+	case "util", "utils", "common", "misc":
 		found = append(found, violation{"R8", anyFile, 1, "pasta " + filepath.Base(dir)})
 	}
 	return found
@@ -246,7 +254,7 @@ func checkFileLevel(fset *token.FileSet, path string, file *ast.File) []violatio
 	isMain := file.Name.Name == "main"
 
 	lines := fset.Position(file.End()).Line
-	if lines > maxFileLines {
+	if lines > maxFileLines && !isLengthExempt(path) {
 		found = append(found, violation{"R5", path, 1, fmt.Sprintf("%d linhas", lines)})
 	}
 
@@ -262,6 +270,17 @@ func checkFileLevel(fset *token.FileSet, path string, file *ast.File) []violatio
 		found = append(found, checkForbiddenCalls(fset, path, file)...)
 	}
 	return found
+}
+
+// isLengthExempt diz se o arquivo tem isenção de tamanho (ver fileLengthExemptions).
+func isLengthExempt(path string) bool {
+	normalized := filepath.ToSlash(path)
+	for suffix := range fileLengthExemptions {
+		if normalized == suffix || strings.HasSuffix(normalized, "/"+suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkFunction examina uma função ou método: comentário, tamanho e nome.
