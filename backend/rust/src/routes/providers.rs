@@ -6,7 +6,7 @@ use axum::{
 use serde::Deserialize;
 
 use crate::{
-    models::{ApiError, CachedFileInfo, FileInfo, SecureSettings},
+    models::{ApiError, FileInfo, SecureSettings},
     providers,
 };
 
@@ -152,75 +152,6 @@ pub async fn get_file_info(
         "thumbnailUrl": info.thumbnail_url,
         "channelName": info.channel_name,
         "channelThumbnailUrl": info.channel_thumbnail_url,
-    })))
-}
-
-pub async fn get_cached_file_info(
-    axum::extract::State(state): axum::extract::State<crate::ws::AppState>,
-    Query(params): Query<UrlQuery>,
-) -> Result<Json<CachedFileInfo>, (StatusCode, Json<ApiError>)> {
-    let Ok(db) = state.db.lock() else {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiError::new("Falha ao abrir o banco local")),
-        ));
-    };
-
-    let cached = crate::db::load_cached_file_info(&db, &params.url).map_err(|error| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiError::new(format!("Falha ao consultar o cache local: {error}"))),
-        )
-    })?;
-
-    let Some(cached) = cached else {
-        return Err((
-            StatusCode::NOT_FOUND,
-            Json(ApiError::new("Nenhum cache local encontrado para este link")),
-        ));
-    };
-
-    Ok(Json(cached))
-}
-
-pub async fn file_info_cache_stats(
-    axum::extract::State(state): axum::extract::State<crate::ws::AppState>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
-    let Ok(db) = state.db.lock() else {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiError::new("Falha ao abrir o banco local")),
-        ));
-    };
-    let (entries, bytes) = crate::db::file_info_cache_stats(&db).map_err(|error| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiError::new(format!("Falha ao medir o cache local: {error}"))),
-        )
-    })?;
-    Ok(Json(serde_json::json!({
-        "entries": entries,
-        "bytes": bytes,
-    })))
-}
-
-pub async fn clear_file_info_cache(
-    axum::extract::State(state): axum::extract::State<crate::ws::AppState>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
-    let Ok(db) = state.db.lock() else {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiError::new("Falha ao abrir o banco local")),
-        ));
-    };
-    let removed = crate::db::clear_file_info_cache(&db).map_err(|error| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiError::new(format!("Falha ao limpar o cache local: {error}"))),
-        )
-    })?;
-    Ok(Json(serde_json::json!({
-        "removed": removed,
     })))
 }
 

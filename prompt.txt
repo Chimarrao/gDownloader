@@ -66,12 +66,12 @@ front_e2e.py como verificação obrigatória. O que foi corrigido:
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-18, HEAD 97791d8; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-18, HEAD e6b2fa6; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 24182 (início 26512; já saiu 9%)
+  linhas de Rust: 24110 (início 26512; já saiu 9%)
   arquivos de site (host) no Rust: 21 (início 22; já saiu 5%)
-  rotas HTTP no Rust: 40 (início 61; já saiu 34%)
+  rotas HTTP no Rust: 37 (início 61; já saiu 39%)
 
 PLACAR DE LEGIBILIDADE: TOTAL 134 violações (meta: 0)
   R4: 17
@@ -98,7 +98,7 @@ O QUE AINDA EXISTE NO RUST (tudo isto precisa sair; números de 2026-12-18):
     hash_verify.rs. Só dá para apagar quando TODOS os sites migrarem (eles são o que a fila baixa).
   - Dados: db.rs (1.463), models.rs (685), migrations.rs (612), proxy_intercept.rs (379).
   - Rotas HTTP que só existem no Rust: /config/downloads, /captcha/submit e o resto de
-    /downloads*. (Click'n'Load e /config/test-proxy já migraram para o Go.)
+    /downloads*. (Click'n'Load, /config/test-proxy e /file-info/cache* já migraram para o Go.)
   - Rotas que o Go JÁ atende e que sobraram no Rust ("rotas mortas"): confirme com o contrato e apague
     (Fase 2).
 
@@ -110,8 +110,8 @@ PENDENTE, nesta ordem:
      providers/sites sai com zero violações de legibilidade.
   ➍ FASE 4 — Apagar a fila, o banco e todo o Rust (§5).
 
-PRÓXIMO PASSO EXATO: Fase 2, item c (/file-info/cache e /file-info/cache/stats no Go, provar com o
-contrato e apagar os do Rust). Comando para ver o contrato: veja a §3 ("contrato").
+PRÓXIMO PASSO EXATO: Fase 2, item d (VERIFICAR se Rust e Go sobem os dois o proxy de interceptação
+na porta 9667; se sim, apagar o do Rust). Comando para ver o contrato: veja a §3 ("contrato").
 
 
 --------------------------------------------------------------------------------

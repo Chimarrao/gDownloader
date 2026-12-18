@@ -212,10 +212,20 @@ func main() {
 		providers.DetectProvider(w, req, database)
 	}).Methods("GET")
 	// /file-info: hosts que o Go sabe resolver ficam aqui; os outros vão ao Rust.
-	// O cache (/file-info/cache*) também é do Rust e cai no repasse no fim.
 	r.HandleFunc("/file-info", gateway.FileInfo(func(w http.ResponseWriter, req *http.Request) {
 		providers.FileInfo(w, req, database)
 	})).Methods("GET")
+	// Cache de file-info: tabela compartilhada no SQLite; o Go atende as três
+	// rotas (ler uma entrada, medir e limpar) com o mesmo filtro do Rust.
+	r.HandleFunc("/file-info/cache", func(w http.ResponseWriter, req *http.Request) {
+		providers.CachedFileInfo(w, req, database)
+	}).Methods("GET")
+	r.HandleFunc("/file-info/cache/stats", func(w http.ResponseWriter, req *http.Request) {
+		providers.FileInfoCacheStats(w, req, database)
+	}).Methods("GET")
+	r.HandleFunc("/file-info/cache", func(w http.ResponseWriter, req *http.Request) {
+		providers.ClearFileInfoCache(w, req, database)
+	}).Methods("DELETE")
 
 	// Proxy Intercept — portado de proxy_intercept.rs
 	r.HandleFunc("/intercept", func(w http.ResponseWriter, req *http.Request) {
@@ -381,7 +391,7 @@ func main() {
 		torrentapi.Peers(w, req, torrentEngine)
 	}).Methods("GET")
 
-	// Tudo que o Go ainda não atende (/downloads, /file-info/cache, Click'n'Load...)
+	// Tudo que o Go ainda não atende (/downloads, ...)
 	// é repassado ao Rust. Cada rota que o Go ganhar sai daqui.
 	r.PathPrefix("/").Handler(gateway.Legacy())
 
