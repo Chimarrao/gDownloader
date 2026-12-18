@@ -47,36 +47,52 @@ Este guia explica, com comparações com PHP, os conceitos de Go usados no
 
 ## 2) Mapa do backend (`backend/go`)
 
-| Pacote | Papel | Por onde começar |
+Há uma explicação simples de cada pasta, em linguagem de iniciante, no `pastas.md` (na raiz).
+A tabela abaixo diz onde começar a ler cada uma.
+
+| Pasta | Papel | Por onde começar |
 | --- | --- | --- |
-| `main.go` | Sobe o processo Go: abre SQLite, migra, cria a porta de entrada, o motor e as rotas. | `main()` |
-| `internal/front` | Porta de entrada pública. Atende o que é do Go e repassa o resto ao Rust. `legacy.go` é o repasse; `downloads.go` decide o dono de `/downloads`; `known_urls.go` soma `known-urls` dos dois backends; `routes.go` decide `/file-info`; `enable.go` liga o motor. | `front.New`, `RegisterDownloads` |
-| `internal/engine` | Fila e motor de download em Go: Add, Pause/Resume, agendador, partes paralelas, retry, captcha, Tor, hash, restore. | `service.go`, `finish.go`, `handler.go`, `parts.go`, `probe.go`, `scheduler.go` |
-| `internal/providers` | Um arquivo por site: detecção (host + formato), file-info e resolução do link. `handler.go` atende `/providers`, `/detect`, `/file-info`. | `detection.go`, `handler.go`, `<host>.go` |
-| `internal/ws` | WebSocket `/ws`: eventos do motor Go + relay dos eventos do Rust. | `handler.go` |
-| `internal/db` | Acesso ao SQLite compartilhado (config, histórico, cache, fila). | `doc.go`, `open.go` |
-| `internal/models` | Structs JSON da API: `download.go`, `settings.go`, `records.go`. | `Download`, `PublicSettings`, `FileInfo` |
-| `internal/migrations` | Cria/atualiza tabelas (idempotente, compartilhado com o Rust). | `migrations.go` |
-| `internal/config` | Rotas `/config/*` (leituras/escritas, Tor runtime). | `handler.go` |
+| `main.go` | Sobe o processo Go: abre o SQLite, migra, cria a porta de entrada, o motor e as rotas. | `main()` |
+| `internal/index.go` | Porta de entrada pública (pacote `front`). Atende o que é do Go e repassa o resto ao Rust. O arquivo tem seções: repasse ao Rust, roteamento, `/downloads` por dono, known-urls, captcha, ligar o motor. | `New`, `Legacy` |
+| `internal/engine` | Fila e motor de download em Go: Add, Pause/Resume, agendador, partes paralelas, retry, captcha, Tor, hash, restore. | `service.go`, `finish.go`, `handler.go` |
+| `internal/engine/packages` | Os grupos (pacotes) de downloads: listar, criar, apagar, colocar/tirar um download. | `handler.go` |
+| `internal/engine/stats` | Velocidade por segundo, em memória, para o gráfico `/stats/realtime`. | `stats.go` |
+| `internal/db` | Todo o acesso ao SQLite compartilhado (config, histórico, cache, fila). | `doc.go`, `open.go` |
+| `internal/db/history` | Rotas do histórico de downloads (o SQL fica em `internal/db/history.go`). | `handler.go` |
+| `internal/db/migrations` | Cria e atualiza as tabelas (idempotente, compartilhado com o Rust). | `migrations.go` |
+| `internal/models` | Structs JSON da API (`download.go`, `settings.go`, `records.go`). | `Download`, `PublicSettings`, `FileInfo` |
 | `internal/captcha` | Página de captcha e encaminhamento do token. | `handler.go` |
-| `internal/history`, `links`, `packages`, `stats`, `system`, `health`, `capturestate`, `archivepasswords`, `hashverify`, `integrity`, `reconnect`, `proxyintercept` | Rotas e utilidades migradas (histórico, containers, pacotes, estatísticas, discos, saúde, captura, senhas, hash, integridade, reconnect, proxy). | `handler.go` ou arquivo principal de cada um |
-| `internal/onedriveengine` | Motor OneDrive/SharePoint em Go (bootstrap com cookie anônimo, API OData, download com Range). | `client.go`, `job.go`, `download.go`, `handler.go` |
-| `internal/pcloudengine` | Motor pCloud em Go (publinkData, API de download e Range). | `client.go`, `job.go`, `download.go`, `handler.go` |
-| `internal/torrentengine` | Motor BitTorrent em Go: client direto, client isolado por Tor (kill switch), persistência SQLite e sampler de taxas. | `client.go`, `engine.go`, `status.go`, `persist.go`, `sampler.go`, `actions.go` |
-| `internal/torrentapi` | Rotas `/torrents/*` sobre o motor BitTorrent. | `handler.go` |
+| `internal/archive/passwords` | Senhas de arquivos compactados que o extrator já testou. | `repository.go` |
+| `internal/helpers/hashverify` | Confere hash (md5, sha1, sha256, crc32) de um arquivo. | `hashverify.go` |
+| `internal/helpers/health` | `GET /health`. | `handler.go` |
+| `internal/tools/capturestate` | Guarda o texto do Capturador de Links (rascunho automático). | `handler.go` |
+| `internal/tools/config` | Rotas `/config/*` (leituras e escritas, porta do Tor). | `handler.go` |
+| `internal/tools/integrity` | Checagem rápida do arquivo baixado (vazio, tamanho, HTML disfarçado). | `integrity.go` |
+| `internal/tools/links` | Importa `.dlc`, `.ccf` e `.rsdf`. | `handler.go` |
+| `internal/tools/reconnect` | Pede IP novo quando um site bloqueia por cota. | `service.go` |
+| `internal/tools/system` | Uso e lista de discos. | `disks.go` |
+| `internal/tools/ws` | WebSocket `/ws`: eventos do motor Go e relay dos eventos do Rust. | `handler.go` |
+| `internal/tools/proxyintercept` | Proxy local que captura downloads do navegador e as rotas `/intercept/*`. | `handler.go` |
+| `internal/providers` | Camada HTTP dos sites: `/providers`, `/detect`, `/file-info` e o cache dessas respostas. | `handler.go` |
+| `internal/providers/sites` | Um arquivo por site: reconhecer o link (host e formato), file-info e resolver o link real. `detection.go` decide a qual site o link pertence. | `detection.go`, `common.go` |
+| `internal/providers/sites/engines/onedriveengine` | Motor OneDrive/SharePoint em Go (cookie anônimo, API OData, download com Range). | `client.go`, `job.go` |
+| `internal/providers/sites/engines/pcloudengine` | Motor pCloud em Go (publinkData, API de download e Range). | `client.go`, `job.go` |
+| `internal/providers/torrent/torrentengine` | Motor BitTorrent em Go, com client isolado por Tor (kill switch). | `engine.go` |
+| `internal/providers/torrent/torrentapi` | Rotas `/torrents/*` sobre o motor BitTorrent. | `handler.go` |
 | `cmd/readability` | Placar de legibilidade do código Go. | `main.go` |
+| `cmd/contract` | Confere o backend vivo contra as respostas gravadas do Rust (`go run ./cmd/contract -base URL`). | `main.go`, `compare.go` |
 
 ## 3) Caminho de `POST /downloads` até o banco
 
 1. `main.go` monta o roteador `mux` e chama
-   `gateway.EnableEngine(...)` (`internal/front/enable.go`). Se
+   `gateway.EnableEngine(...)` (`internal/index.go`). Se
    `GDL_ENGINE_PROVIDERS` tem nomes, o motor nasce (`engine.New`) e
    `front.RegisterDownloads` registra `/downloads`.
-2. A requisição chega em `front.addDownload` (`internal/front/downloads.go`).
+2. A requisição chega em `front.addDownload` (`internal/index.go`).
    Ele lê o JSON e chama `motor.OwnsURL(url)`
    (`internal/engine/ownership.go`).
-3. `OwnsURL` chama `providers.DetectProviderName(url)`, que usa as regras de
-   `internal/providers/detection.go` e dos `Matches()` de cada provider. Se o
+3. `OwnsURL` chama `sites.DetectProviderName(url)`, que usa as regras de
+   `internal/providers/sites/detection.go` e dos `Matches()` de cada provider. Se o
    nome está em `owned`, vai ao motor; senão, repassa ao Rust (`legacy.go`).
 4. No motor, `engine.Register` (`internal/engine/handler.go`) chama
    `handleCollection` → `Service.Add` (`internal/engine/service.go`).
@@ -92,11 +108,10 @@ Este guia explica, com comparações com PHP, os conceitos de Go usados no
    em `.partN` quando há Range ou em fluxo único (`fetch.go`), verifica hash
    (`verify.go`) e salva o estado final no banco.
 8. Eventos de progresso/status saem em `Service.Events()` e no hub `/ws`
-   (`internal/ws`), no formato snake_case que a interface espera.
+   (`internal/tools/ws`), no formato snake_case que a interface espera.
 
-## Estado da padronização (Etapa 3)
+## Estado da padronização
 
-O placar `go run ./cmd/readability -detail 0` está em **229 violações**:
-R1/R2/R3/R6/R7/R8/R9 zeradas; restam **22 funções com mais de 50 linhas (R4)**,
-**10 arquivos com mais de 300 linhas (R5)** e **197 comentários de enchimento (R10)**.
-O próximo pacote é `internal/providers`, seguindo a ordem do prompt de retomada.
+O placar muda a cada commit e é reescrito sozinho em `docs/migracao-go.md` (bloco "Placar de
+legibilidade") por `python3 tools/update_progress.py`. Para ver na hora:
+`cd backend/go && go run ./cmd/readability -detail 0`.

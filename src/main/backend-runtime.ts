@@ -310,7 +310,7 @@ export function createBackendRuntime(options: BackendRuntimeOptions) {
 }
 
 // Backend Go: a porta de entrada. A interface fala só com ele; o que ele ainda
-// não atende é repassado ao Rust (ver backend/go/internal/front).
+// não atende é repassado ao Rust (ver backend/go/internal/index.go).
 // Build: cd backend/go && go build -o ../../out/gdownloader-go .
 // Go e Rust compartilham o mesmo SQLite em WAL.
 export function createGoRuntime(options: BackendRuntimeOptions) {

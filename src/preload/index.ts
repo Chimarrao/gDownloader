@@ -31,7 +31,7 @@ async function getGoPort(): Promise<number | null> {
 }
 // Todas as chamadas vão para a mesma porta: a do Go, que é a porta de entrada do
 // backend. É ele quem decide o que atende sozinho e o que repassa ao Rust
-// (backend/go/internal/front). Se o Go não subiu, `backend:getPort` já devolve
+// (backend/go/internal/index.go). Se o Go não subiu, `backend:getPort` já devolve
 // a porta do Rust, e as rotas que só existem no Go respondem 404, como antes.
 async function fetchBackend(
   path: string,

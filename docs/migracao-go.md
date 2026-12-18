@@ -24,8 +24,8 @@ interface / ponte de API / acesso remoto
    Rust (porta interna GDL_LEGACY_PORT; dono da fila viva dos hosts não migrados)
 ```
 
-Código: `backend/go/internal/front` (porta de entrada), `internal/engine` (motor de
-download em Go), `internal/ws` (relay do WebSocket), `src/main/engine-providers.ts`
+Código: `backend/go/internal/index.go` (porta de entrada), `internal/engine` (motor de
+download em Go), `internal/tools/ws` (relay do WebSocket), `src/main/engine-providers.ts`
 (a lista ÚNICA de hosts do motor, enviada aos dois backends em `GDL_ENGINE_PROVIDERS`).
 
 Como o Electron sobe tudo (`startBackendStack` em `src/main/index.ts`): Rust primeiro,
@@ -54,21 +54,27 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-17, HEAD 4ca8b17; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-18, HEAD 67e73aa; NÃO edite à mão)
 
-PLACAR DE LEGIBILIDADE: TOTAL 142 violações (meta: 0)
-  R4: 18
-  R5: 8
-  R10: 116
+PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
+  linhas de Rust: 24497 (início 26512; já saiu 8%)
+  arquivos de site (host) no Rust: 21 (início 22; já saiu 5%)
+  rotas HTTP no Rust: 45 (início 61; já saiu 26%)
+
+PLACAR DE LEGIBILIDADE: TOTAL 134 violações (meta: 0)
+  R4: 17
+  R5: 7
+  R10: 110
 
 Pacotes com violações (do pior para o melhor):
-   139  internal/providers  (R4=17, R5=7, R10=115)
+   115  internal/providers/sites  (R4=13, R5=5, R10=97)
+    16  internal/providers  (R4=3, R5=1, R10=12)
      3  .  (R4=1, R5=1, R10=1)
 
 Pacotes JÁ padronizados, com zero violações (26):
-  cmd/readability, internal/archivepasswords, internal/captcha, internal/capturestate, internal/config, internal/contract, internal/db, internal/engine, internal/front, internal/hashverify, internal/health, internal/history, internal/integrity, internal/links, internal/migrations, internal/models, internal/onedriveengine, internal/packages, internal/pcloudengine, internal/proxyintercept, internal/reconnect, internal/stats, internal/system, internal/torrentapi, internal/torrentengine, internal/ws
+  cmd/contract, cmd/readability, internal, internal/archive/passwords, internal/captcha, internal/db, internal/db/history, internal/db/migrations, internal/engine, internal/engine/packages, internal/engine/stats, internal/helpers/hashverify, internal/helpers/health, internal/models, internal/providers/sites/engines/onedriveengine, internal/providers/sites/engines/pcloudengine, internal/providers/torrent/torrentapi, internal/providers/torrent/torrentengine, internal/tools/capturestate, internal/tools/config, internal/tools/integrity, internal/tools/links, internal/tools/proxyintercept, internal/tools/reconnect, internal/tools/system, internal/tools/ws
 
-PRÓXIMO PASSO: o primeiro pacote da ordem "PENDENTE ➊" da §0 que ainda aparece na lista acima.
+PRÓXIMO PASSO: o primeiro item da lista PENDENTE da §0 (fase e item), ou o site da fila da Fase 3.
 <!-- /AUTO:PLACAR -->
 
 ### Posse de um host (como um host muda de dono)
@@ -119,7 +125,7 @@ nesta mesma doc).
 
 ### Testes da porta de entrada
 
-- `go test -race ./internal/front/ ./internal/ws/ ./internal/engine/`
+- `go test -race ./internal/index.go/ ./internal/tools/ws/ ./internal/engine/`
 - `python3 tools/e2e/front_e2e.py` (Rust+Go reais, banco temporário, download com WebSocket,
   CORS, queda e volta do Rust). `E2E_ENGINE="Direct HTTP"` roda com o motor baixando.
 - `python3 tools/e2e/detect_compare.py` compara `/detect` do Rust e do Go.
@@ -165,25 +171,25 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 
 | Arquivo | Linhas | Go | Estado |
 | --- | ---: | --- | --- |
-| `routes/health.rs` | — | `internal/health` | COMPLETO. Arquivo Rust apagado. A UI já chamava o Go. A versão no JSON é `0.1.0` (o Rust usava a do Cargo; a suíte ignora `version`). |
-| `stats.rs` | 61 | `internal/stats` | PARCIAL. `routes/stats.rs` saiu: `/stats/realtime` é só no Go. O anel de velocidade do Rust continua para o WebSocket da fila. |
-| `hash_verify.rs` | 166 | `internal/hashverify` | PARCIAL. HTTP só no Go. O download Rust ainda chama a função. |
-| `integrity.rs` | 198 | `internal/integrity` | PARCIAL. Mesmo caso do hash. |
-| `proxy_intercept.rs` | 379 | `internal/proxyintercept` | PARCIAL. Rota em uso no Go. O processo Rust ainda sobe o gerenciador. |
-| `ws.rs` | 153 | `internal/ws` | STUB. Go aceita a conexão e não manda Progress/StatusChanged. |
-| `reconnect.rs` | — | `internal/reconnect` | COMPLETO no comportamento testado (split do comando, pula, falha, volta, desiste). O arquivo Rust foi apagado. O scheduler ainda pede `POST /reconnect` na porta 48653. |
-| `routes/archive_passwords.rs` | — | `internal/archivepasswords` | COMPLETO. Rust apagado. A UI usa o Go. |
+| `routes/health.rs` | — | `internal/helpers/health` | COMPLETO. Arquivo Rust apagado. A UI já chamava o Go. A versão no JSON é `0.1.0` (o Rust usava a do Cargo; a suíte ignora `version`). |
+| `stats.rs` | 61 | `internal/engine/stats` | PARCIAL. `routes/stats.rs` saiu: `/stats/realtime` é só no Go. O anel de velocidade do Rust continua para o WebSocket da fila. |
+| `hash_verify.rs` | 166 | `internal/helpers/hashverify` | PARCIAL. HTTP só no Go. O download Rust ainda chama a função. |
+| `integrity.rs` | 198 | `internal/tools/integrity` | PARCIAL. Mesmo caso do hash. |
+| `proxy_intercept.rs` | 379 | `internal/tools/proxyintercept` | PARCIAL. Rota em uso no Go. O processo Rust ainda sobe o gerenciador. |
+| `ws.rs` | 153 | `internal/tools/ws` | STUB. Go aceita a conexão e não manda Progress/StatusChanged. |
+| `reconnect.rs` | — | `internal/tools/reconnect` | COMPLETO no comportamento testado (split do comando, pula, falha, volta, desiste). O arquivo Rust foi apagado. O scheduler ainda pede `POST /reconnect` na porta 48653. |
+| `routes/archive_passwords.rs` | — | `internal/archive/passwords` | COMPLETO. Rust apagado. A UI usa o Go. |
 | `routes/clicknload.rs` | 223 | — | AUSENTE. |
-| `routes/links.rs` | — | `internal/links` | COMPLETO na rota. Arquivo Rust apagado. O preload já mandava `/links` ao Go. |
-| `routes/system.rs` | — | `internal/system` | COMPLETO na rota. Arquivo Rust apagado. Disco e lista de discos ficam no Go. |
-| `routes/config.rs` | 253 | `internal/config` | PARCIAL. Rota em uso. |
+| `routes/links.rs` | — | `internal/tools/links` | COMPLETO na rota. Arquivo Rust apagado. O preload já mandava `/links` ao Go. |
+| `routes/system.rs` | — | `internal/tools/system` | COMPLETO na rota. Arquivo Rust apagado. Disco e lista de discos ficam no Go. |
+| `routes/config.rs` | 253 | `internal/tools/config` | PARCIAL. Rota em uso. |
 | `routes/captcha.rs` | 208 | `internal/captcha` | PARCIAL. A página HTTP está no Go; o solver fica no Electron. |
-| `routes/packages.rs` | — | `internal/packages` | COMPLETO na rota. Arquivo Rust apagado. O assign grava o SQLite; a fila relê `package_id` ao listar e no progresso. |
-| `routes/history.rs` | — | `internal/history` | COMPLETO na rota HTTP. Arquivo Rust apagado. A interface e o acesso remoto falam com o Go. A busca iguala página, host e dia do Rust. O SQL de “já baixado” dentro do download ainda está em `db.rs`. |
+| `routes/packages.rs` | — | `internal/engine/packages` | COMPLETO na rota. Arquivo Rust apagado. O assign grava o SQLite; a fila relê `package_id` ao listar e no progresso. |
+| `routes/history.rs` | — | `internal/db/history` | COMPLETO na rota HTTP. Arquivo Rust apagado. A interface e o acesso remoto falam com o Go. A busca iguala página, host e dia do Rust. O SQL de “já baixado” dentro do download ainda está em `db.rs`. |
 | `routes/providers.rs` | 245 | `providers/handler.go` | PARCIAL. `/providers` e `/detect` no Go. File-info completo só em alguns hosts. |
 | `providers/mod.rs` | 1178 | `common.go` + `handler.go` | PARCIAL. Despacho. O `default` de file-info ainda é HEAD. |
 | `db.rs` | ~1550 | `internal/db` | PARCIAL. Go não tem upsert/load da fila. |
-| `migrations.rs` | 612 | `internal/migrations` | PARCIAL. Os dois aplicam o mesmo arquivo. Falta o teste de `PRAGMA table_info` lado a lado. |
+| `migrations.rs` | 612 | `internal/db/migrations` | PARCIAL. Os dois aplicam o mesmo arquivo. Falta o teste de `PRAGMA table_info` lado a lado. |
 | `models.rs` | 685 | `internal/models` | PARCIAL. `Download` do Go usa camelCase; o Rust usa snake_case (sem `rename_all` na struct). Bug de contrato se o Go passar a servir `/downloads`. |
 | `routes/downloads.rs` | ~5900 | `internal/engine` | PARCIAL. O Go baixa HTTP direto e arquivo único de Pixeldrain, Gofile, MediaFire, Google Drive e link público do OneDrive, pausa, retoma, cancela, remove, move, pin, prioridade e o kill switch de Tor (sem ligar o Tor). O JSON vai para o hub `/ws` quando a fila roda. Ainda não está ligado no `main.go`, então a UI segue no Rust. O limite de velocidade é só gravado. |
 | `main.rs` + `lib.rs` | ~425 | `main.go` | PARCIAL. Os dois processos sobem. |
@@ -234,7 +240,7 @@ Depois do download (`postprocess`):
 
 ## Onde retomar
 
-Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/internal/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
+Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/cmd/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 
 `routes/stats.rs` foi apagado. Os `.rs` de provider continuam: a fila que a interface usa ainda é a do Rust, então apagar `pixeldrain.rs` ou `gofile.rs` agora quebraria o download ao vivo. O próximo arquivo Rust que dá para apagar é o de um host cujo download deixar de passar por `routes/downloads.rs`.
 
