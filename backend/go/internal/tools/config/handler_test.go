@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"gdownloader-go/internal/db"
-	"gdownloader-go/internal/migrations"
+	"gdownloader-go/internal/db/migrations"
 )
 
 // openConfigDB abre um SQLite temporário já migrado, que os testes fecham no

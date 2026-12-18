@@ -14,7 +14,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"gdownloader-go/internal/ws"
+	"gdownloader-go/internal/tools/ws"
 )
 
 func TestPixelDrainBaixaArquivoEAvisaNoWebSocket(t *testing.T) {

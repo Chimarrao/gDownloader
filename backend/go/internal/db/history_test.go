@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gdownloader-go/internal/migrations"
+	"gdownloader-go/internal/db/migrations"
 )
 
 func TestSearchHistoryFiltraHostEDia(t *testing.T) {

@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"gdownloader-go/internal/db"
-	"gdownloader-go/internal/migrations"
+	"gdownloader-go/internal/db/migrations"
 )
 
 func TestBaixaArquivoLocalPausaERetoma(t *testing.T) {

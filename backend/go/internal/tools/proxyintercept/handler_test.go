@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"gdownloader-go/internal/db"
-	"gdownloader-go/internal/migrations"
+	"gdownloader-go/internal/db/migrations"
 	"gdownloader-go/internal/models"
 )
 

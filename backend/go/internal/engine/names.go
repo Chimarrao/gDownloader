@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"path/filepath"
 
-	"gdownloader-go/internal/ws"
+	"gdownloader-go/internal/tools/ws"
 )
 
 // publish entrega o evento ao consumidor interno da fila sem bloquear quando

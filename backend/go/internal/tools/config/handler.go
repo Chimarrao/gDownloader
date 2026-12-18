@@ -11,7 +11,7 @@ import (
 	"net/http"
 
 	"gdownloader-go/internal/db"
-	"gdownloader-go/internal/torrentengine"
+	"gdownloader-go/internal/providers/torrent/torrentengine"
 )
 
 // torrentEngine é o motor de torrents do processo, guardado aqui para que

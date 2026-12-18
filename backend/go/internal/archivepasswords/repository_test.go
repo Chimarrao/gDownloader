@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"gdownloader-go/internal/db"
-	"gdownloader-go/internal/migrations"
+	"gdownloader-go/internal/db/migrations"
 )
 
 func TestSenhaManualNaoRebaixaOrigemAuto(t *testing.T) {

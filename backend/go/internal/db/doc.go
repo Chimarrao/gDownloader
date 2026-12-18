@@ -1,10 +1,10 @@
 // Package db concentra o acesso ao SQLite compartilhado com o Rust.
 //
-// Ele é a camada de "modelo" do backend Go: os handlers (internal/config,
-// internal/history, internal/providers...) chamam funções daqui em vez de
+// Ele é a camada de "modelo" do backend Go: os handlers (internal/tools/config,
+// internal/db/history, internal/providers...) chamam funções daqui em vez de
 // escrever SQL. O banco é o mesmo arquivo usado pelo backend Rust
 // (backend/database/gdownloader.db) em modo WAL, então o esquema criado por
-// internal/migrations precisa continuar aceito pelos dois lados.
+// internal/db/migrations precisa continuar aceito pelos dois lados.
 //
 // Arquivos:
 //   - open.go      abre o arquivo e ajusta os PRAGMAs (WAL, foreign_keys...)

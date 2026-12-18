@@ -20,27 +20,27 @@ import (
 
 	"gdownloader-go/internal/archivepasswords"
 	"gdownloader-go/internal/captcha"
-	"gdownloader-go/internal/capturestate"
-	"gdownloader-go/internal/config"
 	"gdownloader-go/internal/db"
+	"gdownloader-go/internal/db/history"
+	"gdownloader-go/internal/db/migrations"
+	"gdownloader-go/internal/engine/packages"
+	"gdownloader-go/internal/engine/stats"
 	"gdownloader-go/internal/front"
-	"gdownloader-go/internal/hashverify"
-	"gdownloader-go/internal/health"
-	"gdownloader-go/internal/history"
-	"gdownloader-go/internal/integrity"
-	"gdownloader-go/internal/links"
-	"gdownloader-go/internal/migrations"
-	"gdownloader-go/internal/onedriveengine"
-	"gdownloader-go/internal/packages"
-	"gdownloader-go/internal/pcloudengine"
+	"gdownloader-go/internal/helpers/hashverify"
+	"gdownloader-go/internal/helpers/health"
 	"gdownloader-go/internal/providers"
-	"gdownloader-go/internal/proxyintercept"
-	"gdownloader-go/internal/reconnect"
-	"gdownloader-go/internal/stats"
-	"gdownloader-go/internal/system"
-	"gdownloader-go/internal/torrentapi"
-	"gdownloader-go/internal/torrentengine"
-	"gdownloader-go/internal/ws"
+	"gdownloader-go/internal/providers/sites/engines/onedriveengine"
+	"gdownloader-go/internal/providers/sites/engines/pcloudengine"
+	"gdownloader-go/internal/providers/torrent/torrentapi"
+	"gdownloader-go/internal/providers/torrent/torrentengine"
+	"gdownloader-go/internal/tools/capturestate"
+	"gdownloader-go/internal/tools/config"
+	"gdownloader-go/internal/tools/integrity"
+	"gdownloader-go/internal/tools/links"
+	"gdownloader-go/internal/tools/proxyintercept"
+	"gdownloader-go/internal/tools/reconnect"
+	"gdownloader-go/internal/tools/system"
+	"gdownloader-go/internal/tools/ws"
 )
 
 // main (354 linhas) implementa main (354 linhas) no pacote main, conforme o contrato de main.go.
@@ -86,7 +86,7 @@ func main() {
 	proxyintercept.SpawnInterceptProxyManager(database, dbPath)
 
 	// Torrents — feature exclusiva do Go (anacrolix/torrent), sem depender de
-	// nenhum cliente de torrent externo. Ver internal/torrentengine.
+	// nenhum cliente de torrent externo. Ver internal/providers/torrent/torrentengine.
 	torrentEngine := torrentengine.NewEngine(database)
 	torrentEngine.LoadPersisted()
 	config.SetTorrentEngine(torrentEngine)

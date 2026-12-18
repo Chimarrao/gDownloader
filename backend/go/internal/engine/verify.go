@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"gdownloader-go/internal/hashverify"
-	"gdownloader-go/internal/integrity"
+	"gdownloader-go/internal/helpers/hashverify"
 	"gdownloader-go/internal/models"
+	"gdownloader-go/internal/tools/integrity"
 )
 
 // checkError é uma falha de integridade ou de hash. Não entra na retentativa:

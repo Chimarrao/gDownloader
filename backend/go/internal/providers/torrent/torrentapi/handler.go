@@ -1,4 +1,4 @@
-// Package torrentapi expõe o motor de torrents (internal/torrentengine) como
+// Package torrentapi expõe o motor de torrents (internal/providers/torrent/torrentengine) como
 // rotas HTTP em /torrents: adicionar, listar, consultar status, pausar,
 // retomar, rechecar, remover, escolher arquivos e ver peers. O main.go monta
 // as rotas e passa o mesmo Engine; este pacote só traduz JSON e HTTP para as
@@ -13,7 +13,7 @@ import (
 
 	"github.com/gorilla/mux"
 
-	"gdownloader-go/internal/torrentengine"
+	"gdownloader-go/internal/providers/torrent/torrentengine"
 )
 
 // writeJSON responde com o status e o valor serializado em JSON; erros de

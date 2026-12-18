@@ -8,7 +8,7 @@ import (
 
 	"github.com/gorilla/mux"
 
-	"gdownloader-go/internal/torrentengine"
+	"gdownloader-go/internal/providers/torrent/torrentengine"
 )
 
 // torrentHandler é a assinatura comum das funções que atendem as rotas de
