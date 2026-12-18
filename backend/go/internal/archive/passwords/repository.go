@@ -1,7 +1,7 @@
-// Package archivepasswords guarda as senhas que o extrator já testou.
+// Package passwords guarda as senhas que o extrator já testou.
 // Existe separado do download porque a UI e o auto-extract leem essa lista
 // pelo HTTP, e o Rust não precisa mais ser dono dela.
-package archivepasswords
+package passwords
 
 import (
 	"context"

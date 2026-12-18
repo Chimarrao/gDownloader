@@ -1,4 +1,4 @@
-package archivepasswords
+package passwords
 
 import (
 	"context"

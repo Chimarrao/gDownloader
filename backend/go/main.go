@@ -18,7 +18,7 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/rs/cors"
 
-	"gdownloader-go/internal/archivepasswords"
+	"gdownloader-go/internal/archive/passwords"
 	"gdownloader-go/internal/captcha"
 	"gdownloader-go/internal/db"
 	"gdownloader-go/internal/db/history"
@@ -140,21 +140,21 @@ func main() {
 	r.HandleFunc("/archive-passwords", func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
-			archivepasswords.ListHandler(w, req, database)
+			passwords.ListHandler(w, req, database)
 		case http.MethodPost:
-			archivepasswords.AddHandler(w, req, database)
+			passwords.AddHandler(w, req, database)
 		default:
 			http.Error(w, `{"error":"método não permitido"}`, http.StatusMethodNotAllowed)
 		}
 	}).Methods("GET", "POST")
 	r.HandleFunc("/archive-passwords/import", func(w http.ResponseWriter, req *http.Request) {
-		archivepasswords.ImportHandler(w, req, database)
+		passwords.ImportHandler(w, req, database)
 	}).Methods("POST")
 	r.HandleFunc("/archive-passwords/success", func(w http.ResponseWriter, req *http.Request) {
-		archivepasswords.SuccessHandler(w, req, database)
+		passwords.SuccessHandler(w, req, database)
 	}).Methods("POST")
 	r.HandleFunc("/archive-passwords/delete", func(w http.ResponseWriter, req *http.Request) {
-		archivepasswords.ForgetHandler(w, req, database)
+		passwords.ForgetHandler(w, req, database)
 	}).Methods("POST")
 
 	// Capturador de Links — persiste o texto bruto colado no app_kv (SQLite)
