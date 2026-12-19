@@ -1832,6 +1832,14 @@ function updateTrayMenu(
   trayInstance.setContextMenu(contextMenu);
 }
 
+/**
+ * GDL_TEST_HIDDEN=1 abre o app sem mostrar a janela nem o ícone no Dock. Serve só para
+ * os testes de interface automatizados (tools/ui), que rodam ao lado do app do usuário
+ * sem roubar o foco.
+ */
+const TEST_HIDDEN = process.env.GDL_TEST_HIDDEN === "1";
+if (TEST_HIDDEN) app.dock?.hide();
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     title: "gDownloader",
@@ -1845,10 +1853,15 @@ function createWindow(): BrowserWindow {
     webPreferences: {
       preload: join(__dirname, "../preload/index.js"),
       sandbox: false,
+      // Modo de teste automatizado (tools/ui): a janela não aparece, mas a página
+      // continua renderizando, para os screenshots e as medições funcionarem.
+      backgroundThrottling: !TEST_HIDDEN,
     },
   });
 
-  win.on("ready-to-show", () => win.show());
+  win.on("ready-to-show", () => {
+    if (!TEST_HIDDEN) win.show();
+  });
 
   win.on("close", (event) => {
     if (tray) {
