@@ -1461,24 +1461,29 @@ watch(hasTorRequiredBlocked, (blocked) => emit('tor-required-blocked', blocked))
 // host (ex.: cota de tráfego do Mega) — o app continua tentando sozinho
 // (auto_tor_on_limit), mas o usuário pediu pra não ficar silencioso sobre isso.
 const rateLimitNotified = new Set<string>()
-watch(items, (list) => {
-  const stillLimited = new Set<string>()
-  for (const item of list) {
-    if (item.errorKind === 'rate_limit' || item.errorKind === 'rate_limit_server') {
-      stillLimited.add(item.id)
-      if (!rateLimitNotified.has(item.id)) {
-        rateLimitNotified.add(item.id)
-        void window.api.system.notify(
-          'Limite do servidor atingido',
-          `${item.title || item.url}: ${item.error || 'aguardando liberação, tentando automaticamente'}`,
-        ).catch(() => null)
-      }
-    }
+// O watcher olha só o `errorKind` de cada item (uma dependência por item) e devolve a lista de ids
+// em limite. Antes era `deep: true`, que percorria TODOS os campos de TODOS os downloads a cada
+// atualização de progresso — com dezenas de downloads isso consumia um núcleo inteiro de CPU.
+const rateLimitedIds = computed(() =>
+  items.value
+    .filter((item) => item.errorKind === 'rate_limit' || item.errorKind === 'rate_limit_server')
+    .map((item) => item.id)
+    .join('|'),
+)
+watch(rateLimitedIds, (joined) => {
+  const limited = new Set(joined ? joined.split('|') : [])
+  for (const item of items.value) {
+    if (!limited.has(item.id) || rateLimitNotified.has(item.id)) continue
+    rateLimitNotified.add(item.id)
+    void window.api.system.notify(
+      'Limite do servidor atingido',
+      `${item.title || item.url}: ${item.error || 'aguardando liberação, tentando automaticamente'}`,
+    ).catch(() => null)
   }
   for (const id of [...rateLimitNotified]) {
-    if (!stillLimited.has(id)) rateLimitNotified.delete(id)
+    if (!limited.has(id)) rateLimitNotified.delete(id)
   }
-}, { deep: true })
+})
 // Throttle da EXIBIÇÃO de tempo/velocidade por download (id → último update ms).
 // O percent/barra atualiza sempre; os NÚMEROS (velocidade e ETA) só a cada ~1.2s,
 // pra não ficarem piscando — inclusive com várias partes (mostra o ETA agregado).

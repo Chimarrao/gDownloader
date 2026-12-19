@@ -2866,7 +2866,9 @@ app.on("window-all-closed", () => {
   }
   void remoteAccessServer.stop();
   apiBridge.stop();
-  if (process.platform !== "darwin") app.quit();
+  // No macOS o app empacotado fica vivo sem janelas (convenção do sistema). Em desenvolvimento
+  // (`npm run dev`) fechar a janela encerra tudo, para o terminal voltar sem precisar de Ctrl+C.
+  if (process.platform !== "darwin" || !app.isPackaged) app.quit();
 });
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
