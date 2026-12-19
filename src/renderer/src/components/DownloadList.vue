@@ -539,6 +539,15 @@
                     <i class="pi pi-play"></i>
                   </button>
                   <button
+                    v-if="actionsFor(item).canForce"
+                    class="action-btn"
+                    title="Forçar agora"
+                    aria-label="Forçar agora"
+                    @click="force(item.id)"
+                  >
+                    <i class="pi pi-bolt"></i>
+                  </button>
+                  <button
                     v-if="actionsFor(item).canOpenCaptcha"
                     class="action-btn"
                     :title="item.captchaType === 'manual' ? 'Abrir confirmação no host' : 'Resolver captcha'"
@@ -1431,6 +1440,7 @@ const emit = defineEmits<{
   (e: 'global-speed', bps: number): void
   // Bytes que ainda serão gravados no disco pelos downloads não-terminais da fila.
   (e: 'queued-bytes', bytes: number): void
+  (e: 'queued-by-path', entries: { path: string; bytes: number }[]): void
   (e: 'open-grabber'): void
   (e: 'tor-changed'): void
   // Algum download com kill switch (tor_required) está bloqueado esperando Tor.
@@ -1996,6 +2006,26 @@ function contextCan(action: string): boolean {
   return contextSelection.value.some((item) => actionsFor(item)[action])
 }
 
+// Quanto a fila ainda vai ocupar em cada PASTA de destino. O App.vue descobre em qual disco cada
+// pasta está, para o painel de espaço mostrar o disco certo (e não só o da pasta padrão).
+let lastQueuedByFolder = ''
+function emitQueuedByFolder(): void {
+  const byFolder = new Map<string, number>()
+  for (const item of items.value) {
+    if (isTerminal(item.status) || !item.outputPath) continue
+    const folder = item.outputPath.replace(/[\\/][^\\/]*$/, '') || '/'
+    const remaining = Math.max(0, (item.size ?? 0) * (1 - (item.percent ?? 0) / 100))
+    byFolder.set(folder, (byFolder.get(folder) ?? 0) + remaining)
+  }
+  // Arredonda para MB: a precisão de bytes mudaria a cada segundo e refaria a tela à toa.
+  const entries = [...byFolder].map(([path, bytes]) => ({ path, bytes: Math.round(bytes / 1048576) * 1048576 }))
+  // Só avisa quando mudou de verdade, para a tela não refazer contas à toa a cada segundo.
+  const signature = JSON.stringify(entries)
+  if (signature === lastQueuedByFolder) return
+  lastQueuedByFolder = signature
+  emit('queued-by-path', entries)
+}
+
 function hasColumn(column: string): boolean {
   return visibleColumns.value.includes(column)
 }
@@ -2532,6 +2562,7 @@ onMounted(async () => {
       .filter((item) => !isTerminal(item.status))
       .reduce((sum, item) => sum + Math.max(0, (item.size ?? 0) * (1 - (item.percent ?? 0) / 100)), 0)
     emit('queued-bytes', Math.round(queuedBytes))
+    emitQueuedByFolder()
   }, 1000)
   // Hydrate de reconciliação: o WS é a fonte da verdade. Full list só a cada 15s
   // (antes 4s) para capturar drift, sem martelar a API e re-renderizar a lista.

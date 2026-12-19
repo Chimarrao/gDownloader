@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/anacrolix/torrent"
+	"github.com/anacrolix/torrent/storage"
 )
 
 // FileStatus descreve um arquivo interno do torrent e seu progresso; Selected
@@ -93,6 +94,14 @@ type Engine struct {
 	tor          *torrent.Client
 	torSocksPort int
 	managed      map[string]*record
+
+	// completionDir é a pasta onde fica o banco que guarda quais pedaços de cada
+	// torrent já foram baixados e conferidos. Vazio = comportamento da biblioteca
+	// (um .torrent.db dentro de cada pasta de destino), usado só nos testes.
+	completionDir  string
+	completionOnce sync.Once
+	completion     storage.PieceCompletion
+	completionErr  error
 
 	closeOnce sync.Once
 }

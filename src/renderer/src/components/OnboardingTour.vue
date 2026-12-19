@@ -58,8 +58,7 @@ type TourTab =
   | "downloads"
   | "grabber"
   | "settings"
-  | "account"
-  | "logs";
+  | "account";
 
 interface TourStep {
   tab: TourTab;
@@ -138,12 +137,6 @@ const steps: TourStep[] = [
     selector: '[data-tour="duplicates"]',
     title: "Duplicatas",
     body: "Decida o que fazer quando um arquivo já existe (padrão: salvar com sufixo).",
-  },
-  {
-    tab: "logs",
-    selector: '[data-tour="logs-panel"]',
-    title: "Leia os logs",
-    body: "Acompanhe eventos por nível e módulo; útil para diagnosticar erros.",
   },
   {
     tab: "settings",

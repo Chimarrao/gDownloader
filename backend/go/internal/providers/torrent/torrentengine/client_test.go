@@ -121,7 +121,7 @@ func TestClientForTorSemTorAtivoNaoCriaClientDireto(t *testing.T) {
 
 func TestDestStorageCriaPasta(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "destino", "torrent")
-	st, err := destStorage(dir)
+	st, err := (&Engine{}).destStorage(dir)
 	if err != nil {
 		t.Fatalf("destStorage devolveu erro: %v", err)
 	}
@@ -156,5 +156,40 @@ func TestStartTorrentFonteInvalidaFalhaAntesDoDestino(t *testing.T) {
 	}
 	if _, statErr := os.Stat(destDir); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("destino não deveria ser criado antes da leitura do torrent: %v", statErr)
+	}
+}
+
+// Com a pasta de controle configurada, o banco .torrent.db nasce ali e a pasta de
+// downloads do usuário fica limpa.
+func TestDestStorageNaoSujaAPastaDeDownloads(t *testing.T) {
+	base := t.TempDir()
+	e := &Engine{}
+	e.SetPieceCompletionDir(filepath.Join(base, "dados", "torrent"))
+	downloads := filepath.Join(base, "downloads")
+
+	if _, err := e.destStorage(downloads); err != nil {
+		t.Fatalf("destStorage devolveu erro: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(downloads, ".torrent.db")); err == nil {
+		t.Fatal(".torrent.db apareceu na pasta de downloads; devia ficar na pasta de dados")
+	}
+	if _, err := os.Stat(filepath.Join(base, "dados", "torrent", ".torrent.db")); err != nil {
+		t.Fatalf(".torrent.db devia existir na pasta de dados: %v", err)
+	}
+}
+
+// Dois torrents em pastas diferentes compartilham o MESMO banco de controle.
+func TestDestStorageCompartilhaOControleEntreTorrents(t *testing.T) {
+	base := t.TempDir()
+	e := &Engine{}
+	e.SetPieceCompletionDir(filepath.Join(base, "dados"))
+	for _, name := range []string{"a", "b"} {
+		if _, err := e.destStorage(filepath.Join(base, name)); err != nil {
+			t.Fatalf("destStorage %s: %v", name, err)
+		}
+	}
+	if e.completion == nil {
+		t.Fatal("o controle compartilhado devia ter sido aberto")
 	}
 }

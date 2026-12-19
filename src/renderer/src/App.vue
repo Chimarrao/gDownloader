@@ -57,15 +57,6 @@
         </button>
         <button
           class="nav-item"
-          :class="{ active: activeTab === 'logs' }"
-          data-tour="logs-tab"
-          @click="activeTab = 'logs'"
-        >
-          <i class="pi pi-list"></i>
-          <span>Logs</span>
-        </button>
-        <button
-          class="nav-item"
           :class="{ active: activeTab === 'settings' }"
           data-tour="settings-tab"
           @click="activeTab = 'settings'"
@@ -86,7 +77,12 @@
           :title="diskTooltip"
           @click="toggleDisksPopover"
         >
-          <span class="sidebar-disk-title">Espaço em disco</span>
+          <span class="sidebar-disk-title">
+            Espaço em disco
+            <span class="sidebar-disk-name" :title="diskUsage.mount">{{
+              diskFocusLabel
+            }}</span>
+          </span>
           <div class="sidebar-disk-stats">
             <div>
               <strong>{{ formatBytes(diskUsage.used) }}</strong
@@ -139,14 +135,16 @@
             v-for="disk in allDisks"
             :key="disk.mount"
             class="disk-row"
-            :class="{ active: disk.mount === diskUsage.mount }"
+            :class="{ active: disk.mount === focusMount }"
           >
             <div class="disk-row-head">
               <i
                 class="pi"
                 :class="disk.removable ? 'pi-usb' : 'pi-database'"
               ></i>
-              <span class="disk-name" :title="disk.mount">{{ disk.name }}</span>
+              <span class="disk-name" :title="disk.mount">{{
+                diskLabel(disk)
+              }}</span>
               <span class="disk-kind"
                 >{{ disk.kind
                 }}{{ disk.removable ? ` · ${t("removableDisk")}` : "" }}</span
@@ -158,12 +156,16 @@
                 :style="{ width: `${diskPercent(disk.used, disk.total)}%` }"
               ></span>
               <span
-                v-if="disk.mount === diskUsage.mount && queuedBytes > 0"
+                v-if="queuedOn(disk.mount) > 0"
                 class="seg-queued"
                 :style="{
-                  width: `${diskPercent(Math.min(queuedBytes, disk.available), disk.total)}%`,
+                  width: `${diskPercent(Math.min(queuedOn(disk.mount), disk.available), disk.total)}%`,
                 }"
               ></span>
+            </div>
+            <div v-if="queuedOn(disk.mount) > 0" class="disk-row-queue">
+              <i class="pi pi-download"></i>
+              {{ formatBytes(queuedOn(disk.mount)) }} ainda vão ser gravados aqui
             </div>
             <div class="disk-row-sub">
               <span>{{ formatBytes(disk.used) }} usados</span>
@@ -397,7 +399,7 @@
             @count-change="onDownloadCountChange"
             @download-complete="onDownloadComplete"
             @global-speed="onGlobalSpeed"
-            @queued-bytes="onQueuedBytes"
+            @queued-by-path="onQueuedByPath"
             @open-grabber="activeTab = 'grabber'"
             @tor-changed="refreshTorStatus"
             @tor-required-blocked="onTorRequiredBlocked"
@@ -418,14 +420,6 @@
 
         <section v-show="activeTab === 'account'" class="panel">
           <AccountSettings />
-        </section>
-
-        <section
-          v-show="activeTab === 'logs'"
-          class="panel"
-          data-tour="logs-panel"
-        >
-          <LogsView />
         </section>
       </main>
       <footer class="status-bar">
@@ -464,10 +458,15 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import type { DownloadHistoryItem } from "../../shared/types";
 import DownloadList from "./components/DownloadList.vue";
+import {
+  diskLabel,
+  pickFocusMount,
+  queuedBytesByMount,
+  type QueuedPath,
+} from "./utils/disk-mount";
 import LinkGrabber from "./components/LinkGrabber.vue";
 import AppSettings from "./components/AppSettings.vue";
 import AccountSettings from "./components/AccountSettings.vue";
-import LogsView from "./components/LogsView.vue";
 import OnboardingTour from "./components/OnboardingTour.vue";
 import Toast from "primevue/toast";
 import { useToast } from "primevue/usetoast";
@@ -480,8 +479,7 @@ type AppTab =
   | "downloads"
   | "grabber"
   | "settings"
-  | "account"
-  | "logs";
+  | "account";
 
 interface DownloadCompletePayload {
   id: string;
@@ -752,20 +750,10 @@ function formatSpeed(bps: number): string {
   return `${bps} B/s`;
 }
 
-// Widget de disco: total/usado do volume da pasta de download.
-const diskUsage = ref<{
-  total: number;
-  available: number;
-  used: number;
-  mount: string;
-}>({
-  total: 0,
-  available: 0,
-  used: 0,
-  mount: "",
-});
-// Bytes que ainda serão gravados pelos downloads na fila (segmento amarelo).
-const queuedBytes = ref(0);
+// Pastas de destino da fila e quanto cada uma ainda vai ocupar (vem do DownloadList).
+const queuedPaths = ref<QueuedPath[]>([]);
+// Disco da pasta de saída padrão das configurações (usado quando a fila está vazia).
+const defaultDiskMount = ref<string | null>(null);
 
 // Multi-disco: balão com todos os discos/volumes ao clicar no widget.
 const disksPopoverOpen = ref(false);
@@ -782,6 +770,43 @@ const allDisks = ref<
     writeBps?: number;
   }>
 >([]);
+
+// Quanto a fila ainda vai gravar em cada disco (ponto de montagem -> bytes).
+const diskQueuedByMount = computed(() =>
+  queuedBytesByMount(
+    queuedPaths.value,
+    allDisks.value.map((disk) => disk.mount),
+  ),
+);
+// Disco que o painel lateral mostra: o que mais vai receber dados da fila; se a fila está
+// vazia, o disco da pasta padrão. (Antes olhava SEMPRE a pasta padrão, que costuma ser o
+// disco do sistema, mesmo com os downloads indo para outro disco.)
+const focusMount = computed(() =>
+  pickFocusMount(
+    diskQueuedByMount.value,
+    allDisks.value.map((disk) => disk.mount),
+    defaultDiskMount.value,
+  ),
+);
+const focusDisk = computed(
+  () => allDisks.value.find((disk) => disk.mount === focusMount.value) ?? null,
+);
+const diskUsage = computed(() => ({
+  total: focusDisk.value?.total ?? 0,
+  available: focusDisk.value?.available ?? 0,
+  used: focusDisk.value?.used ?? 0,
+  mount: focusDisk.value?.mount ?? "",
+}));
+const diskFocusLabel = computed(() =>
+  focusDisk.value ? diskLabel(focusDisk.value) : "",
+);
+// Bytes que ainda serão gravados no disco em foco (segmento amarelo do widget).
+const queuedBytes = computed(
+  () => diskQueuedByMount.value.get(focusMount.value ?? "") ?? 0,
+);
+function queuedOn(mount: string): number {
+  return diskQueuedByMount.value.get(mount) ?? 0;
+}
 
 function diskPercent(part: number, total: number): number {
   return total > 0 ? Math.min(100, (part / total) * 100) : 0;
@@ -834,8 +859,8 @@ const diskTooltip = computed(() => {
   return `Disco ${diskUsage.value.mount}: ${formatBytes(diskUsage.value.used)} ${t("diskUsed").toLowerCase()} · ${formatBytes(queuedBytes.value)} · ${freeOf}${diskQueueOverflows.value ? t("diskQueueOverflow") : ""}${t("diskClickAll")}`;
 });
 
-function onQueuedBytes(bytes: number): void {
-  queuedBytes.value = Math.max(0, bytes);
+function onQueuedByPath(entries: QueuedPath[]): void {
+  queuedPaths.value = entries;
 }
 
 function formatBytes(bytes: number): string {
@@ -848,8 +873,27 @@ function formatBytes(bytes: number): string {
 
 async function refreshDiskUsage(): Promise<void> {
   const dir = currentSettings?.outputDir || undefined;
-  const usage = await window.api.getDiskUsage(dir).catch(() => null);
-  if (usage) diskUsage.value = usage;
+  const [disks, fallback] = await Promise.all([
+    window.api.getAllDisks().catch(() => []),
+    window.api.getDiskUsage(dir).catch(() => null),
+  ]);
+  defaultDiskMount.value = fallback?.mount || null;
+  if (disks.length > 0) {
+    allDisks.value = disks;
+  } else if (fallback && fallback.total > 0) {
+    // Sem lista de volumes, ainda dá para mostrar o disco da pasta padrão.
+    allDisks.value = [
+      {
+        name: fallback.mount,
+        mount: fallback.mount,
+        total: fallback.total,
+        available: fallback.available,
+        used: fallback.used,
+        removable: false,
+        kind: "",
+      },
+    ];
+  }
 }
 
 async function refreshSystemMetrics(): Promise<void> {
@@ -1432,14 +1476,9 @@ async function onDownloadComplete(
   color: var(--text-muted);
 }
 
-.sidebar-disks-popover {
-  top: auto;
-  right: 0;
-  left: 0;
-  bottom: calc(100% + 8px);
-  width: auto;
-}
-
+/* A lista de discos abre ao lado da barra lateral, fixa na janela: dentro da barra ela era
+   cortada (a barra rola e é mais estreita que a lista). A regra vem DEPOIS de .disks-popover e
+   tem seletor mais específico, senão o top/width do .disks-popover vencia. */
 .disks-popover {
   position: absolute;
   top: calc(100% + 8px);
@@ -1458,6 +1497,37 @@ async function onDownloadComplete(
   gap: 10px;
 }
 
+.disks-popover.sidebar-disks-popover {
+  position: fixed;
+  top: auto;
+  right: auto;
+  left: 216px;
+  bottom: 16px;
+  width: 360px;
+  max-width: calc(100vw - 232px);
+  max-height: calc(100vh - 32px);
+}
+.sidebar-disk-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sidebar-disk-name {
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.disk-row-queue {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--accent-color);
+}
 .disks-popover-head {
   display: flex;
   align-items: center;

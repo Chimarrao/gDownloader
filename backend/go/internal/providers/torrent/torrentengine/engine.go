@@ -53,7 +53,7 @@ func (e *Engine) startTorrent(id, source, destDir string, torRequired, paused bo
 	if err != nil {
 		return nil, err
 	}
-	st, err := destStorage(destDir)
+	st, err := e.destStorage(destDir)
 	if err != nil {
 		return nil, fmt.Errorf("falha ao preparar pasta de destino: %w", err)
 	}
