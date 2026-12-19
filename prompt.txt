@@ -34,7 +34,7 @@ migrar é só a paridade, que você prova com testes.
 
 
 --------------------------------------------------------------------------------
-§0. ONDE PARAMOS  (estado verificado em 2026-12-18)
+§0. ONDE PARAMOS  (estado verificado em 2026-12-19)
 --------------------------------------------------------------------------------
 
 JÁ FEITO e provado (não refaça):
@@ -49,8 +49,10 @@ JÁ FEITO e provado (não refaça):
     migrations), engine(+packages, stats), helpers/, tools/, providers/(sites, torrent), models} e
     internal/index.go (o front inteiro num arquivo só, por decisão do dono). Veja pastas.md.
   - cmd/contract: comando NOVO que repete as 16 requisições gravadas do Rust contra um backend vivo.
-  - Verificação no HEAD: Go 358 casos de teste (-race) ok; Rust 160 ok; e2e 65/65 (config do projeto) e
-    14/14 (motor desligado); detect_compare 0 diferenças.
+  - FASE 1 e FASE 2 CONCLUÍDAS: contrato 16/16 (dentro do e2e); Click'n'Load, /config/test-proxy real e as
+    rotas /file-info/cache* migraram para o Go; proxy_intercept.rs e as rotas mortas saíram do Rust.
+  - Verificação no HEAD (2026-12-19): Go 375 casos de teste (-race) ok; Rust 159 ok; e2e 68/68 (config do
+    projeto, inclui o contrato) e 17/17 (motor desligado); detect_compare 0 diferenças.
 
 CONTRATO 16/16 — Fase 1 CONCLUÍDA (2026-12-18). O cmd/contract passa 16/16 e roda dentro do
 front_e2e.py como verificação obrigatória. O que foi corrigido:
@@ -66,7 +68,7 @@ front_e2e.py como verificação obrigatória. O que foi corrigido:
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-18, HEAD 9817985; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-19, HEAD 432a1f8; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
   linhas de Rust: 23590 (início 26512; já saiu 11%)
@@ -105,8 +107,7 @@ O QUE AINDA EXISTE NO RUST (tudo isto precisa sair; números de 2026-12-18):
 
 PENDENTE, nesta ordem:
   ➊ FASE 1 — CONCLUÍDA: `cmd/contract` passa 16/16 e está ligado ao e2e (§5).
-  ➋ FASE 2 — Ganhos rápidos que NÃO dependem de migrar site nenhum (§5): Click'n'Load, test-proxy real,
-     cache de file-info, proxy de interceptação duplicado, rotas mortas.
+  ➋ FASE 2 — CONCLUÍDA (Click'n'Load, test-proxy real, cache de file-info, proxy duplicado, rotas mortas).
   ➌ FASE 3 — Os 21 sites, um por commit (§5). Cada site sai do Rust E o arquivo dele em
      providers/sites sai com zero violações de legibilidade.
   ➍ FASE 4 — Apagar a fila, o banco e todo o Rust (§5).
@@ -138,7 +139,8 @@ Fluxo de uma requisição:
       ├─ atende sozinho: /health /providers /detect /history /packages /links /system /stats
       │                  /archive-passwords /torrents e leituras de /config
       ├─ escritas de /config (public, secure, tor-runtime) → Go E Rust
-      ├─ /config/downloads, /config/test-proxy → Rust; /captcha/submit → Rust (ou motor se o id é dele)
+      ├─ /config/downloads → Rust; /captcha/submit → Rust (ou motor se o id é dele)
+      ├─ também no Go: /config/test-proxy, /file-info/cache*, Click'n'Load (porta 9666)
       ├─ /file-info → Go só nos hosts completos (regex em internal/index.go); senão Rust
       ├─ /ws → UMA conexão: relay dos eventos do Rust + eventos do motor Go
       ├─ /downloads* → motor Go para os hosts de ENGINE_PROVIDERS; Rust para o resto
@@ -189,7 +191,7 @@ Contratos que o Go precisa honrar (NÃO quebre):
      do Electron (porta *_PROXY_PORT, token GDOWNLOADER_HELPER_TOKEN) com ações como
      "katfile_download_file". O Go fala igual. Esses helpers continuam em TypeScript.
   4. Portas fixas 127.0.0.1:48653 (motores de nuvem OneDrive/pCloud e /reconnect, em Go) e 9666
-     (Click'n'Load do Rust).
+     (Click'n'Load, agora também em Go: internal/tools/clicknload).
   5. WebSocket /ws: eventos em snake_case com os mesmos campos do Rust (internal/engine/events.go).
   6. Contratos HTTP/JSON iguais aos do Rust: nomes de campo, códigos de status e as MENSAGENS DE ERRO que
      a interface mostra. O cmd/contract trava isso com golden files. NÃO mude texto de erro que chega à
@@ -210,8 +212,11 @@ Contratos que o Go precisa honrar (NÃO quebre):
 - NÃO apague nem recrie backend/database/gdownloader.db (banco real do usuário). Os scripts de tools/e2e
   usam banco temporário. Cópias gdownloader.db.bak-* são do usuário: não mexa.
 - O usuário pode estar usando o app (npm run dev) NA MESMA PASTA. Não mate processos que não sejam seus
-  (filtre pelo PID que você iniciou). As portas fixas 9666 e 48653 colidem se o app dele estiver aberto:
-  confira `lsof -nP -iTCP:9666 -iTCP:48653 -sTCP:LISTEN` antes do e2e; se ocupadas, avise.
+  (filtre pelo PID que você iniciou). As portas fixas 9666 e 48653 (agora AS DUAS são do Go) colidem se o
+  app dele estiver aberto: confira `lsof -nP -iTCP:9666 -iTCP:48653 -sTCP:LISTEN` antes do e2e. Se
+  estiverem ocupadas, NÃO derrube nada e NÃO rode o e2e (ele falharia por motivo enganoso): continue com o
+  que só precisa de `go test` e `cargo test`, e deixe o e2e para quando as portas liberarem. Diga isso no
+  resumo.
 - Não gaste a cota de sites gratuitos nem baixe arquivos grandes de sites reais. Prove com servidores
   locais (python http.server, com e sem Range) e fixtures.
 - Use o "bd" (beads) se existir (bd create / bd close). Sem listas TODO em markdown.
@@ -235,11 +240,11 @@ Contratos que o Go precisa honrar (NÃO quebre):
   (cd backend/go && go build -o ../../out/gdownloader-go . && go vet ./... && go test -race ./...)
   (cd backend/rust && cargo build && cargo test)          # enquanto o Rust existir
   npm run typecheck && npm test
-  python3 tools/e2e/front_e2e.py                           # config real do projeto → todas OK (65)
-  E2E_ENGINE="" python3 tools/e2e/front_e2e.py             # motor desligado → todas OK (14)
-  python3 tools/e2e/detect_compare.py                      # "0 diferença(s)"
+  python3 tools/e2e/front_e2e.py                           # config real do projeto → todas OK (68, inclui o contrato)
+  E2E_ENGINE="" python3 tools/e2e/front_e2e.py             # motor desligado → todas OK (17)
+  python3 tools/e2e/detect_compare.py                      # sobe só o Go; compara com tools/e2e/detect_golden.json
   contrato: com o app ou o e2e rodando, `cd backend/go && go run ./cmd/contract -base http://127.0.0.1:PORTA`
-            (hoje 11/16; a Fase 1 leva a 16/16 e liga isso ao front_e2e.py)
+            (16/16; já roda dentro do front_e2e.py como verificação obrigatória)
   (cd backend/go && go run ./cmd/readability -detail 0)    # placar de legibilidade (meta: TOTAL 0)
   python3 tools/update_progress.py                         # reescreve o PLACAR AUTOMÁTICO da §0 e do painel
   ps -ax | grep -E "gdl-e2e|gdownloader-(backend|go) /" | grep -v grep   # deve estar VAZIO
@@ -293,39 +298,12 @@ aceitos) · R9 prefixo Get · R10 comentário de enchimento.
 5. AS FASES (nesta ordem; um commit verde por passo; NÃO pare entre os passos)
 --------------------------------------------------------------------------------
 
-FASE 1 — CONTRATO 16/16 (o juiz da migração)
-  Corrija os 4 problemas da §0, um por commit, cada um com teste:
-    1) providers/detect: os campos null das capabilities têm que aparecer (tire o omitempty dos ponteiros
-       em internal/providers/sites/descriptors.go e confira o JSON contra o golden).
-    2) stats: trate `ticks` como volátil no contrato (cmd/contract/compare.go) e explique no commit; NÃO
-       invente um tick falso no Go.
-    3) GET /config/public em banco novo: devolva as configurações PADRÃO, iguais ao golden
-       cmd/contract/testdata/config-public.json (e ao PublicSettings::default do Rust, backend/rust/src/
-       models.rs). Teste de unidade com banco vazio. Este é o mais importante.
-    4) legacy-migrations: o runner de esquema do Go passa a registrar em schema_migrations; o endpoint só
-       devolve migrações de configuração. Teste com cópia de banco que já tenha as linhas antigas em
-       legacy_config_migrations (não apague nada do usuário).
-  Depois: acrescente ao tools/e2e/front_e2e.py uma verificação que roda o cmd/contract contra o Go na
-  frente e exige 16/16; e trate o contrato como obrigatório na lista da §3.
-
-FASE 2 — GANHOS RÁPIDOS (apagam Rust sem migrar nenhum site)
-  a) CLICK'N'LOAD (routes/clicknload.rs, 223 linhas + o listener em 127.0.0.1:9666 do main.rs): portar para
-     Go (novo pacote internal/tools/clicknload): /flash/add, /flash/addcrypted, /flash/addcrypted2,
-     /jdcheck.js. A descriptografia é AES-CBC (leia o clicknload.rs). Os links entram na fila pelo MESMO
-     caminho que POST /downloads (para o dono certo ser decidido). Converta os testes #[cfg(test)] do Rust.
-     Suba o listener da 9666 no main.go. Apague o clicknload.rs, create_cnl_router no lib.rs e o listener
-     no main.rs.
-  b) /config/test-proxy: hoje o Go devolve um IP falso e o front manda ao Rust. Porte o teste real (veja
-     routes/config.rs: requisição por proxy a check.torproject.org) para internal/tools/config, mande a rota
-     só ao Go e apague a do Rust.
-  c) /file-info/cache, /file-info/cache/stats (GET/DELETE): o Go já tem os handlers
-     (internal/providers/handler.go) mas o front manda ao Rust. Roteie para o Go (a tabela é a mesma), prove
-     com o contrato (file-info-cache-stats) e apague os do Rust.
-  d) PROXY DE INTERCEPTAÇÃO (porta 9667): VERIFICAR se Rust (proxy_intercept.rs) e Go
-     (internal/tools/proxyintercept) sobem os DOIS. Se sim, o do Rust é duplicado: apague-o (379 linhas).
-  e) ROTAS MORTAS: /providers, /detect e GET /captcha no Rust já são atendidos pelo Go. VERIFICAR com
-     `grep` em src/ (TypeScript), no front e com o contrato; se nada chama a versão do Rust, apague.
-  Cada item: Go faz → teste/contrato prova → apaga o Rust no mesmo commit → `cargo test` verde.
+FASES 1 e 2 — CONCLUÍDAS (veja `git log`; não refaça)
+  Fase 1: o contrato (cmd/contract) passa 16/16 e é verificação obrigatória do e2e. Os 4 problemas que ele
+  achou (capabilities com null, stats volátil, /config/public em banco novo, schema_migrations) foram
+  corrigidos. Fase 2: Click'n'Load em Go (porta 9666), /config/test-proxy real, rotas de cache do file-info,
+  proxy de interceptação duplicado e rotas mortas apagados do Rust. Mantenha o contrato em 16/16: se um
+  golden divergir depois de uma mudança sua, o bug é seu, não do golden.
 
 FASE 3 — OS 21 SITES (um por commit)
   Para CADA site de backend/rust/src/providers/*.rs:
@@ -340,7 +318,11 @@ FASE 3 — OS 21 SITES (um por commit)
     4) Quando o file-info do host estiver completo no Go: adicione o host à regex `goFileInfoHosts` em
        internal/index.go (seção ROTEAMENTO).
     5) Adicione o NOME do provider a ENGINE_PROVIDERS (src/main/engine-providers.ts) e rode
-       `python3 tools/e2e/detect_compare.py` (0 diferenças), os dois e2e e o contrato.
+       `python3 tools/e2e/detect_compare.py`, os dois e2e e o contrato. ATENÇÃO: o Rust não tem mais a rota
+       /detect, então o detect_compare agora confere o Go contra o golden congelado
+       tools/e2e/detect_golden.json (96 URLs já provadas iguais ao Rust). Para o site novo, acrescente ao
+       golden URLs válidas e inválidas, com o valor esperado tirado do `matches()` do Rust e dos testes dele
+       (já convertidos para Go) — nunca copie a saída do próprio Go sem conferir no código do Rust.
     6) Apague providers/<host>.rs, a entrada em providers/mod.rs (detect/dispatch), os testes dele e o
        código Rust que só ele usava. `cargo build` e `cargo test` continuam verdes.
     7) `python3 tools/update_progress.py` e commite (a linha do site some do placar do Rust).
