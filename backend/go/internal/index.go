@@ -28,6 +28,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"gdownloader-go/internal/engine"
+	"gdownloader-go/internal/providers/sites"
 )
 
 // ============================================================================
@@ -156,6 +157,20 @@ var goFileInfoHosts = regexp.MustCompile(
 	`(?i)(?:^|//|\.)(youtube\.com|youtu\.be|music\.youtube\.com|gofile\.io|pixeldrain\.com|drive\.google\.com|mediafire\.com)`,
 )
 
+// directHTTPProvider é o nome que a detecção dá a um link http(s) de um site
+// que nenhum provider conhece: um arquivo servido direto, como um .mkv ou .zip.
+const directHTTPProvider = "Direct HTTP"
+
+// goAnswersFileInfo diz se o /file-info desta URL é do Go. É do Go quando o
+// host está na lista de sites completos (goFileInfoHosts) OU quando o link é
+// um download direto. O segundo caso é obrigatório: o Rust não sabe mais
+// atender link direto (esse código foi apagado dele quando o Direct HTTP
+// migrou para o motor Go), então mandar o link ao Rust devolve "URL não
+// reconhecida" e o Capturador marca o link como indisponível.
+func goAnswersFileInfo(rawURL string) bool {
+	return goFileInfoHosts.MatchString(rawURL) || sites.DetectProviderName(rawURL) == directHTTPProvider
+}
+
 // sessionErrorMarkers aparecem quando o Go não consegue falar com o YouTube
 // por falta de sessão. O Rust tem uma nova tentativa mais robusta com o yt-dlp.
 var sessionErrorMarkers = []string{"Sign in", "sessão válida", "session"}
@@ -196,11 +211,12 @@ func (f *Front) BothBackends(goHandler http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// FileInfo decide quem responde /file-info. Hosts conhecidos vão ao Go; se o
-// Go falhar por sessão do YouTube ou não conhecer a rota, o Rust tenta.
+// FileInfo decide quem responde /file-info. Hosts completos no Go e links
+// diretos (goAnswersFileInfo) vão ao Go; o resto vai ao Rust. Se o Go falhar por
+// sessão do YouTube ou não conhecer a rota, o Rust tenta.
 func (f *Front) FileInfo(goHandler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !goFileInfoHosts.MatchString(r.URL.Query().Get("url")) {
+		if !goAnswersFileInfo(r.URL.Query().Get("url")) {
 			f.legacy.ServeHTTP(w, r)
 			return
 		}

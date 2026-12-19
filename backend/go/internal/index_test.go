@@ -171,6 +171,9 @@ func TestFileInfoEscolheOBackendPeloHost(t *testing.T) {
 	}{
 		{"host que o Go não completa vai ao Rust", "/file-info?url=https://mega.nz/file/a", 200, `{"go":1}`, true, 200},
 		{"host do Go fica no Go", "/file-info?url=https://pixeldrain.com/u/a", 200, `{"go":1}`, false, 200},
+		{"link direto de host desconhecido vai ao Go (o Rust não conhece mais)", "/file-info?url=https://dl.jubaget.com/download/5fb7/filme.mkv", 200, `{"go":1}`, false, 200},
+		{"link direto http sem tls também vai ao Go", "/file-info?url=http://servidor.exemplo.com/arquivo.zip", 200, `{"go":1}`, false, 200},
+		{"texto que não é link continua no Rust (que responde o 400 de sempre)", "/file-info?url=nao-e-um-link", 200, `{"go":1}`, true, 200},
 		{"erro de sessão do YouTube tenta o Rust", "/file-info?url=https://youtu.be/a", 500, `{"error":"Sign in to confirm"}`, true, 200},
 		{"erro comum do Go não é escondido", "/file-info?url=https://gofile.io/d/a", 502, `{"error":"fora do ar"}`, false, 502},
 		{"rota desconhecida no Go cai no Rust", "/file-info?url=https://gofile.io/d/a", 404, ``, true, 200},

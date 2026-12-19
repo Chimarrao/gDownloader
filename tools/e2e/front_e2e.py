@@ -479,6 +479,15 @@ def scenario_main():
         apiport = open(os.path.join(stack.dbdir, "api-port")).read().strip()
         check("api-port tem a porta PÚBLICA (Go), não a do Rust", apiport == str(front), (apiport, front))
 
+        # O Capturador de Links pede /file-info antes de enfileirar. Um link direto (host que
+        # nenhum provider conhece) precisa ser respondido pelo Go: o Rust não sabe mais atendê-lo,
+        # e antes deste teste esse caso só aparecia na interface, como "URL não reconhecida".
+        info_url = urllib.parse.quote(ORIGIN + "/video.bin", safe="")
+        s, info = jget(front, "/file-info?url=" + info_url)
+        check("file-info de link direto devolve nome e tamanho (Capturador)",
+              s == 200 and isinstance(info, dict) and info.get("name") == "video.bin" and info.get("size", 0) > 0,
+              (s, info))
+
         if ENGINE:
             print("== download ponta a ponta pela fila, WebSocket aberto")
             ws_log = os.path.join(root, "ws.log")

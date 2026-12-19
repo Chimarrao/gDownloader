@@ -68,7 +68,7 @@ front_e2e.py como verificação obrigatória. O que foi corrigido:
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-19, HEAD 432a1f8; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-19, HEAD f1df14b; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
   linhas de Rust: 23590 (início 26512; já saiu 11%)
@@ -316,7 +316,12 @@ FASE 3 — OS 21 SITES (um por commit)
     3) O arquivo do site sai com ZERO violações de legibilidade (§4): comentários reais, funções curtas,
        arquivo com menos de 300 linhas (divida em vários arquivos por assunto se precisar).
     4) Quando o file-info do host estiver completo no Go: adicione o host à regex `goFileInfoHosts` em
-       internal/index.go (seção ROTEAMENTO).
+       internal/index.go (seção ROTEAMENTO). NÃO ESQUEÇA ESTE PASSO: foi o que quebrou o Direct HTTP. Ao
+       apagar o site do Rust, o /file-info dele que ainda ia ao Rust passou a responder "URL não
+       reconhecida", e o Capturador de Links marcou o link como indisponível (o e2e não pegou porque
+       enfileirava direto). Hoje o e2e tem uma verificação disso para links diretos; para cada site novo,
+       acrescente uma verificação de /file-info equivalente com servidor local. Regra: se o Rust não sabe
+       mais atender um tipo de link, NENHUMA rota dele pode mandar esse link ao Rust.
     5) Adicione o NOME do provider a ENGINE_PROVIDERS (src/main/engine-providers.ts) e rode
        `python3 tools/e2e/detect_compare.py`, os dois e2e e o contrato. ATENÇÃO: o Rust não tem mais a rota
        /detect, então o detect_compare agora confere o Go contra o golden congelado
