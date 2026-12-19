@@ -96,6 +96,7 @@ import type { AppSettingsSnapshot, ExpectedHash, FileInfo } from '../../../share
 import { useI18n } from '../i18n'
 import { buildChildTree, flattenChildTree, type DerivedChildNode } from '../utils/child-tree'
 import { formatBytes } from '../utils/format'
+import { createHostLimiter } from '../utils/host-limiter'
 import {
   isMagnetUri,
   isTorrentFileUri,
@@ -413,6 +414,21 @@ async function pickTorrentFile(): Promise<void> {
   appendImportedLinks([torrentFileUriFromPath(path)])
 }
 
+/// Quantas consultas de nome/tamanho podem ficar em andamento ao mesmo tempo no MESMO site.
+/// Muitos links do mesmo site não podem ser consultados todos de uma vez (o site bloqueia).
+const LOOKUP_PER_HOST = 4
+/// Quantos links são tratados em paralelo no total (sites diferentes andam juntos).
+const LOOKUP_WORKERS = 12
+const lookupLimiter = createHostLimiter(() => LOOKUP_PER_HOST)
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return url
+  }
+}
+
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => {
     window.requestAnimationFrame(() => resolve())
@@ -457,7 +473,8 @@ async function detectProviders(): Promise<void> {
 
   const queue = rows.value.map((_, index) => index)
   let processed = 0
-  const workerCount = Math.min(4, queue.length)
+  const workerCount = Math.min(LOOKUP_WORKERS, queue.length)
+  let lastYieldAt = performance.now()
 
   const worker = async (): Promise<void> => {
     while (queue.length > 0) {
@@ -508,7 +525,13 @@ async function detectProviders(): Promise<void> {
         }
 
         try {
-          const info = await window.api.modules.fileInfo(module.id, row.url)
+          const releaseSlot = await lookupLimiter.acquire(`${module.id}|${hostOf(row.url)}`)
+          let info: Awaited<ReturnType<typeof window.api.modules.fileInfo>>
+          try {
+            info = await window.api.modules.fileInfo(module.id, row.url)
+          } finally {
+            releaseSlot()
+          }
           if (token !== detectToken.value) return
           rows.value[index].info = hydrateInfoForSelection(info)
           rows.value[index].displayName = info.name
@@ -542,8 +565,11 @@ async function detectProviders(): Promise<void> {
         rows.value[index].availability = rows.value[index].info ? 'offline' : 'unknown'
       } finally {
         processed += 1
-        if (processed % 3 === 0) {
+        // Deixa a tela redesenhar a cada ~40 ms de trabalho. Antes era a cada 3 links, o que com
+        // milhares de links gastava a maior parte do tempo esperando quadros.
+        if (performance.now() - lastYieldAt > 40) {
           await nextFrame()
+          lastYieldAt = performance.now()
         }
       }
     }
@@ -779,13 +805,26 @@ async function addAll(): Promise<void> {
   }
 }
 
+// O espaço livre de uma pasta não muda de segundo a segundo: guarda a resposta por 5 s, para milhares
+// de links com o mesmo destino não fazerem milhares de chamadas ao sistema.
+const DISK_FREE_TTL_MS = 5000
+const diskFreeCache = new Map<string, { at: number; value: Promise<{ freeBytes: number } | null> }>()
+
+function diskFreeFor(dir: string): Promise<{ freeBytes: number } | null> {
+  const hit = diskFreeCache.get(dir)
+  if (hit && Date.now() - hit.at < DISK_FREE_TTL_MS) return hit.value
+  const value = window.api.system.diskSpace(dir).catch(() => null)
+  diskFreeCache.set(dir, { at: Date.now(), value })
+  return value
+}
+
 async function applyDiskAvailability(row: CapturedRow): Promise<void> {
   const info = row.info
   if (!info || info.size <= 0) return
   const settings = currentSettings.value ?? await window.api.settings.load().catch(() => null)
   currentSettings.value = settings
   const outputDir = row.destDir || settings?.outputDir || '~/Downloads'
-  const disk = await window.api.system.diskSpace(outputDir).catch(() => null)
+  const disk = await diskFreeFor(outputDir)
   if (!disk) return
   if (info.size > disk.freeBytes) {
     // Não desmarca e não bloqueia o download — é só um aviso. O usuário pode
