@@ -117,14 +117,41 @@ func (td torDialer) Dial(_ context.Context, addr string) (net.Conn, error) {
 	return td.d.Dial("tcp", addr)
 }
 
+// SetPieceCompletionDir define a pasta (ao lado do banco do app) onde fica o
+// controle dos pedaços já baixados. Sem isso a biblioteca cria um arquivo
+// .torrent.db dentro da pasta de destino de CADA torrent, sujando a pasta de
+// downloads do usuário. Chame antes de adicionar ou restaurar torrents.
+func (e *Engine) SetPieceCompletionDir(dir string) {
+	e.completionDir = dir
+}
+
+// pieceCompletion devolve o controle de pedaços. Com completionDir configurada, abre
+// UM banco só, na primeira vez, e o compartilha entre todos os torrents. Sem ela,
+// cai no padrão da biblioteca: um banco dentro de destDir.
+func (e *Engine) pieceCompletion(destDir string) (storage.PieceCompletion, error) {
+	if e.completionDir == "" {
+		return storage.NewDefaultPieceCompletionForDir(destDir)
+	}
+	e.completionOnce.Do(func() {
+		if err := os.MkdirAll(e.completionDir, 0o755); err != nil {
+			e.completionErr = err
+			return
+		}
+		e.completion, e.completionErr = storage.NewDefaultPieceCompletionForDir(e.completionDir)
+	})
+	return e.completion, e.completionErr
+}
+
 // destStorage cria destDir e devolve o storage de arquivos com PieceCompletion
-// próprio, permitindo à biblioteca reconferir e retomar dados parciais já no
-// disco sem baixar tudo de novo.
-func destStorage(destDir string) (storage.ClientImpl, error) {
+// compartilhado (ver pieceCompletion), permitindo à biblioteca reconferir e retomar
+// dados parciais já no disco sem baixar tudo de novo. Se o controle ainda não souber
+// quais pedaços já estão prontos (por exemplo, depois da troca de lugar do banco), a
+// biblioteca reconfere os arquivos existentes: fica mais lento uma vez, e correto.
+func (e *Engine) destStorage(destDir string) (storage.ClientImpl, error) {
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return nil, err
 	}
-	completion, err := storage.NewDefaultPieceCompletionForDir(destDir)
+	completion, err := e.pieceCompletion(destDir)
 	if err != nil {
 		return nil, err
 	}

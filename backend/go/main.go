@@ -89,6 +89,8 @@ func main() {
 	// Torrents — feature exclusiva do Go (anacrolix/torrent), sem depender de
 	// nenhum cliente de torrent externo. Ver internal/providers/torrent/torrentengine.
 	torrentEngine := torrentengine.NewEngine(database)
+	// O controle dos pedaços baixados fica numa pasta do app, não na pasta de downloads.
+	torrentEngine.SetPieceCompletionDir(filepath.Join(filepath.Dir(dbPath), "torrent"))
 	torrentEngine.LoadPersisted()
 	config.SetTorrentEngine(torrentEngine)
 
