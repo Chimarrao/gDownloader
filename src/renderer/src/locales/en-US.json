@@ -231,7 +231,7 @@
   "aggregateSpeed": "Aggregate speed",
   "disksAndVolumes": "Disks and volumes",
   "diskUsed": "Used",
-  "diskQueued": "Queue (current disk)",
+  "diskQueued": "Still to write (queue)",
   "diskFreeLabel": "Free",
   "noDiskInfo": "No disk information.",
   "removableDisk": "removable",

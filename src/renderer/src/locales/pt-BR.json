@@ -224,7 +224,7 @@
   "aggregateSpeed": "Velocidade agregada",
   "disksAndVolumes": "Discos e volumes",
   "diskUsed": "Usado",
-  "diskQueued": "Fila (disco atual)",
+  "diskQueued": "Ainda vai gravar (fila)",
   "diskFreeLabel": "Livre",
   "noDiskInfo": "Sem informação de discos.",
   "removableDisk": "removível",
