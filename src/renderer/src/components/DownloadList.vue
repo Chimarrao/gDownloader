@@ -539,6 +539,15 @@
                     <i class="pi pi-play"></i>
                   </button>
                   <button
+                    v-if="actionsFor(item).canForce"
+                    class="action-btn"
+                    title="Forçar agora"
+                    aria-label="Forçar agora"
+                    @click="force(item.id)"
+                  >
+                    <i class="pi pi-bolt"></i>
+                  </button>
+                  <button
                     v-if="actionsFor(item).canOpenCaptcha"
                     class="action-btn"
                     :title="item.captchaType === 'manual' ? 'Abrir confirmação no host' : 'Resolver captcha'"
