@@ -57,15 +57,6 @@
         </button>
         <button
           class="nav-item"
-          :class="{ active: activeTab === 'logs' }"
-          data-tour="logs-tab"
-          @click="activeTab = 'logs'"
-        >
-          <i class="pi pi-list"></i>
-          <span>Logs</span>
-        </button>
-        <button
-          class="nav-item"
           :class="{ active: activeTab === 'settings' }"
           data-tour="settings-tab"
           @click="activeTab = 'settings'"
@@ -419,14 +410,6 @@
         <section v-show="activeTab === 'account'" class="panel">
           <AccountSettings />
         </section>
-
-        <section
-          v-show="activeTab === 'logs'"
-          class="panel"
-          data-tour="logs-panel"
-        >
-          <LogsView />
-        </section>
       </main>
       <footer class="status-bar">
         <span class="status-item" title="RAM usada pelo gDownloader (Electron + backend Rust + sidecar Go) / RAM total do sistema">
@@ -467,7 +450,6 @@ import DownloadList from "./components/DownloadList.vue";
 import LinkGrabber from "./components/LinkGrabber.vue";
 import AppSettings from "./components/AppSettings.vue";
 import AccountSettings from "./components/AccountSettings.vue";
-import LogsView from "./components/LogsView.vue";
 import OnboardingTour from "./components/OnboardingTour.vue";
 import Toast from "primevue/toast";
 import { useToast } from "primevue/usetoast";
@@ -480,8 +462,7 @@ type AppTab =
   | "downloads"
   | "grabber"
   | "settings"
-  | "account"
-  | "logs";
+  | "account";
 
 interface DownloadCompletePayload {
   id: string;
