@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -66,16 +67,44 @@ func (s *Service) SetLimits(maxConcurrent int, globalBytesPerSec uint64) {
 	s.schedule()
 }
 
-// pace segura a cópia para o ritmo efetivo deste download. Pode dormir.
-// Não segura o mutex da fila durante a espera.
-func (s *Service) pace(id string, started time.Time, done uint64) {
-	limit := s.effectiveBytesPerSec(id)
-	if limit == 0 || done == 0 {
+// pacer segura a cópia de UM download no ritmo efetivo dele. O teto é recalculado só a cada 500 ms
+// (calcular exige o mutex da fila e percorre todos os itens, e a cópia chama o pacer a cada bloco
+// de 32 KiB). A conta usa só os bytes baixados NESTA tentativa (`base` é o que já estava no disco):
+// antes um download retomado contava os bytes antigos como se fossem recentes e ficava parado
+// esperando "recuperar o atraso".
+type pacer struct {
+	service *Service
+	id      string
+	started time.Time
+	base    uint64
+
+	mu      sync.Mutex
+	limit   uint64
+	checked time.Time
+}
+
+// newPacer cria o pacer de um download que começou agora com `base` bytes já gravados.
+func (s *Service) newPacer(id string, started time.Time, base uint64) *pacer {
+	return &pacer{service: s, id: id, started: started, base: base}
+}
+
+// wait dorme o necessário para a média da tentativa respeitar o limite. `done` é o total gravado.
+func (p *pacer) wait(done uint64) {
+	if done <= p.base {
 		return
 	}
-	expected := float64(done) / float64(limit)
-	wait := expected - time.Since(started).Seconds()
-	if wait > 0 {
+	p.mu.Lock()
+	if time.Since(p.checked) >= 500*time.Millisecond {
+		p.limit = p.service.effectiveBytesPerSec(p.id)
+		p.checked = time.Now()
+	}
+	limit := p.limit
+	p.mu.Unlock()
+	if limit == 0 {
+		return
+	}
+	expected := float64(done-p.base) / float64(limit)
+	if wait := expected - time.Since(p.started).Seconds(); wait > 0 {
 		time.Sleep(time.Duration(wait * float64(time.Second)))
 	}
 }

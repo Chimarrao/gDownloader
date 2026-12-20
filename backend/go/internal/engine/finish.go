@@ -5,9 +5,10 @@ import (
 	"time"
 )
 
-// report atualiza bytes baixados, tamanho, taxa e ETA do item sob s.mu, marca
+// report atualiza bytes baixados, tamanho, taxa (média desta tentativa, sem contar os `base` bytes que
+// já existiam) e ETA do item sob s.mu, marca
 // last_progress_at e publica o evento progress com o package_id corrente.
-func (s *Service) report(id string, got, total uint64, started time.Time) {
+func (s *Service) report(id string, got, total uint64, started time.Time, base uint64) {
 	s.mu.Lock()
 	current := s.items[id]
 	if current == nil {
@@ -17,8 +18,9 @@ func (s *Service) report(id string, got, total uint64, started time.Time) {
 	current.BytesDownloaded = got
 	current.Size = total
 	elapsed := time.Since(started).Seconds()
-	if elapsed > 0 {
-		current.SpeedBps = uint64(float64(got) / elapsed)
+	if elapsed > 0 && got >= base {
+		// só os bytes desta tentativa: numa retomada `got` já inclui o que estava no disco
+		current.SpeedBps = uint64(float64(got-base) / elapsed)
 		if total > got && current.SpeedBps > 0 {
 			current.EtaSecs = (total - got) / current.SpeedBps
 		}

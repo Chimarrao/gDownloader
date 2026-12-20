@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gdownloader-go/internal/providers/sites"
@@ -55,38 +56,117 @@ func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL
 func runParts(ctx context.Context, database *sql.DB, client *http.Client, rawURL, dest, key string, meta probeResult, parts []sites.PartRange, headers http.Header, onProgress ProgressFunc, pace func(uint64)) error {
 	partCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	progress := newPartsProgress(ctx, database, key, rawURL, meta, dest, parts, onProgress, pace)
 	var once sync.Once
 	var partErr error
 	var group sync.WaitGroup
-	for _, part := range parts {
+	for position, part := range parts {
 		group.Add(1)
-		go func(part sites.PartRange) {
+		go func(position int, part sites.PartRange) {
 			defer group.Done()
 			err := copyPart(partCtx, client, rawURL, partFile(dest, part.Index), part, headers, func(got uint64) {
-				reportPartProgress(ctx, database, key, rawURL, meta, dest, parts, part, got, onProgress, pace)
+				progress.update(position, got)
 			})
+			// Grava o ponto final da parte (inclusive quando parou por erro ou pausa).
+			progress.flush(position)
 			if err != nil {
 				once.Do(func() {
 					partErr = err
 					cancel()
 				})
 			}
-		}(part)
+		}(position, part)
 	}
 	group.Wait()
+	progress.report()
 	return partErr
 }
 
-// reportPartProgress persiste o avanço da parte e recalcula o total somando
-// todas as partes presentes no disco antes de alimentar pace e onProgress.
-func reportPartProgress(ctx context.Context, database *sql.DB, key, rawURL string, meta probeResult, dest string, parts []sites.PartRange, part sites.PartRange, got uint64, onProgress ProgressFunc, pace func(uint64)) {
-	savePart(ctx, database, key, rawURL, meta, part, got)
-	total := sumParts(dest, parts)
-	if pace != nil {
-		pace(total)
+// Intervalos mínimos entre duas gravações no banco (por parte) e entre dois avisos de progresso.
+// Antes cada bloco de 32 KiB gerava um UPSERT no SQLite, um stat() por parte e um evento para a
+// interface: com vários downloads isso eram milhares de gravações por segundo.
+const (
+	partSaveInterval      = 2 * time.Second
+	progressEventInterval = 150 * time.Millisecond
+)
+
+// partsProgress soma o avanço das partes na memória (um contador por parte) e só toca no banco e
+// na interface de tempos em tempos.
+type partsProgress struct {
+	ctx        context.Context
+	database   *sql.DB
+	key        string
+	rawURL     string
+	meta       probeResult
+	parts      []sites.PartRange
+	onProgress ProgressFunc
+	pace       func(uint64)
+
+	got []atomic.Uint64
+
+	mu         sync.Mutex
+	lastReport time.Time
+	lastSave   []time.Time
+}
+
+// newPartsProgress parte dos bytes que cada .partN já tem no disco (um stat por parte, uma vez só).
+func newPartsProgress(ctx context.Context, database *sql.DB, key, rawURL string, meta probeResult, dest string, parts []sites.PartRange, onProgress ProgressFunc, pace func(uint64)) *partsProgress {
+	progress := &partsProgress{
+		ctx: ctx, database: database, key: key, rawURL: rawURL, meta: meta, parts: parts,
+		onProgress: onProgress, pace: pace,
+		got: make([]atomic.Uint64, len(parts)), lastSave: make([]time.Time, len(parts)),
 	}
-	if onProgress != nil {
-		onProgress(total, meta.size)
+	for position, part := range parts {
+		progress.got[position].Store(existingPartSize(partFile(dest, part.Index)))
+	}
+	return progress
+}
+
+// total soma os bytes de todas as partes, sem tocar no disco.
+func (p *partsProgress) total() uint64 {
+	var sum uint64
+	for position := range p.got {
+		sum += p.got[position].Load()
+	}
+	return sum
+}
+
+// update é chamado a cada bloco gravado de uma parte: atualiza o contador, aplica o limite de
+// velocidade e, no máximo a cada intervalo, persiste a parte e avisa a interface.
+func (p *partsProgress) update(position int, got uint64) {
+	p.got[position].Store(got)
+	total := p.total()
+	if p.pace != nil {
+		p.pace(total)
+	}
+	now := time.Now()
+	p.mu.Lock()
+	reportDue := now.Sub(p.lastReport) >= progressEventInterval
+	if reportDue {
+		p.lastReport = now
+	}
+	saveDue := now.Sub(p.lastSave[position]) >= partSaveInterval
+	if saveDue {
+		p.lastSave[position] = now
+	}
+	p.mu.Unlock()
+	if saveDue {
+		savePart(p.ctx, p.database, p.key, p.rawURL, p.meta, p.parts[position], got)
+	}
+	if reportDue && p.onProgress != nil {
+		p.onProgress(total, p.meta.size)
+	}
+}
+
+// flush grava no banco o valor atual da parte (usado quando a parte termina ou para).
+func (p *partsProgress) flush(position int) {
+	savePart(p.ctx, p.database, p.key, p.rawURL, p.meta, p.parts[position], p.got[position].Load())
+}
+
+// report avisa a interface do total atual, sem esperar o intervalo.
+func (p *partsProgress) report() {
+	if p.onProgress != nil {
+		p.onProgress(p.total(), p.meta.size)
 	}
 }
 

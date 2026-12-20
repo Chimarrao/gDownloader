@@ -189,11 +189,12 @@ func (s *Service) run(id string) {
 		return
 	}
 	started := time.Now()
+	// `base` = bytes que já estavam no disco ao começar esta tentativa (retomada): velocidade, ETA
+	// e limite de banda só contam o que foi baixado agora.
+	base := snapshot.BytesDownloaded
+	pacer := s.newPacer(id, started, base)
 	done, err := transfer(ctx, s.db, client, planned.fetchURL, snapshot.DestPath, snapshot.ParallelParts, planned.header, func(got, total uint64) {
-		s.pace(id, started, got)
-		s.report(id, got, total, started)
-	}, func(got uint64) {
-		s.pace(id, started, got)
-	})
+		s.report(id, got, total, started, base)
+	}, pacer.wait)
 	s.finish(id, done, ctx, err)
 }
