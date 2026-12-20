@@ -118,7 +118,7 @@
             <span>{{ t("disksAndVolumes") }}</span>
             <button
               class="disks-popover-close"
-              @click="disksPopoverOpen = false"
+              @click="closeDisksPopover"
             >
               <i class="pi pi-times"></i>
             </button>
@@ -618,7 +618,7 @@ onUnmounted(() => {
   if (torPulseTimer) clearInterval(torPulseTimer);
   if (diskTicker) clearInterval(diskTicker);
   if (systemMetricsTicker) clearInterval(systemMetricsTicker);
-  if (disksPollTimer) clearInterval(disksPollTimer);
+  closeDisksPopover();
   disposeClipboardDetected?.();
   disposeToastComplete?.();
   disposeToastStatus?.();
@@ -814,21 +814,43 @@ function diskPercent(part: number, total: number): number {
 
 let disksPollTimer: ReturnType<typeof setInterval> | null = null;
 async function toggleDisksPopover(): Promise<void> {
-  disksPopoverOpen.value = !disksPopoverOpen.value;
   if (disksPopoverOpen.value) {
-    allDisks.value = await window.api.getAllDisks().catch(() => []);
-    // Atualiza o I/O ao vivo (leitura/escrita por disco) enquanto o painel está aberto.
-    if (disksPollTimer) clearInterval(disksPollTimer);
-    disksPollTimer = setInterval(async () => {
-      if (!disksPopoverOpen.value) return;
-      allDisks.value = await window.api
-        .getAllDisks()
-        .catch(() => allDisks.value);
-    }, 1500);
-  } else if (disksPollTimer) {
+    closeDisksPopover();
+    return;
+  }
+  disksPopoverOpen.value = true;
+  // Clique fora do painel ou Esc fecham (antes só o X fechava).
+  document.addEventListener("pointerdown", onDisksOutsidePointer, true);
+  document.addEventListener("keydown", onDisksEscape);
+  allDisks.value = await window.api.getAllDisks().catch(() => []);
+  // Atualiza o I/O ao vivo (leitura/escrita por disco) enquanto o painel está aberto.
+  if (disksPollTimer) clearInterval(disksPollTimer);
+  disksPollTimer = setInterval(async () => {
+    if (!disksPopoverOpen.value) return;
+    allDisks.value = await window.api.getAllDisks().catch(() => allDisks.value);
+  }, 1500);
+}
+
+/** Fecha o painel de discos, para a atualização ao vivo e solta os ouvintes de clique/Esc. */
+function closeDisksPopover(): void {
+  disksPopoverOpen.value = false;
+  if (disksPollTimer) {
     clearInterval(disksPollTimer);
     disksPollTimer = null;
   }
+  document.removeEventListener("pointerdown", onDisksOutsidePointer, true);
+  document.removeEventListener("keydown", onDisksEscape);
+}
+
+function onDisksOutsidePointer(event: PointerEvent): void {
+  const target = event.target as Element | null;
+  // O botão do widget já alterna sozinho (toggleDisksPopover); só o resto da tela fecha aqui.
+  if (target?.closest(".sidebar-disks-popover, .sidebar-disk")) return;
+  closeDisksPopover();
+}
+
+function onDisksEscape(event: KeyboardEvent): void {
+  if (event.key === "Escape") closeDisksPopover();
 }
 
 const diskUsedPercent = computed(() =>
