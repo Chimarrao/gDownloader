@@ -32,7 +32,7 @@ export const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
  * @param {number} [options.port]  porta do depurador do Chromium
  * @param {Record<string,string>} [options.env]  variáveis de ambiente extras
  */
-export async function launchApp({ root = '/tmp/gdl-ui', port = 9333, env = {} } = {}) {
+export async function launchApp({ root = `/tmp/gdl-ui-${Date.now()}`, port = 9333, env = {} } = {}) {
   mkdirSync(join(root, 'backend', 'database'), { recursive: true })
   mkdirSync(join(root, 'ud'), { recursive: true })
   mkdirSync(join(root, 'shots'), { recursive: true })
@@ -84,6 +84,40 @@ export async function launchApp({ root = '/tmp/gdl-ui', port = 9333, env = {} } 
     async metrics() {
       const { metrics } = await cdp.send('Performance.getMetrics')
       return Object.fromEntries(metrics.map((m) => [m.name, m.value]))
+    },
+    /**
+     * Perfila a CPU da página por `ms` milissegundos e devolve as funções que mais gastaram tempo
+     * (tempo PRÓPRIO) e, no fim, as cadeias de chamadores da mais cara. Para nomes legíveis compile
+     * com `electron-vite build --minify false` (ver electron.vite.profile.config.ts).
+     */
+    async profile(ms, top = 20) {
+      await cdp.send('Profiler.enable')
+      await cdp.send('Profiler.setSamplingInterval', { interval: 500 })
+      await cdp.send('Profiler.start')
+      await sleep(ms)
+      const { profile } = await cdp.send('Profiler.stop')
+      const byId = new Map(profile.nodes.map((n) => [n.id, n]))
+      const keyOf = (id) => { const f = byId.get(id).callFrame; return `${f.functionName || '(anônima)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}` }
+      const self = new Map()
+      profile.samples.forEach((id, i) => self.set(keyOf(id), (self.get(keyOf(id)) ?? 0) + (profile.timeDeltas[i] ?? 0)))
+      const total = [...self.values()].reduce((a, b) => a + b, 0)
+      const sorted = [...self].sort((a, b) => b[1] - a[1])
+      const lines = sorted.slice(0, top).map(([name, us]) => `${((us / total) * 100).toFixed(1).padStart(5)}%  ${(us / 1000).toFixed(0).padStart(6)}ms  ${name}`)
+      const parent = new Map()
+      for (const node of profile.nodes) for (const child of node.children ?? []) parent.set(child, node.id)
+      const chains = new Map()
+      profile.samples.forEach((id, i) => {
+        if (keyOf(id) !== sorted[0]?.[0]) return
+        const chain = []
+        for (let cur = parent.get(id); cur !== undefined && chain.length < 5; cur = parent.get(cur)) {
+          if (byId.get(cur).callFrame.functionName) chain.push(keyOf(cur))
+        }
+        const key = chain.join('  <-  ')
+        chains.set(key, (chains.get(key) ?? 0) + (profile.timeDeltas[i] ?? 0))
+      })
+      lines.push('', `chamadores de "${sorted[0]?.[0]}":`)
+      for (const [chain, us] of [...chains].sort((a, b) => b[1] - a[1]).slice(0, 6)) lines.push(`  ${(us / 1000).toFixed(0).padStart(6)}ms  ${chain}`)
+      return lines
     },
     /** Encerra o app com SIGTERM (ele mata Rust e Go junto) e espera sair. */
     async stop() {

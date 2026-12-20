@@ -1,0 +1,43 @@
+// Reproduz "muitos downloads na fila": sobe um servidor local que entrega arquivos grandes devagar,
+// coloca N downloads pela API e mede a CPU da interface (e perfila, se PROFILE_MS vier).
+//   node tools/ui/stress-queue.mjs [N=40] [segundos=20]
+import http from 'node:http'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { launchApp, sleep } from './harness.mjs'
+
+const N = Number(process.argv[2] ?? 40)
+const SECONDS = Number(process.argv[3] ?? 20)
+
+const server = http.createServer((req, res) => {
+  // arquivo de 1 GiB, ~4 MiB/s por conexão, sem suporte a Range (fluxo único)
+  res.writeHead(200, { 'Content-Length': String(1 << 30), 'Content-Type': 'application/octet-stream' })
+  const chunk = Buffer.alloc(64 * 1024, 7)
+  const timer = setInterval(() => res.write(chunk), 16)
+  res.on('close', () => clearInterval(timer))
+})
+await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+const base = `http://127.0.0.1:${server.address().port}`
+
+const app = await launchApp({ port: 9355 })
+try {
+  await sleep(6000)
+  const port = readFileSync(join(app.root, 'backend', 'database', 'api-port'), 'utf8').trim()
+  const dest = join(app.root, 'dl')
+  for (let i = 0; i < N; i++) {
+    await fetch(`http://127.0.0.1:${port}/downloads`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: `${base}/serie-s01e${String(i).padStart(2, '0')}.mkv`, dest_dir: dest }),
+    })
+  }
+  await sleep(8000)
+  const a = await app.metrics(); const t0 = Date.now()
+  await sleep(SECONDS * 1000)
+  const b = await app.metrics()
+  const secs = (Date.now() - t0) / 1000
+  console.log(`N=${N}  CPU da interface: ${((b.TaskDuration - a.TaskDuration) / secs).toFixed(2)} núcleo(s)  nós DOM: ${b.Nodes}  JS heap: ${(b.JSHeapUsedSize / 1e6).toFixed(0)} MB`)
+  if (process.env.PROFILE_MS) console.log((await app.profile(Number(process.env.PROFILE_MS), 14)).join('\n'))
+} finally {
+  await app.stop()
+  server.close()
+}
