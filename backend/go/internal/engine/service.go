@@ -193,7 +193,7 @@ func (s *Service) run(id string) {
 	// e limite de banda só contam o que foi baixado agora.
 	base := snapshot.BytesDownloaded
 	pacer := s.newPacer(id, started, base)
-	done, err := transfer(ctx, s.db, client, planned.fetchURL, snapshot.DestPath, snapshot.ParallelParts, planned.header, func(got, total uint64) {
+	done, err := transfer(ctx, s.db, client, planned.fetchURL, snapshot.DestPath, effectiveParts(snapshot.DestPath, snapshot.ParallelParts), planned.header, func(got, total uint64) {
 		s.report(id, got, total, started, base)
 	}, pacer.wait)
 	s.finish(id, done, ctx, err)

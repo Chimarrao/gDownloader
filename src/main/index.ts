@@ -2807,11 +2807,14 @@ app.whenReady().then(async () => {
           win.webContents.send("turnstile:progress", e);
         }
       });
-      void turnstileService
-        .ensureAllReady(true)
-        .catch((err) => {
+      // Instalar/atualizar os solvers (Python, pip, navegadores) é pesado em CPU, disco e rede. Espera
+      // 2 minutos depois de abrir, para não competir com os downloads que retomam na partida.
+      const solverService = turnstileService;
+      setTimeout(() => {
+        void solverService.ensureAllReady(true).catch((err) => {
           logMain("turnstile", "Falha ao garantir solvers prontos", err);
         });
+      }, 120_000);
     }
     await loadPublicSettings();
     await loadSecureSettings();

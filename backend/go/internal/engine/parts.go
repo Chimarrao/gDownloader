@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"fmt"
@@ -190,7 +191,14 @@ func copyPart(ctx context.Context, client *http.Client, rawURL, path string, par
 		return err
 	}
 	defer file.Close()
-	return copyPartBody(file, resp.Body, part.Index, already, onChunk)
+	// Grava em blocos grandes (menos chamadas ao disco) e descarrega tudo ao terminar, pausar ou falhar,
+	// para a retomada continuar do tamanho real do arquivo.
+	buffered := bufio.NewWriterSize(file, writeBufferSize)
+	copyErr := copyPartBody(buffered, resp.Body, part.Index, already, onChunk)
+	if flushErr := buffered.Flush(); copyErr == nil && flushErr != nil {
+		copyErr = fmt.Errorf("gravar parte %d: %w", part.Index, flushErr)
+	}
+	return copyErr
 }
 
 // existingPartSize devolve o tamanho de um arquivo de parte regular já no
@@ -247,7 +255,7 @@ func openPartFile(path string, index int, already uint64) (*os.File, error) {
 // somando os bytes aos já existentes e chamando onChunk a cada bloco escrito;
 // erros de gravação e leitura citam o índice da parte.
 func copyPartBody(dst io.Writer, body io.Reader, index int, initial uint64, onChunk func(uint64)) error {
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, 128*1024)
 	got := initial
 	for {
 		n, readErr := body.Read(buf)

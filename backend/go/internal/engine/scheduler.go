@@ -74,10 +74,14 @@ func (s *Service) selectPendingLocked() []string {
 		created  uint64
 	}
 	activeByProvider := map[string]int{}
+	writersByVolume := map[string]int{}
 	var pending []candidate
 	for _, item := range s.items {
 		if item.Status == "downloading" || item.Status == "verifying" {
 			activeByProvider[item.Provider]++
+			if vol := volumeFor(item.DestPath); vol.external {
+				writersByVolume[vol.key]++
+			}
 		}
 		if !canStart(item) || s.running[item.ID] {
 			continue
@@ -100,12 +104,19 @@ func (s *Service) selectPendingLocked() []string {
 		}
 		return pending[i].created < pending[j].created
 	})
-	if len(pending) > slots {
-		pending = pending[:slots]
-	}
-	ids := make([]string, len(pending))
-	for i, item := range pending {
-		ids[i] = item.id
+	// Respeita o limite de gravações simultâneas por volume externo (ver volumes.go).
+	ids := make([]string, 0, slots)
+	for _, candidate := range pending {
+		if len(ids) >= slots {
+			break
+		}
+		if vol := volumeFor(s.items[candidate.id].DestPath); vol.external {
+			if writersByVolume[vol.key] >= externalMaxWriters {
+				continue
+			}
+			writersByVolume[vol.key]++
+		}
+		ids = append(ids, candidate.id)
 	}
 	return ids
 }
@@ -138,6 +149,10 @@ func (s *Service) claimLocked(id string) (bool, Item, bool) {
 		return false, *item, true
 	}
 	if !bypass && s.activeCountLocked() >= s.maxActive {
+		item.Status = "pending"
+		return false, *item, true
+	}
+	if !bypass && s.externalWritersFullLocked(item) {
 		item.Status = "pending"
 		return false, *item, true
 	}
@@ -175,4 +190,20 @@ func canStart(item *Item) bool {
 		return false
 	}
 	return item.RetryAt == nil || *item.RetryAt <= nowUnix()
+}
+
+// externalWritersFullLocked diz se o volume externo deste item já está com o máximo de downloads
+// gravando (ver volumes.go). Disco interno nunca enche. Precisa de s.mu preso.
+func (s *Service) externalWritersFullLocked(item *Item) bool {
+	vol := volumeFor(item.DestPath)
+	if !vol.external {
+		return false
+	}
+	writers := 0
+	for _, other := range s.items {
+		if other.ID != item.ID && (other.Status == "downloading" || other.Status == "verifying") && volumeFor(other.DestPath) == vol {
+			writers++
+		}
+	}
+	return writers >= externalMaxWriters
 }

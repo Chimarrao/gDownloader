@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -126,13 +127,22 @@ func fetchTotal(resp *http.Response, already uint64) uint64 {
 // e reportando progresso no máximo a cada 100 ms; erros preservam a mensagem
 // de gravação/leitura usada pelo retry.
 func copyFetchBody(file *os.File, body io.Reader, dest string, done, total uint64, onProgress ProgressFunc, pace func(uint64)) (uint64, error) {
-	buf := make([]byte, 32*1024)
+	// Gravação em blocos grandes (ver volumes.go): o buffer é descarregado ao sair, por qualquer caminho,
+	// para a retomada continuar do tamanho real do arquivo.
+	out := bufio.NewWriterSize(file, writeBufferSize)
+	finish := func(count uint64, err error) (uint64, error) {
+		if flushErr := out.Flush(); flushErr != nil && err == nil {
+			err = fmt.Errorf("gravar %s: %w", dest, flushErr)
+		}
+		return count, err
+	}
+	buf := make([]byte, 128*1024)
 	lastReport := time.Now()
 	for {
 		n, readErr := body.Read(buf)
 		if n > 0 {
-			if _, err := file.Write(buf[:n]); err != nil {
-				return done, fmt.Errorf("gravar %s: %w", dest, err)
+			if _, err := out.Write(buf[:n]); err != nil {
+				return finish(done, fmt.Errorf("gravar %s: %w", dest, err))
 			}
 			done += uint64(n)
 			if pace != nil {
@@ -144,10 +154,10 @@ func copyFetchBody(file *os.File, body io.Reader, dest string, done, total uint6
 			}
 		}
 		if readErr == io.EOF {
-			return done, nil
+			return finish(done, nil)
 		}
 		if readErr != nil {
-			return done, fmt.Errorf("ler corpo: %w", readErr)
+			return finish(done, fmt.Errorf("ler corpo: %w", readErr))
 		}
 	}
 }
