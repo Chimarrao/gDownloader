@@ -2105,6 +2105,12 @@ function applyDisplaySettings(settings: {
   }
 }
 
+// Chegaram downloads novos e/ou pacotes (ex.: o Capturador agrupou uma temporada): relê os dois.
+function onQueueChanged(): void {
+  void refreshPackages()
+  void hydrate()
+}
+
 function onSettingsUpdated(event: Event): void {
   applyDisplaySettings((event as CustomEvent).detail)
 }
@@ -2546,6 +2552,7 @@ onMounted(async () => {
   window.addEventListener('blur', closeContextMenu)
   window.addEventListener('keydown', onQueuePanelHotkey)
   window.addEventListener('gdownloader-settings-updated', onSettingsUpdated)
+  window.addEventListener('gdownloader-queue-changed', onQueueChanged)
   retryTimer = window.setInterval(() => {
     nowTick.value = Date.now()
     if (++sortTickCounter >= 5) {
@@ -2954,6 +2961,7 @@ onUnmounted(() => {
   window.removeEventListener('mousemove', onMarqueeMove)
   window.removeEventListener('mouseup', endMarquee)
   window.removeEventListener('gdownloader-settings-updated', onSettingsUpdated)
+  window.removeEventListener('gdownloader-queue-changed', onQueueChanged)
   for (const unsub of unsubs) unsub()
 })
 

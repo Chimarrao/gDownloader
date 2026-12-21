@@ -801,6 +801,9 @@ async function addAll(): Promise<void> {
   // antigo ficava preso pra sempre).
   emit('adding-urls', 0)
   if (addedCount > 0) {
+    // A lista de downloads busca de novo a fila e os pacotes: os grupos criados acima só existem no
+    // servidor, e os eventos de progresso não carregam o pacote.
+    window.dispatchEvent(new Event('gdownloader-queue-changed'))
     clear()
   }
 }

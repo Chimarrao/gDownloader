@@ -197,12 +197,18 @@ func main() {
 		}
 	}).Methods("GET", "POST")
 	r.HandleFunc("/packages/{id}", func(w http.ResponseWriter, req *http.Request) {
+		// As rotas de pacote gravam no banco; o motor guarda uma cópia na memória, então ele é avisado
+		// também (senão a lista só mostra o grupo certo depois de reiniciar o app).
+		gateway.ReleasePackage(mux.Vars(req)["id"])
 		packages.DeletePackage(w, req, database)
 	}).Methods("DELETE")
 	r.HandleFunc("/packages/{package_id}/assign/{download_id}", func(w http.ResponseWriter, req *http.Request) {
+		vars := mux.Vars(req)
+		gateway.SyncPackage(vars["download_id"], vars["package_id"])
 		packages.AssignDownloadToPackage(w, req, database)
 	}).Methods("POST")
 	r.HandleFunc("/packages/unassign/{download_id}", func(w http.ResponseWriter, req *http.Request) {
+		gateway.SyncPackage(mux.Vars(req)["download_id"], "")
 		packages.UnassignDownloadFromPackage(w, req, database)
 	}).Methods("DELETE")
 

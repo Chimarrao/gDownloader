@@ -189,3 +189,33 @@ func lowerASCII(value string) string {
 	}
 	return string(buf)
 }
+
+// SyncPackage espelha na memória do motor o pacote de um download. As rotas /packages gravam
+// package_id só no banco; sem este espelho, a lista (GET /downloads) continuava sem o grupo até
+// reiniciar o app. packageID vazio tira o item do pacote. Não grava no banco: quem chama já gravou.
+func (s *Service) SyncPackage(id, packageID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item := s.items[id]
+	if item == nil {
+		return
+	}
+	if packageID == "" {
+		item.PackageID = nil
+		return
+	}
+	value := packageID
+	item.PackageID = &value
+}
+
+// ReleasePackage solta da memória todos os itens de um pacote apagado (o banco já foi atualizado
+// por db.DeletePackage); eles continuam na fila, sem grupo.
+func (s *Service) ReleasePackage(packageID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, item := range s.items {
+		if item.PackageID != nil && *item.PackageID == packageID {
+			item.PackageID = nil
+		}
+	}
+}

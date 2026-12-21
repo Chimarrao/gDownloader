@@ -652,6 +652,22 @@ func (f *Front) EnableEngine(router *mux.Router, database *sql.DB, providerList 
 	return true
 }
 
+// SyncPackage avisa o motor de que um download entrou (ou saiu, com packageID vazio) de um pacote.
+// As rotas /packages só gravam no banco; sem este aviso a lista do motor ficava desatualizada
+// até reiniciar. Sem motor, não faz nada (o Rust lê o pacote do banco).
+func (f *Front) SyncPackage(downloadID, packageID string) {
+	if f.motor != nil {
+		f.motor.SyncPackage(downloadID, packageID)
+	}
+}
+
+// ReleasePackage avisa o motor de que um pacote foi apagado: os itens dele ficam sem grupo.
+func (f *Front) ReleasePackage(packageID string) {
+	if f.motor != nil {
+		f.motor.ReleasePackage(packageID)
+	}
+}
+
 // ApplyLimits repassa o teto de downloads e a banda total ao motor, quando
 // ele está ligado. Sem motor, não faz nada: o Rust continua dono da fila.
 // globalBytesPerSec 0 não limita a banda.

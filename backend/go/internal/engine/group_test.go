@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestChaveDeGrupoIgnoraFragmentoDaPasta(t *testing.T) {
 	a := sourceGroupKey("Mega", "https://mega.nz/folder/bGAXWLaB#svA6IqCjC_SWjQbnDn8hlA")
@@ -65,4 +68,40 @@ func TestDoisDownloadsDaMesmaPastaEntramNoPacote(t *testing.T) {
 	if name != "video.bin" {
 		t.Fatalf("nome do pacote: %s", name)
 	}
+}
+
+// As rotas /packages gravam só no banco; o motor precisa espelhar o pacote na memória, senão
+// GET /downloads mostra o item sem grupo até reiniciar o app.
+func TestSyncPackageEReleasePackageAtualizamAMemoria(t *testing.T) {
+	service := New(openEngineDB(t), 1)
+	service.PauseAll()
+	name := "ep.bin"
+	item, err := service.Add(context.Background(), AddRequest{URL: "http://127.0.0.1:1/ep.bin", DestDir: t.TempDir(), Filename: &name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SyncPackage(item.ID, "pkg-1")
+	if got := listed(service, item.ID); got == nil || got.PackageID == nil || *got.PackageID != "pkg-1" {
+		t.Fatalf("pacote não foi espelhado: %+v", got)
+	}
+	service.ReleasePackage("pkg-1")
+	if got := listed(service, item.ID); got == nil || got.PackageID != nil {
+		t.Fatalf("pacote deveria ter sido solto: %+v", got)
+	}
+	service.SyncPackage(item.ID, "pkg-2")
+	service.SyncPackage(item.ID, "")
+	if got := listed(service, item.ID); got == nil || got.PackageID != nil {
+		t.Fatalf("pacote vazio deveria soltar: %+v", got)
+	}
+}
+
+// listed devolve o item como GET /downloads o mostraria (a lista em memória do motor).
+func listed(service *Service, id string) *Item {
+	for _, item := range service.List() {
+		if item.ID == id {
+			copy := item
+			return &copy
+		}
+	}
+	return nil
 }
