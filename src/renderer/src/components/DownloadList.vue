@@ -3061,6 +3061,26 @@ function mergeHydratedDownload(existing: DownloadItem, fresh: DownloadItem): Dow
 }
 
 // ── Data methods ───────────────────────────────────────────
+// Copia para `target` só os campos que mudaram de verdade. Antes o Object.assign regravava tudo a
+// cada atualização, e campos como `children` (listas novas a cada leitura) faziam a linha inteira
+// ser redesenhada mesmo sem nenhuma mudança — parte do "pisca" da lista.
+function sameValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (typeof left !== 'object' || typeof right !== 'object' || left === null || right === null) return false
+  try {
+    return JSON.stringify(left) === JSON.stringify(right)
+  } catch {
+    return false
+  }
+}
+
+function assignChanged<T extends object>(target: T, patch: Partial<T>): void {
+  const record = target as Record<string, unknown>
+  for (const [key, value] of Object.entries(patch)) {
+    if (!sameValue(record[key], value)) record[key] = value
+  }
+}
+
 async function hydrate(): Promise<void> {
   if (hydrateInFlight) {
     hydrateQueued = true
@@ -3078,11 +3098,16 @@ async function hydrate(): Promise<void> {
       }
     }
 
+    // Um mapa id → posição, montado uma vez. Antes cada item novo varria a lista inteira
+    // (findIndex), o que com centenas de downloads era O(N²) lendo proxies reativos.
+    const positionById = new Map<string, number>()
+    items.value.forEach((item, position) => positionById.set(item.id, position))
     for (const freshItem of fresh) {
-      const idx = items.value.findIndex((i) => i.id === freshItem.id)
-      if (idx >= 0) {
-        Object.assign(items.value[idx], mergeHydratedDownload(items.value[idx], freshItem))
+      const idx = positionById.get(freshItem.id)
+      if (idx !== undefined) {
+        assignChanged(items.value[idx], mergeHydratedDownload(items.value[idx], freshItem))
       } else {
+        positionById.set(freshItem.id, items.value.length)
         items.value.push(freshItem)
       }
     }
@@ -3133,11 +3158,14 @@ async function hydrateTorrents(): Promise<void> {
   }
 
   let changed = false
+  const torrentPositions = new Map<string, number>()
+  if (fresh.length > 0) items.value.forEach((entry, position) => torrentPositions.set(entry.id, position))
   for (const item of fresh) {
-    const idx = items.value.findIndex((entry) => entry.id === item.id)
-    if (idx >= 0) {
-      Object.assign(items.value[idx], item)
+    const idx = torrentPositions.get(item.id)
+    if (idx !== undefined) {
+      assignChanged(items.value[idx], item)
     } else {
+      torrentPositions.set(item.id, items.value.length)
       items.value.push(item)
       changed = true
     }
