@@ -18,7 +18,9 @@ func (s *Service) report(id string, got, total uint64, started time.Time, base u
 	current.BytesDownloaded = got
 	current.Size = total
 	elapsed := time.Since(started).Seconds()
-	if elapsed > 0 && got >= base {
+	// Só calcula a velocidade depois de 1 s de tentativa: com poucos milissegundos decorridos a conta
+	// dá picos absurdos (ex.: 886 MB/s num HD USB).
+	if elapsed >= 1 && got >= base {
 		// só os bytes desta tentativa: numa retomada `got` já inclui o que estava no disco
 		current.SpeedBps = uint64(float64(got-base) / elapsed)
 		if total > got && current.SpeedBps > 0 {
@@ -118,4 +120,23 @@ func finishStatus(current *Item, ctx context.Context, err error) (*Event, bool, 
 	current.ErrorKind = nil
 	event := newComplete(current.ID, current.DestPath)
 	return &event, true, 0
+}
+
+// markReading põe o download no estado "verifying" (a interface mostra "Lendo") enquanto o motor
+// lê o disco: junção das partes ou verificação do arquivo. Sem isso o item parecia parado em
+// "baixando" com a barra cheia e velocidade zero.
+func (s *Service) markReading(id string) {
+	s.mu.Lock()
+	current := s.items[id]
+	if current == nil || current.Status != "downloading" {
+		s.mu.Unlock()
+		return
+	}
+	current.Status = "verifying"
+	current.SpeedBps = 0
+	current.EtaSecs = 0
+	snapshot := *current
+	s.mu.Unlock()
+	_ = Save(context.Background(), s.db, snapshot)
+	s.publish(newStatus(id, "verifying"))
 }

@@ -746,7 +746,7 @@
               <template v-if="item.status === 'verifying'">
                 <span class="meta-chip meta-verifying">
                   <i class="pi" :class="item.expectedHash ? 'pi-shield' : 'pi-cog'"></i>
-                  {{ item.expectedHash ? `Verificando ${item.expectedHash.algorithm.toUpperCase()}` : 'Juntando partes…' }}
+                  {{ item.expectedHash ? `Verificando ${item.expectedHash.algorithm.toUpperCase()}` : 'Lendo do disco · juntando partes…' }}
                 </span>
               </template>
 
@@ -4142,6 +4142,10 @@ function statusTextValue(item: DownloadItem): string {
   if (item.status === DownloadStatusEnum.Downloading && stageLabels.value[item.id]) {
     return stageLabels.value[item.id]
   }
+  // "Lendo": o motor está lendo o arquivo do disco (junção das partes), não baixando nem checando hash.
+  if (item.status === DownloadStatusEnum.Verifying && !item.expectedHash) {
+    return t('statusReading')
+  }
   return t(statusTextKey(item, nowTick.value) as Parameters<typeof t>[0])
 }
 
@@ -6530,6 +6534,14 @@ button.meta-path {
   .table-status-cell .status-badge,
   .table-percent {
     display: none;
+  }
+
+  /* Modo compacto: a barra volta a ser uma faixa fina de largura total (a regra da tabela larga
+     dava flex-grow a ela, e numa coluna virava um círculo enorme no meio da linha). */
+  .table-status-cell .progress-track {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
   }
 
   .item-meta {

@@ -66,3 +66,19 @@ func TestPartsProgressNaoGravaACadaBloco(t *testing.T) {
 		t.Fatalf("total = %d", progress.total())
 	}
 }
+
+// Com menos de 1 s de tentativa a velocidade fica em 0: a conta com poucos milissegundos dava picos
+// absurdos (886 MB/s num HD USB).
+func TestReportNaoCalculaVelocidadeNoPrimeiroSegundo(t *testing.T) {
+	service := New(openEngineDB(t), 1)
+	service.mu.Lock()
+	service.items["x"] = &Item{ID: "x", Status: "downloading"}
+	service.mu.Unlock()
+	service.report("x", 50*1024*1024, 100*1024*1024, time.Now().Add(-50*time.Millisecond), 0)
+	service.mu.Lock()
+	speed := service.items["x"].SpeedBps
+	service.mu.Unlock()
+	if speed != 0 {
+		t.Fatalf("velocidade = %d no primeiro segundo, esperado 0", speed)
+	}
+}

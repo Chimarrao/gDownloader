@@ -17,7 +17,7 @@ import (
 // transfer baixa a URL para dest. Com mais de uma parte e servidor que aceita
 // Range, grava dest.part0, dest.part1... e junta no final. Sem Range, usa um
 // fluxo só. Os nomes batem com o Rust para um parcial poder ser retomado.
-func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL, dest string, partCount uint32, headers http.Header, onProgress ProgressFunc, pace func(uint64)) (uint64, error) {
+func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL, dest string, partCount uint32, headers http.Header, onProgress ProgressFunc, pace func(uint64), onMerge func()) (uint64, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 0}
 	}
@@ -39,6 +39,11 @@ func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL
 	paths := make([]string, len(parts))
 	for i, part := range parts {
 		paths[i] = partFile(dest, part.Index)
+	}
+	// Juntar as partes lê e regrava o arquivo inteiro: avisa que o download está LENDO do disco
+	// (status "Lendo"), em vez de parecer parado em 100% "Conectando".
+	if onMerge != nil {
+		onMerge()
 	}
 	if err := sites.MergePartsInto(dest, paths, meta.size); err != nil {
 		return sumParts(dest, parts), fmt.Errorf("juntar partes de %s: %w", dest, err)
@@ -247,6 +252,20 @@ func clearParts(ctx context.Context, database *sql.DB, key string) {
 
 // sumParts soma os tamanhos dos arquivos .partN existentes no disco e ignora
 // partes ainda ausentes ou diretórios, devolvendo o total já baixado.
+// bytesOnDisk soma o que o disco já tem deste destino: as partes (.partN) e/ou o arquivo parcial
+// de fluxo único. É o ponto de partida real de uma tentativa (retomada): a velocidade e o limite de
+// banda só contam o que passa disso.
+func bytesOnDisk(dest string) uint64 {
+	var total uint64
+	for index := 0; index < maxPartScan; index++ {
+		total += existingPartSize(partFile(dest, index))
+	}
+	if info, err := os.Stat(dest); err == nil && !info.IsDir() && uint64(info.Size()) > total {
+		total = uint64(info.Size())
+	}
+	return total
+}
+
 func sumParts(dest string, parts []sites.PartRange) uint64 {
 	var total uint64
 	for _, part := range parts {

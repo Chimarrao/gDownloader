@@ -22,6 +22,8 @@ import (
 const (
 	externalMaxWriters = 2
 	externalPartCount  = 1
+	// maxPartScan é até que índice de .partN se procura no disco (o app usa no máximo 16 partes).
+	maxPartScan = 64
 	// writeBufferSize junta as gravações em blocos grandes antes de ir ao disco: muito menos
 	// chamadas ao sistema de arquivos (o que mais pesa no exFAT do macOS e em disco USB).
 	writeBufferSize = 4 << 20
@@ -87,7 +89,7 @@ func effectiveParts(dest string, requested uint32) uint32 {
 
 // hasPartFiles diz se já há algum arquivo .partN deste destino no disco.
 func hasPartFiles(dest string) bool {
-	for index := 0; index < 64; index++ {
+	for index := 0; index < maxPartScan; index++ {
 		if existingPartSize(partFile(dest, index)) > 0 {
 			return true
 		}

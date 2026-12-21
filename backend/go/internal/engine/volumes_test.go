@@ -119,3 +119,48 @@ func TestBufferedFileDescarregaPorTempo(t *testing.T) {
 		t.Fatalf("o buffer deveria ter sido descarregado por tempo; arquivo com %d bytes", info.Size())
 	}
 }
+
+// O ponto de partida de uma retomada é o que está no DISCO (partes e/ou arquivo parcial), não o valor
+// defasado do banco: senão a velocidade da retomada aparece inflada (200 MB/s falsos).
+func TestBytesOnDiskSomaPartesEArquivoParcial(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "serie.mkv")
+	if got := bytesOnDisk(dest); got != 0 {
+		t.Fatalf("sem nada no disco: %d", got)
+	}
+	for index, size := range []int{100, 250, 40} {
+		if err := os.WriteFile(partFile(dest, index), make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := bytesOnDisk(dest); got != 390 {
+		t.Fatalf("três partes: %d, esperado 390", got)
+	}
+	if err := os.WriteFile(dest, make([]byte, 1000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := bytesOnDisk(dest); got != 1000 {
+		t.Fatalf("arquivo parcial maior que as partes: %d, esperado 1000", got)
+	}
+}
+
+// Durante a junção das partes o item aparece como "verifying" (Lendo), sem velocidade.
+func TestMarkReadingMudaOStatusParaLendo(t *testing.T) {
+	service := New(openEngineDB(t), 1)
+	service.PauseAll()
+	service.mu.Lock()
+	service.items["x"] = &Item{ID: "x", Status: "downloading", SpeedBps: 5000, EtaSecs: 9, DestPath: filepath.Join(t.TempDir(), "x.bin")}
+	service.mu.Unlock()
+	service.markReading("x")
+	got := listed(service, "x")
+	if got == nil || got.Status != "verifying" || got.SpeedBps != 0 || got.EtaSecs != 0 {
+		t.Fatalf("estado após markReading: %+v", got)
+	}
+	// só quem está baixando entra em "lendo"
+	service.mu.Lock()
+	service.items["y"] = &Item{ID: "y", Status: "paused", DestPath: filepath.Join(t.TempDir(), "y.bin")}
+	service.mu.Unlock()
+	service.markReading("y")
+	if other := listed(service, "y"); other == nil || other.Status != "paused" {
+		t.Fatalf("item pausado não pode virar lendo: %+v", other)
+	}
+}

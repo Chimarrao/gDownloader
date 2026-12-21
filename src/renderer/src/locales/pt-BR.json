@@ -234,6 +234,7 @@
   "statusPending": "Na fila",
   "statusDownloading": "Baixando",
   "statusVerifying": "Verificando",
+  "statusReading": "Lendo",
   "statusComplete": "Concluído",
   "statusCorrupted": "Corrompido",
   "statusError": "Erro",

@@ -189,12 +189,14 @@ func (s *Service) run(id string) {
 		return
 	}
 	started := time.Now()
-	// `base` = bytes que já estavam no disco ao começar esta tentativa (retomada): velocidade, ETA
-	// e limite de banda só contam o que foi baixado agora.
-	base := snapshot.BytesDownloaded
+	// `base` = bytes que JÁ ESTÃO NO DISCO ao começar esta tentativa (retomada). Lido do disco, não do
+	// banco (o banco só guarda o progresso quando o status muda, então fica defasado): sem isso a
+	// retomada parecia baixar GB de uma vez (velocidade de 200 MB/s falsa). Velocidade, ETA e limite
+	// de banda só contam o que foi baixado agora.
+	base := bytesOnDisk(snapshot.DestPath)
 	pacer := s.newPacer(id, started, base)
 	done, err := transfer(ctx, s.db, client, planned.fetchURL, snapshot.DestPath, effectiveParts(snapshot.DestPath, snapshot.ParallelParts), planned.header, func(got, total uint64) {
 		s.report(id, got, total, started, base)
-	}, pacer.wait)
+	}, pacer.wait, func() { s.markReading(id) })
 	s.finish(id, done, ctx, err)
 }

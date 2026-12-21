@@ -241,6 +241,7 @@
   "statusPending": "Queued",
   "statusDownloading": "Downloading",
   "statusVerifying": "Verifying",
+  "statusReading": "Reading",
   "statusComplete": "Completed",
   "statusCorrupted": "Corrupted",
   "statusError": "Error",
