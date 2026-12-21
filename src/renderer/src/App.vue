@@ -1277,29 +1277,42 @@ async function onDownloadComplete(
       .catch(() => false);
   }
 
+  // Vários downloads costumam terminar juntos: junta os avisos e confere o histórico UMA vez por
+  // rajada (antes, cada download concluído baixava 500 itens do histórico).
+  pendingHistory.push(payload);
+  if (historyFlushTimer === null) {
+    historyFlushTimer = setTimeout(() => void flushPendingHistory(), 1500);
+  }
+}
+
+const pendingHistory: DownloadCompletePayload[] = [];
+let historyFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function flushPendingHistory(): Promise<void> {
+  historyFlushTimer = null;
+  const batch = pendingHistory.splice(0, pendingHistory.length);
+  if (batch.length === 0) return;
   const history = await window.api
     .loadHistory({ pageSize: 500 })
     .catch(() => []);
-  const existing = history.find(
-    (item: DownloadHistoryItem) => item.id === payload.id,
-  );
-  if (existing) return;
-
-  const item = {
-    id: payload.id,
-    url: payload.url ?? "",
-    title:
-      payload.title ||
-      payload.outputPath.split("/").pop() ||
-      payload.outputPath,
-    thumbnail: "",
-    date: new Date().toISOString(),
-    formatId: "",
-    outputPath: payload.outputPath,
-    sha256Hash: payload.sha256Hash,
-  };
-
-  await window.api.appendHistory(item).catch(() => null);
+  const known = new Set(history.map((item: DownloadHistoryItem) => item.id));
+  for (const payload of batch) {
+    if (known.has(payload.id)) continue;
+    const item = {
+      id: payload.id,
+      url: payload.url ?? "",
+      title:
+        payload.title ||
+        payload.outputPath.split("/").pop() ||
+        payload.outputPath,
+      thumbnail: "",
+      date: new Date().toISOString(),
+      formatId: "",
+      outputPath: payload.outputPath,
+      sha256Hash: payload.sha256Hash,
+    };
+    await window.api.appendHistory(item).catch(() => null);
+  }
 }
 </script>
 

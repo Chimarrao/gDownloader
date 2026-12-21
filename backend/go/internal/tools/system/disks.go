@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 )
 
 // DiskEntry é um volume na resposta de GET /system/disks: nome visível, ponto
@@ -77,6 +78,10 @@ func macVolumeEntries(entries []DiskEntry) []DiskEntry {
 	}
 	for _, info := range infos {
 		mount := filepath.Join("/Volumes", info.Name())
+		// "/Volumes/Macintosh HD" é só um atalho para o disco do sistema (a raiz): não é outro volume.
+		if resolved, err := filepath.EvalSymlinks(mount); err == nil && resolved == "/" {
+			continue
+		}
 		total, avail, ok := statvfsUsage(mount)
 		if !ok || total == 0 {
 			continue
@@ -90,11 +95,42 @@ func macVolumeEntries(entries []DiskEntry) []DiskEntry {
 			Total:     total,
 			Available: avail,
 			Used:      total - min(total, avail),
-			Removable: true,
+			// Só é removível se NÃO estiver no mesmo dispositivo do disco do sistema/da pasta do usuário
+			// (antes todo volume de /Volumes era marcado como removível).
+			Removable: !isInternalDevice(mount),
 			Kind:      "Desconhecido",
 		})
 	}
 	return added
+}
+
+// isInternalDevice diz se o caminho está no mesmo dispositivo da raiz ou da pasta do usuário.
+func isInternalDevice(path string) bool {
+	device := func(p string) (uint64, bool) {
+		info, err := os.Stat(p)
+		if err != nil {
+			return 0, false
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return 0, false
+		}
+		return uint64(stat.Dev), true
+	}
+	target, ok := device(path)
+	if !ok {
+		return false
+	}
+	references := []string{"/"}
+	if home, err := os.UserHomeDir(); err == nil {
+		references = append(references, home)
+	}
+	for _, reference := range references {
+		if dev, ok := device(reference); ok && dev == target {
+			return true
+		}
+	}
+	return false
 }
 
 // hasDuplicateDisk diz se já existe volume listado com o mesmo ponto de
