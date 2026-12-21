@@ -22,6 +22,8 @@ try {
   const links = Array.from({ length: N }, (_, i) => `${base}/serie-s${String(1 + Math.floor(i / 30)).padStart(2, '0')}e${String(i % 30).padStart(2, '0')}.mkv`).join('\n')
   const before = await app.metrics()
   const start = Date.now()
+  // PROFILE_MS: perfila a CPU da interface durante a leitura dos links (use a build sem minificação)
+  const profiling = process.env.PROFILE_MS ? app.profile(Number(process.env.PROFILE_MS), 16) : null
   await app.eval(`(() => {
     const area = document.querySelector('textarea')
     area.value = ${JSON.stringify(links)}
@@ -40,10 +42,7 @@ try {
   await sleep(100)
   const tabMs = Date.now() - t0
   console.log(`N=${N}  resolvidos=${done}  tempo=${secs.toFixed(1)}s  ${(done / secs).toFixed(1)} links/s  CPU=${((after.TaskDuration - before.TaskDuration) / secs).toFixed(2)} núcleo  nós DOM=${after.Nodes}  heap=${(after.JSHeapUsedSize / 1e6).toFixed(0)}MB  troca de aba=${tabMs}ms`)
-  if (process.env.PROFILE_MS) {
-    await app.click('button, a, li', 'Capturador de Links')
-    console.log((await app.profile(Number(process.env.PROFILE_MS), 14)).join('\n'))
-  }
+  if (profiling) console.log((await profiling).join('\n'))
 } finally {
   await app.stop()
   server.close()

@@ -104,7 +104,20 @@ export function truncateUrl(url: string): string {
 // no formato S01E01. Assim arquivos como "Donos.do.Oeste.S01E01...mkv" e
 // "Donos.do.Oeste.S01E08...mkv" entram no mesmo pacote de temporada, sem
 // misturar episódios de outra temporada.
+const groupNameCache = new Map<string, string>()
+const GROUP_NAME_CACHE_LIMIT = 20000
+
+// Memoriza por nome: a função é pura e roda para TODA linha a cada recálculo dos grupos.
 export function packageGroupName(filename: string): string {
+  const cached = groupNameCache.get(filename)
+  if (cached !== undefined) return cached
+  const result = computePackageGroupName(filename)
+  if (groupNameCache.size >= GROUP_NAME_CACHE_LIMIT) groupNameCache.clear()
+  groupNameCache.set(filename, result)
+  return result
+}
+
+function computePackageGroupName(filename: string): string {
   let name = filename.replace(/\.[a-z0-9]{1,5}$/i, '')
 
   const seasonEpisode = name.match(/^(.+?)[._\-\s]+s(\d{1,2})[._\-\s]*e\d{1,3}(?:[._\-\s]|$)/i)

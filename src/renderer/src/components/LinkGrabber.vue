@@ -96,7 +96,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, toRaw, watch } from 'vue'
 import type { AppSettingsSnapshot, ExpectedHash, FileInfo } from '../../../shared/types'
 import { useI18n } from '../i18n'
 import { buildChildTree, flattenChildTree, type DerivedChildNode } from '../utils/child-tree'
@@ -424,6 +424,8 @@ async function pickTorrentFile(): Promise<void> {
 const LOOKUP_PER_HOST = 4
 /// Quantos links são tratados em paralelo no total (sites diferentes andam juntos).
 const LOOKUP_WORKERS = 12
+/// De quanto em quanto tempo a tela recebe os links já lidos (em lote) durante a leitura.
+const ROW_FLUSH_MS = 300
 const lookupLimiter = createHostLimiter(() => LOOKUP_PER_HOST)
 
 function hostOf(url: string): string {
@@ -522,7 +524,20 @@ async function detectProviders(): Promise<void> {
     torRequired: false,
   }))
 
-  const queue = rows.value.map((_, index) => index)
+  // Durante a leitura, cada link é atualizado no objeto CRU (sem reatividade) e a tela é avisada em
+  // lotes (ROW_FLUSH_MS). Com milhares de links, cada atualização reativa refazia todas as contagens
+  // e agrupamentos da tela: era o que travava o Capturador.
+  const rawRows = toRaw(rows.value)
+  let flushTimer: number | null = null
+  const flushRows = (): void => {
+    flushTimer = null
+    if (token === detectToken.value) rows.value = rawRows.slice()
+  }
+  const scheduleFlush = (): void => {
+    if (flushTimer === null) flushTimer = window.setTimeout(flushRows, ROW_FLUSH_MS)
+  }
+
+  const queue = rawRows.map((_, index) => index)
   let processed = 0
   const workerCount = Math.min(LOOKUP_WORKERS, queue.length)
   let lastYieldAt = performance.now()
@@ -534,45 +549,48 @@ async function detectProviders(): Promise<void> {
         return
       }
 
-      const row = rows.value[index]
+      const row = rawRows[index]
       if (!row) {
         continue
       }
 
       if (isMagnetUri(row.url) || isTorrentFileUri(row.url)) {
-        rows.value[index].module = { id: 'torrent', name: 'Torrent', icon: 'pi-share-alt', color: '#8b5cf6' }
-        rows.value[index].info = { name: row.displayName, size: 0, isFolder: false }
-        rows.value[index].loading = false
-        rows.value[index].selected = true
-        rows.value[index].availability = 'online'
+        row.module = { id: 'torrent', name: 'Torrent', icon: 'pi-share-alt', color: '#8b5cf6' }
+        row.info = { name: row.displayName, size: 0, isFolder: false }
+        row.loading = false
+        row.selected = true
+        row.availability = 'online'
         processed += 1
+        scheduleFlush()
         continue
       }
 
       try {
         const module = await window.api.modules.detect(row.url)
         if (token !== detectToken.value) return
-        rows.value[index].module = module
+        row.module = module
 
         if (!module) {
-          rows.value[index].loading = false
-          rows.value[index].error = t('linkGrabberUnsupportedServer')
-          rows.value[index].availability = 'unknown'
-          rows.value[index].selected = false
-          return
+          row.loading = false
+          row.error = t('linkGrabberUnsupportedServer')
+          row.availability = 'unknown'
+          row.selected = false
+          // continue (não return): um link sem suporte não pode encerrar este trabalhador, senão
+          // com muitos links assim a fila ficava sem quem a processasse.
+          continue
         }
 
         const cached = await window.api.modules.cachedFileInfo(module.id, row.url).catch(() => null)
         if (token !== detectToken.value) return
 
         if (cached) {
-          rows.value[index].info = hydrateInfoForSelection(cached)
-          rows.value[index].displayName = cached.name
-          applyExpectedHash(rows.value[index])
-          normalizeProviderSelection(rows.value[index])
-          rows.value[index].cachedInfo = true
-          rows.value[index].availability = 'checking'
-          await applyDiskAvailability(rows.value[index])
+          row.info = hydrateInfoForSelection(cached)
+          row.displayName = cached.name
+          applyExpectedHash(row)
+          normalizeProviderSelection(row)
+          row.cachedInfo = true
+          row.availability = 'checking'
+          await applyDiskAvailability(row)
         }
 
         try {
@@ -584,38 +602,39 @@ async function detectProviders(): Promise<void> {
             releaseSlot()
           }
           if (token !== detectToken.value) return
-          rows.value[index].info = hydrateInfoForSelection(info)
-          rows.value[index].displayName = info.name
-          applyExpectedHash(rows.value[index])
-          normalizeProviderSelection(rows.value[index])
-          rows.value[index].loading = false
+          row.info = hydrateInfoForSelection(info)
+          row.displayName = info.name
+          applyExpectedHash(row)
+          normalizeProviderSelection(row)
+          row.loading = false
           if (!selectAllIntent.value) {
-            setRowSelection(rows.value[index], false)
+            setRowSelection(row, false)
           } else {
-            rows.value[index].selected = isRowChecked(rows.value[index])
+            row.selected = isRowChecked(row)
           }
-          rows.value[index].availability = 'online'
-          rows.value[index].cachedInfo = false
-          rows.value[index].error = ''
-          await applyDiskAvailability(rows.value[index])
+          row.availability = 'online'
+          row.cachedInfo = false
+          row.error = ''
+          await applyDiskAvailability(row)
         } catch (error) {
           if (token !== detectToken.value) return
-          rows.value[index].loading = false
-          rows.value[index].selected = false
-          rows.value[index].availability = cached ? 'offline' : 'unknown'
-          rows.value[index].error = error instanceof Error ? error.message : String(error)
+          row.loading = false
+          row.selected = false
+          row.availability = cached ? 'offline' : 'unknown'
+          row.error = error instanceof Error ? error.message : String(error)
           if (!cached) {
             throw error
           }
         }
       } catch (error) {
         if (token !== detectToken.value) return
-        rows.value[index].loading = false
-        rows.value[index].selected = false
-        rows.value[index].error = error instanceof Error ? error.message : String(error)
-        rows.value[index].availability = rows.value[index].info ? 'offline' : 'unknown'
+        row.loading = false
+        row.selected = false
+        row.error = error instanceof Error ? error.message : String(error)
+        row.availability = row.info ? 'offline' : 'unknown'
       } finally {
         processed += 1
+        scheduleFlush()
         // Deixa a tela redesenhar a cada ~40 ms de trabalho. Antes era a cada 3 links, o que com
         // milhares de links gastava a maior parte do tempo esperando quadros.
         if (performance.now() - lastYieldAt > 40) {
@@ -628,8 +647,12 @@ async function detectProviders(): Promise<void> {
 
   await Promise.all(Array.from({ length: workerCount }, () => worker()))
 
+  if (flushTimer !== null) {
+    window.clearTimeout(flushTimer)
+    flushTimer = null
+  }
   if (token === detectToken.value) {
-    rows.value = groupDuplicateRows(rows.value)
+    rows.value = groupDuplicateRows(rawRows)
     void refreshKnownStatus(token)
   }
 }
