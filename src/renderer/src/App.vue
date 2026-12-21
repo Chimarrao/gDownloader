@@ -701,7 +701,9 @@ const { initTheme, disposeTheme, setTheme, themeOptions, effectiveTheme } =
 onMounted(async () => {
   initTheme();
   torPulseTimer = setInterval(() => {
-    if (!appMounted) return;
+    // A animação dos pontinhos do Tor só importa enquanto ele conecta/desconecta. Antes o índice
+    // mudava a cada 520 ms o tempo todo e redesenhava a barra do topo sem necessidade.
+    if (!appMounted || torState.value.state === "connected" || torState.value.state === "disconnected") return;
     torPulseIndex.value = (torPulseIndex.value + 1) % 3;
   }, 520);
 

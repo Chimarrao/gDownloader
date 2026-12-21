@@ -2583,20 +2583,22 @@ onMounted(async () => {
       sortTickCounter = 0
       sortTick.value = nowTick.value
     }
+    // Uma passada só pela lista (antes eram três, com cópias intermediárias).
+    let totalSpeed = 0
+    let queuedBytes = 0
     for (const item of items.value) {
       if (item.status === DownloadStatusEnum.Downloading) {
-        recordSpeedSample(item.id, effectiveSpeedValue(item))
+        const speed = effectiveSpeedValue(item)
+        recordSpeedSample(item.id, speed)
+        totalSpeed += speed
+      }
+      // Espaço que ainda será ocupado no disco pela fila (segmento amarelo do disco).
+      if (!isTerminal(item.status)) {
+        queuedBytes += Math.max(0, (item.size ?? 0) * (1 - (item.percent ?? 0) / 100))
       }
     }
-    const totalSpeed = items.value
-      .filter((item) => item.status === DownloadStatusEnum.Downloading)
-      .reduce((sum, item) => sum + effectiveSpeedValue(item), 0)
     recordStatSpeedSample(totalSpeed)
     emit('global-speed', totalSpeed)
-    // Espaço que ainda será ocupado no disco pela fila (segmento amarelo do disco).
-    const queuedBytes = items.value
-      .filter((item) => !isTerminal(item.status))
-      .reduce((sum, item) => sum + Math.max(0, (item.size ?? 0) * (1 - (item.percent ?? 0) / 100)), 0)
     emit('queued-bytes', Math.round(queuedBytes))
     emitQueuedByFolder()
   }, 1000)
@@ -2630,8 +2632,12 @@ onMounted(async () => {
   // Load existing downloads from backend
   await hydrate()
   await hydrateTorrents()
+  // Sem torrents na lista, consulta só a cada ~10 s (para achar um torrent adicionado por fora);
+  // com torrents, a cada 2 s como antes.
+  let torrentIdleTicks = 0
   torrentPollTimer = window.setInterval(() => {
     if (!isMounted) return
+    if (!items.value.some((item) => isTorrentItemId(item.id)) && ++torrentIdleTicks % 5 !== 0) return
     void hydrateTorrents()
   }, 2000)
 
