@@ -298,8 +298,8 @@
           tag="div"
           name="reorder"
           class="items-stack-rows"
-          :class="{ 'reorder-animate': reorderAnimations && !listVirtualized }"
-          :css="reorderAnimations && !listVirtualized"
+          :class="{ 'reorder-animate': animateReorder }"
+          :css="animateReorder"
           :data-list-count="items.length"
           :data-layout-count="layoutRows.length"
         >
@@ -2529,6 +2529,15 @@ const layoutOffsets = computed(() => {
 })
 
 const listVirtualized = computed(() => layoutRows.value.length > 40)
+
+// A animação de reordenar (FLIP) só vale para listas pequenas. Com dezenas de linhas, qualquer
+// mudança de altura (um aviso que aparece/some, status que alterna) empurra todas as linhas abaixo
+// e dispara uma animação em cada uma, sem parar: era o "pisca" da lista com muitos downloads
+// (milhares de mudanças de estilo por segundo).
+const REORDER_ANIMATION_MAX_ROWS = 15
+const animateReorder = computed(
+  () => reorderAnimations.value && !listVirtualized.value && layoutRows.value.length <= REORDER_ANIMATION_MAX_ROWS,
+)
 
 const visibleLayout = computed(() => {
   const rows = layoutRows.value

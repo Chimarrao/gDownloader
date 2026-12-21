@@ -34,10 +34,14 @@ try {
     })
   }
   await sleep(8000)
+  // conta mudanças no DOM: muita mudança sem necessidade = a lista "pisca"
+  await app.eval(`(() => { window.__mut = 0; new MutationObserver((m) => { window.__mut += m.length }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }) })()`)
   const a = await app.metrics(); const t0 = Date.now()
   await sleep(SECONDS * 1000)
   const b = await app.metrics()
   const secs = (Date.now() - t0) / 1000
+  const mutations = await app.eval('window.__mut')
+  console.log(`mudanças no DOM: ${(mutations / secs).toFixed(0)}/s`)
   console.log(`N=${N}  CPU da interface: ${((b.TaskDuration - a.TaskDuration) / secs).toFixed(2)} núcleo(s)  nós DOM: ${b.Nodes}  JS heap: ${(b.JSHeapUsedSize / 1e6).toFixed(0)} MB`)
   if (process.env.SHOT) { await app.click('.sidebar-nav button, .nav-item', 'Downloads').catch(() => null); await sleep(500); await app.screenshot(process.env.SHOT); console.log('screenshot', process.env.SHOT) }
   if (process.env.PROFILE_MS) console.log((await app.profile(Number(process.env.PROFILE_MS), 14)).join('\n'))
