@@ -17,7 +17,7 @@ import (
 // transfer baixa a URL para dest. Com mais de uma parte e servidor que aceita
 // Range, grava dest.part0, dest.part1... e junta no final. Sem Range, usa um
 // fluxo só. Os nomes batem com o Rust para um parcial poder ser retomado.
-func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL, dest string, partCount uint32, headers http.Header, onProgress ProgressFunc, pace func(uint64), onMerge func()) (uint64, error) {
+func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL, dest string, partCount uint32, headers http.Header, onProgress ProgressFunc, pace func(uint64), onMerge func() func()) (uint64, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 0}
 	}
@@ -42,11 +42,14 @@ func transfer(ctx context.Context, database *sql.DB, client *http.Client, rawURL
 	}
 	// Juntar as partes lê e regrava o arquivo inteiro: avisa que o download está LENDO do disco
 	// (status "Lendo"), em vez de parecer parado em 100% "Conectando".
+	finishMerge := func() {}
 	if onMerge != nil {
-		onMerge()
+		finishMerge = onMerge()
 	}
-	if err := sites.MergePartsInto(dest, paths, meta.size); err != nil {
-		return sumParts(dest, parts), fmt.Errorf("juntar partes de %s: %w", dest, err)
+	mergeErr := sites.MergePartsInto(dest, paths, meta.size)
+	finishMerge()
+	if mergeErr != nil {
+		return sumParts(dest, parts), fmt.Errorf("juntar partes de %s: %w", dest, mergeErr)
 	}
 	clearParts(ctx, database, key)
 	if onProgress != nil {

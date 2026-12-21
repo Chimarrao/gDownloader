@@ -127,3 +127,27 @@ func (b *bufferedFile) Flush() error {
 	b.last = time.Now()
 	return b.out.Flush()
 }
+
+var (
+	mergeLocksMu sync.Mutex
+	mergeLocks   = map[string]*sync.Mutex{}
+)
+
+// acquireMergeSlot garante UMA junção de partes por vez em cada volume externo (juntar lê e regrava o
+// arquivo inteiro: duas ao mesmo tempo no mesmo disco USB são o pior caso). Devolve a função que
+// libera a vaga. No disco interno não espera nada.
+func acquireMergeSlot(dest string) func() {
+	vol := volumeFor(dest)
+	if !vol.external {
+		return func() {}
+	}
+	mergeLocksMu.Lock()
+	lock := mergeLocks[vol.key]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		mergeLocks[vol.key] = lock
+	}
+	mergeLocksMu.Unlock()
+	lock.Lock()
+	return lock.Unlock
+}
