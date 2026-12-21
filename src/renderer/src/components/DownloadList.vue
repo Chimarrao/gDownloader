@@ -641,6 +641,7 @@
                   }"
                 ></div>
               </div>
+              <span v-if="hasColumn('progress')" class="table-percent">{{ Math.floor(item.percent) }}%</span>
               <span
                 v-if="providerWaitNotice(item)"
                 class="table-status-note"
@@ -6168,7 +6169,7 @@ button.meta-path {
 /* ── Lista tabular ─────────────────────────────────────────── */
 .download-table-header {
   display: grid;
-  grid-template-columns: 8px 52px minmax(220px, 2.2fr) minmax(105px, 0.9fr) minmax(135px, 1.15fr) minmax(92px, 0.75fr) minmax(118px, 0.95fr) minmax(112px, 0.9fr) var(--download-table-actions-width);
+  grid-template-columns: 8px 52px minmax(220px, 2.2fr) minmax(105px, 0.9fr) minmax(215px, 1.7fr) minmax(92px, 0.75fr) minmax(118px, 0.95fr) minmax(112px, 0.9fr) var(--download-table-actions-width);
   column-gap: 8px;
   align-items: center;
   min-height: 38px;
@@ -6217,7 +6218,7 @@ button.meta-path {
 .item-body {
   grid-column: 3;
   display: grid;
-  grid-template-columns: minmax(220px, 2.2fr) minmax(105px, 0.9fr) minmax(135px, 1.15fr) minmax(92px, 0.75fr) minmax(118px, 0.95fr) minmax(112px, 0.9fr) var(--download-table-actions-width);
+  grid-template-columns: minmax(220px, 2.2fr) minmax(105px, 0.9fr) minmax(215px, 1.7fr) minmax(92px, 0.75fr) minmax(118px, 0.95fr) minmax(112px, 0.9fr) var(--download-table-actions-width);
   grid-template-rows: minmax(44px, auto);
   align-items: center;
   gap: 4px 8px;
@@ -6287,23 +6288,57 @@ button.meta-path {
   font-family: 'JetBrains Mono', 'Courier New', monospace;
 }
 
+/* Uma linha só: etiqueta de status, barra de progresso e o % lado a lado. O aviso do provedor
+   (table-status-note) é raro e é o único que quebra para uma segunda linha. */
 .table-status-cell {
   grid-column: 3;
   grid-row: 1;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 5px;
+  flex-flow: row wrap;
+  align-items: center;
+  align-content: center;
+  justify-content: flex-start;
+  gap: 2px 8px;
   min-width: 0;
   padding: 0 8px;
 }
 
 .table-status-cell .status-badge {
-  align-self: flex-start;
+  flex: 0 0 auto;
 }
 
 .table-status-cell .progress-track {
-  width: 100%;
+  flex: 1 1 60px;
+  min-width: 60px;
+  width: auto;
+}
+
+.table-percent {
+  flex: 0 0 auto;
+  min-width: 34px;
+  text-align: right;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-status-cell .table-status-note {
+  flex: 1 0 100%;
+}
+
+/* O provedor já aparece no ícone da esquerda (e no tooltip dele): a linha "Download direto" sob o
+   nome saiu para o nome ficar sozinho numa linha. */
+@media (min-width: 1321px) {
+  .item-subtitle-inline > .meta-host,
+  .item-subtitle-inline > .meta-host + .meta-sep {
+    display: none;
+  }
+
+  /* Sem mais nenhum metadado (canal, duração, rota Tor...), a linha some e o nome fica centralizado. */
+  .item-subtitle-inline:not(:has(> :not(.meta-host):not(.meta-host + .meta-sep))) {
+    display: none;
+  }
 }
 
 .table-status-note {
@@ -6349,6 +6384,20 @@ button.meta-path {
   align-self: stretch;
   min-height: 42px;
   padding-left: 16px;
+}
+
+/* Tudo centralizado na altura da linha (antes texto no topo e barra no meio). */
+.table-size-cell,
+.table-speed-cell,
+.table-eta-cell,
+.table-date-cell {
+  display: flex;
+  align-items: center;
+}
+
+.item-title-wrap {
+  align-self: stretch;
+  justify-content: center;
 }
 
 .item-meta {
@@ -6436,7 +6485,8 @@ button.meta-path {
     display: contents;
   }
 
-  .table-status-cell .status-badge {
+  .table-status-cell .status-badge,
+  .table-percent {
     display: none;
   }
 
@@ -7236,7 +7286,7 @@ button.meta-path {
 .package-parent-data {
   grid-column: 3;
   display: grid;
-  grid-template-columns: minmax(220px, 2.2fr) minmax(105px, 0.9fr) minmax(135px, 1.15fr) minmax(92px, 0.75fr) minmax(118px, 0.95fr) minmax(112px, 0.9fr) var(--download-table-actions-width);
+  grid-template-columns: minmax(220px, 2.2fr) minmax(105px, 0.9fr) minmax(215px, 1.7fr) minmax(92px, 0.75fr) minmax(118px, 0.95fr) minmax(112px, 0.9fr) var(--download-table-actions-width);
   align-items: center;
   gap: 4px 8px;
   min-width: 0;
