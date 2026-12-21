@@ -58,41 +58,25 @@ func (s *Service) noteTorWaitLocked() []Item {
 	return changed
 }
 
+// startCandidate é um item que poderia começar agora, com o que a ordenação precisa.
+type startCandidate struct {
+	id       string
+	provider string
+	priority int32
+	created  uint64
+}
+
 // selectPendingLocked escolhe os IDs que ocupam as vagas livres (máximo menos
 // ativos): maior prioridade primeiro, depois o provider com menos downloads
 // ativos e, por fim, o mais antigo. Ignora quem já roda e quem exige Tor sem
-// porta. Roda com s.mu preso e devolve no máximo o número de vagas.
+// porta. Respeita o limite de gravações por volume externo (volumes.go).
+// Roda com s.mu preso e devolve no máximo o número de vagas.
 func (s *Service) selectPendingLocked() []string {
 	slots := s.maxActive - s.activeCountLocked()
 	if slots < 1 {
 		return nil
 	}
-	type candidate struct {
-		id       string
-		provider string
-		priority int32
-		created  uint64
-	}
-	activeByProvider := map[string]int{}
-	writersByVolume := map[string]int{}
-	var pending []candidate
-	for _, item := range s.items {
-		if item.Status == "downloading" || item.Status == "verifying" {
-			activeByProvider[item.Provider]++
-			if vol := volumeFor(item.DestPath); vol.external {
-				writersByVolume[vol.key]++
-			}
-		}
-		if !canStart(item) || s.running[item.ID] {
-			continue
-		}
-		if item.TorRequired && s.torPort == 0 {
-			continue
-		}
-		pending = append(pending, candidate{
-			id: item.ID, provider: item.Provider, priority: item.Priority, created: item.CreatedAt,
-		})
-	}
+	pending, activeByProvider, writersByVolume := s.collectCandidatesLocked()
 	sort.Slice(pending, func(i, j int) bool {
 		if pending[i].priority != pending[j].priority {
 			return pending[i].priority > pending[j].priority
@@ -104,7 +88,6 @@ func (s *Service) selectPendingLocked() []string {
 		}
 		return pending[i].created < pending[j].created
 	})
-	// Respeita o limite de gravações simultâneas por volume externo (ver volumes.go).
 	ids := make([]string, 0, slots)
 	for _, candidate := range pending {
 		if len(ids) >= slots {
@@ -119,6 +102,32 @@ func (s *Service) selectPendingLocked() []string {
 		ids = append(ids, candidate.id)
 	}
 	return ids
+}
+
+// collectCandidatesLocked percorre a fila uma vez: junta quem pode começar e conta os downloads
+// ativos por provider e as gravações por volume externo. Roda com s.mu preso.
+func (s *Service) collectCandidatesLocked() ([]startCandidate, map[string]int, map[string]int) {
+	activeByProvider := map[string]int{}
+	writersByVolume := map[string]int{}
+	var pending []startCandidate
+	for _, item := range s.items {
+		if item.Status == "downloading" || item.Status == "verifying" {
+			activeByProvider[item.Provider]++
+			if vol := volumeFor(item.DestPath); vol.external {
+				writersByVolume[vol.key]++
+			}
+		}
+		if !canStart(item) || s.running[item.ID] {
+			continue
+		}
+		if item.TorRequired && s.torPort == 0 {
+			continue
+		}
+		pending = append(pending, startCandidate{
+			id: item.ID, provider: item.Provider, priority: item.Priority, created: item.CreatedAt,
+		})
+	}
+	return pending, activeByProvider, writersByVolume
 }
 
 // claimLocked reserva a vaga. bypass ignora a pausa global e o limite,

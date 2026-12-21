@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -129,7 +128,7 @@ func fetchTotal(resp *http.Response, already uint64) uint64 {
 func copyFetchBody(file *os.File, body io.Reader, dest string, done, total uint64, onProgress ProgressFunc, pace func(uint64)) (uint64, error) {
 	// Gravação em blocos grandes (ver volumes.go): o buffer é descarregado ao sair, por qualquer caminho,
 	// para a retomada continuar do tamanho real do arquivo.
-	out := bufio.NewWriterSize(file, writeBufferSize)
+	out := newBufferedFile(file)
 	finish := func(count uint64, err error) (uint64, error) {
 		if flushErr := out.Flush(); flushErr != nil && err == nil {
 			err = fmt.Errorf("gravar %s: %w", dest, flushErr)

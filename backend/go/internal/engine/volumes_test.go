@@ -100,3 +100,22 @@ func TestCopyFetchBodyDescarregaOBufferNoErro(t *testing.T) {
 		t.Fatalf("contou %d e gravou %d, esperado %d nos dois", done, info.Size(), len(payload))
 	}
 }
+
+// Sem esperar o fim do download, os bytes recebidos chegam ao disco em até flushInterval: se o
+// processo for morto, só ~1 s se perde.
+func TestBufferedFileDescarregaPorTempo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.bin")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	buffered := newBufferedFile(file)
+	buffered.last = buffered.last.Add(-2 * flushInterval) // finge que já faz tempo desde a última descarga
+	if _, err := buffered.Write([]byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(path); info.Size() != 3 {
+		t.Fatalf("o buffer deveria ter sido descarregado por tempo; arquivo com %d bytes", info.Size())
+	}
+}

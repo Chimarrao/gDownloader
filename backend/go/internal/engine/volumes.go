@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"bufio"
+	"io"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Política para volumes EXTERNOS (HD/SSD em USB, pendrive, cartão).
@@ -90,4 +93,35 @@ func hasPartFiles(dest string) bool {
 		}
 	}
 	return false
+}
+
+// flushInterval é o máximo de tempo que bytes já recebidos ficam só na memória: se o processo for
+// morto, no máximo ~1 s de download se perde (a retomada continua do tamanho real do arquivo).
+const flushInterval = time.Second
+
+// bufferedFile é um escritor em blocos grandes (writeBufferSize) que também descarrega para o disco
+// a cada flushInterval. Flush() precisa ser chamado ao terminar, pausar ou falhar.
+type bufferedFile struct {
+	out  *bufio.Writer
+	last time.Time
+}
+
+// newBufferedFile envolve `file` no escritor em blocos.
+func newBufferedFile(file io.Writer) *bufferedFile {
+	return &bufferedFile{out: bufio.NewWriterSize(file, writeBufferSize), last: time.Now()}
+}
+
+// Write guarda os bytes no buffer e descarrega se já passou flushInterval desde a última descarga.
+func (b *bufferedFile) Write(data []byte) (int, error) {
+	written, err := b.out.Write(data)
+	if err == nil && time.Since(b.last) >= flushInterval {
+		err = b.Flush()
+	}
+	return written, err
+}
+
+// Flush manda para o disco tudo o que está no buffer.
+func (b *bufferedFile) Flush() error {
+	b.last = time.Now()
+	return b.out.Flush()
 }
