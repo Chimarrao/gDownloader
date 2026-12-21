@@ -34,7 +34,73 @@ migrar é só a paridade, que você prova com testes.
 
 
 --------------------------------------------------------------------------------
-§0. ONDE PARAMOS  (estado verificado em 2026-12-19)
+§00. LEIA ANTES DE QUALQUER COISA — SEGURANÇA DO COMPUTADOR DO DONO + MUDANÇAS DE 2026-12-21
+--------------------------------------------------------------------------------
+
+REGRAS (o dono impôs; descumprir já custou caro):
+  1. O Mac do dono (MacBookPro16,1, 16 GB, macOS 26) TRAVOU e DESLIGOU várias vezes baixando séries
+     grandes para o HD externo "YUMI" (USB, exFAT montado pelo FSKit, que roda fora do kernel). A
+     causa provável foi o padrão de I/O do motor: partes paralelas + junção final (lê e regrava o
+     arquivo inteiro) + gravações de 32 KiB. A correção está em backend/go/internal/engine/volumes.go
+     e NÃO PODE SER ENFRAQUECIDA: em volume externo, 1 conexão por download (sem .partN, sem junção),
+     no máximo 2 downloads gravando por volume, e escrita em blocos de 4 MiB descarregados a cada 1 s.
+     Disco interno continua com partes paralelas. Se mexer em parts.go/fetch.go/scheduler.go, rode
+     `go test -race ./internal/engine` e o e2e, e mantenha os testes de volumes_test.go.
+  2. NÃO inicie o app (`npm run dev`), nem o Electron de teste, nem testes pesados (milhares de links,
+     dezenas de downloads, perfis longos) sem o dono mandar. Teste leve, com `nice`, um de cada vez.
+     NUNCA mate processos que não sejam seus; o app do dono pode estar baixando coisas importantes.
+  3. O sistema bloqueia baixar e executar binários em teste (ex.: Python portátil, yt-dlp, ffmpeg).
+     Não tente contornar: diga ao dono o que ficou sem teste ao vivo.
+  4. /tmp é limpo em reinício: não deixe worktree nem dados importantes lá.
+  5. Commits só do dono (lucasreolon), SEM linha Co-Authored-By de IA; não faça push.
+
+O QUE MUDOU EM 2026-12-21 (tudo na branch development, commits pequenos):
+  Backend Go
+  - engine/volumes.go (+ _unix/_windows): política de volume externo (§00 regra 1). progress.go: soma o
+    progresso das partes na memória e só grava no banco a cada 2 s por parte e avisa a interface a
+    cada 150 ms (antes: UPSERT + stat() a cada bloco de 32 KiB = milhares de gravações/s).
+    limits.go: `pacer` (limite de banda só conta os bytes DESTA tentativa; antes uma retomada ficava
+    parada e a velocidade aparecia falsa, ex.: 200 MB/s).
+  - group.go: SyncPackage/ReleasePackage. As rotas /packages só gravavam no banco e o motor guarda
+    os itens em memória, então o grupo só aparecia depois de reiniciar. main.go chama esses métodos
+    (via front.SyncPackage/ReleasePackage) antes de gravar.
+  - tools/system/disks.go: não lista mais o atalho "Macintosh HD"; "removível" só se não for o
+    dispositivo do sistema/do usuário.
+  - Torrent: o banco de peças fica numa pasta própria (não suja a pasta de downloads).
+  - Rust: saiu execute_post_download_action (a ação "depois de baixar" agora é da interface).
+  Interface (src/)
+  - Aba Automação (src/main/automation-service.ts, components/CodeEditor.vue, utils/highlight-js.ts,
+    utils/capture-script-example.ts, AppSettings.vue): "Ao capturar um link" = Nada / script JavaScript
+    (roda em PROCESSO À PARTE com ELECTRON_RUN_AS_NODE, limite 60 s; handle(link, ctx) devolve
+    string | string[] | null | false; botão Testar; exemplo BRupload→JubaGet) / comando no terminal;
+    "Depois de baixar" = Nada / Desligar / Hibernar (no macOS = repouso) / Comando, com aviso de 60 s
+    e botão Cancelar (App.vue). Configurações ficam nas preferências do Electron
+    (captureAction, captureScript, captureCommand, captureCommandUseOutput, postDownload*).
+  - Ferramentas gerenciadas (managed-tools.ts, bundled-bin.ts, python-runtime.ts): yt-dlp, ffmpeg e o
+    Python dos solvers de captcha usam SÓ as cópias do app (userData); as do sistema são ignoradas.
+    Vêm no instalador (tools/fetch-binaries.mjs → resources/bin/<os>-<arch>, ligado ao
+    pack-release.sh e ao electron-builder.yml) ou são baixadas e atualizadas sozinhas. NÃO TESTADO AO
+    VIVO: o download do Python portátil e `node tools/fetch-binaries.mjs`. Teste com o dono.
+  - Capturador no estilo JDownloader (CapturedResultsPanel.vue): tabela compacta (uma linha por
+    link, virtualizada) + painel de visualização à direita; a caixa de links encolhe quando há links.
+  - Lista de downloads: uma linha só (status + barra + % lado a lado), "Forçar agora" nos botões
+    pequenos, Logs escondido, painel de discos refeito (fecha com clique fora/Esc).
+  - `npm run dev` agora encerra tudo quando a janela fecha; `npm run dev -- --remoteDebuggingPort 9222`
+    abre o depurador para perfilar a tela.
+  Ferramentas de teste de interface: tools/ui/harness.mjs (Electron ESCONDIDO via GDL_TEST_HIDDEN=1 +
+  CDP) e os scripts smoke, stress-queue, shot-capturador, shot-automation, capturador-many. Rodam
+  numa instância isolada (banco/pasta em /tmp). Veja o cabeçalho de cada arquivo.
+
+AINDA ABERTO (pedido do dono, ainda sem prova):
+  - Capturador com milhares de links: 600 links = ~30 links/s e troca de aba em ~100 ms; 3000 links
+    NÃO foi medido (o dono interrompeu). Se medir, use tools/ui/capturador-many.mjs.
+  - CPU/RAM geral e a lista "piscando" com muitos downloads: o watcher profundo e o hydrate O(N²)
+    saíram; falta medir RAM, timers e reproduzir o "pisca". Bug: janela pintada só num canto.
+  - Confirmar que fechar a janela encerra o `npm run dev` no terminal do dono.
+  - A aba Automação nunca rodou numa fila real (só testes unitários e o exemplo contra a API real).
+
+--------------------------------------------------------------------------------
+§0. ONDE PARAMOS  (estado verificado em 2026-12-21)
 --------------------------------------------------------------------------------
 
 JÁ FEITO e provado (não refaça):
@@ -51,8 +117,9 @@ JÁ FEITO e provado (não refaça):
   - cmd/contract: comando NOVO que repete as 16 requisições gravadas do Rust contra um backend vivo.
   - FASE 1 e FASE 2 CONCLUÍDAS: contrato 16/16 (dentro do e2e); Click'n'Load, /config/test-proxy real e as
     rotas /file-info/cache* migraram para o Go; proxy_intercept.rs e as rotas mortas saíram do Rust.
-  - Verificação no HEAD (2026-12-19): Go 375 casos de teste (-race) ok; Rust 159 ok; e2e 68/68 (config do
-    projeto, inclui o contrato) e 17/17 (motor desligado); detect_compare 0 diferenças.
+  - Verificação no HEAD (2026-12-21): Go -race ok em todos os pacotes (19 com testes); Rust 159 ok (cargo test);
+    vitest 117 ok; e2e 69/69 (config do projeto, inclui o contrato) e 18/18 (motor desligado);
+    detect_compare 0 diferenças em 97 URLs.
 
 CONTRATO 16/16 — Fase 1 CONCLUÍDA (2026-12-18). O cmd/contract passa 16/16 e roda dentro do
 front_e2e.py como verificação obrigatória. O que foi corrigido:
