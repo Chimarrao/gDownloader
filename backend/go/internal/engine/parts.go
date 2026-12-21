@@ -253,8 +253,6 @@ func clearParts(ctx context.Context, database *sql.DB, key string) {
 	_, _ = database.ExecContext(ctx, `DELETE FROM direct_http_parts WHERE download_key = ?`, key)
 }
 
-// sumParts soma os tamanhos dos arquivos .partN existentes no disco e ignora
-// partes ainda ausentes ou diretórios, devolvendo o total já baixado.
 // bytesOnDisk soma o que o disco já tem deste destino: as partes (.partN) e/ou o arquivo parcial
 // de fluxo único. É o ponto de partida real de uma tentativa (retomada): a velocidade e o limite de
 // banda só contam o que passa disso.
@@ -269,6 +267,8 @@ func bytesOnDisk(dest string) uint64 {
 	return total
 }
 
+// sumParts soma os tamanhos dos arquivos .partN existentes no disco e ignora
+// partes ainda ausentes ou diretórios, devolvendo o total já baixado.
 func sumParts(dest string, parts []sites.PartRange) uint64 {
 	var total uint64
 	for _, part := range parts {

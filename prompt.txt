@@ -135,7 +135,7 @@ front_e2e.py como verificação obrigatória. O que foi corrigido:
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-21, HEAD 13f9888; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-21, HEAD be15f3b; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
   linhas de Rust: 23512 (início 26512; já saiu 11%)
