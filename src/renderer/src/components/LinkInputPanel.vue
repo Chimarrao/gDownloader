@@ -1,5 +1,5 @@
 <template>
-  <div class="link-input-panel">
+  <div class="link-input-panel" :class="{ 'is-compact': compact }">
     <div class="grabber-header">
       <h2 class="grabber-title">{{ t('linkGrabberTitle') }}</h2>
       <p class="grabber-sub">{{ t('linkGrabberSub') }}</p>
@@ -35,6 +35,8 @@ import { useI18n } from '../i18n'
 
 defineProps<{
   modelValue: string
+  /** Com links já capturados: cabeçalho some e a caixa encolhe, para a tabela ganhar espaço. */
+  compact?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -178,5 +180,28 @@ function onInput(event: Event): void {
   background: var(--bg-card);
   color: var(--text-primary);
   box-shadow: var(--shadow-sm);
+}
+
+/* Já há links capturados: o espaço vai para a tabela de resultados. */
+.link-input-panel.is-compact {
+  gap: 8px;
+}
+
+.link-input-panel.is-compact .grabber-header,
+.link-input-panel.is-compact .field-label {
+  display: none;
+}
+
+.link-input-panel.is-compact .url-textarea {
+  min-height: 60px;
+  height: 60px !important;
+  max-height: 60px !important;
+  resize: none;
+  border-radius: 12px;
+  font-size: 12px;
+}
+
+.link-input-panel.is-compact .textarea-icon {
+  top: 10px;
 }
 </style>

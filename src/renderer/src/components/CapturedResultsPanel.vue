@@ -107,158 +107,150 @@
       </div>
     </div>
 
-    <VirtualRows
-      class="captured-list"
-      :items="renderEntries"
-      key-field="key"
-      :item-height="112"
-      :overscan="8"
-      max-height="100%"
-    >
-      <template #default="{ item: entry }">
-      <div v-if="entry.kind === 'header'" class="capture-group-header">
-        <i class="pi pi-folder"></i>
-        <span class="capture-group-name">{{ entry.group.name }}</span>
-        <span class="capture-group-count">{{ entry.group.rows.length }} arquivos</span>
-      </div>
-      <div
-        v-else
-        class="captured-row"
-        :class="{ unavailable: !entry.row.module || entry.row.error, 'in-group': !!rowPreviewGroup(entry.row) }"
-      >
-        <template v-for="row in [entry.row]" :key="row.url">
-        <div class="row-main">
-          <label class="row-check">
-              <input
-                type="checkbox"
-                :checked="isRowChecked(row)"
-                :indeterminate.prop="isRowIndeterminate(row)"
-                :disabled="rowSelectableUnitCount(row) === 0"
-                @change="onToggleRow(row, $event)"
-              />
-          </label>
-
-          <span
-            v-if="row.module?.id === 'youtube' && row.info?.thumbnailUrl"
-            class="row-icon row-thumb"
-            aria-label="YouTube thumbnail"
-            role="img"
-          >
-            <img :src="row.info.thumbnailUrl" class="row-thumb-img" />
-          </span>
-          <span
-            v-else-if="row.module?.id === 'youtube'"
-            class="row-icon provider-row-icon"
-            :style="{ color: getProviderIcon(row.module.id).color }"
-            aria-label="YouTube"
-            role="img"
-            v-html="getProviderIcon(row.module.id).svg"
-          ></span>
-          <span
-            v-else-if="row.loading"
-            class="row-icon row-thumb-loading"
-            aria-hidden="true"
-          ></span>
-          <span
-            v-else-if="primaryAppIcon(effectiveName(row))"
-            class="row-icon row-app-icon"
-            :aria-label="primaryAppIcon(effectiveName(row))?.app"
-            role="img"
-            v-html="primaryAppIcon(effectiveName(row))?.svg"
-          ></span>
-          <span
-            v-else
-            class="row-icon"
-            :class="getFileIcon(effectiveName(row), row.info?.mimeType, row.info?.isFolder).className"
-            :aria-label="getFileIcon(effectiveName(row), row.info?.mimeType, row.info?.isFolder).alt"
-            role="img"
-          ></span>
-
-          <div class="row-copy">
-            <div class="row-title-line">
-              <template v-if="renamingUrl === row.url">
-                <input
-                  class="row-rename-input"
-                  type="text"
-                  v-model="renameDraft"
-                  @keyup.enter="commitRename(row)"
-                  @keyup.esc="cancelRename"
-                  @blur="commitRename(row)"
-                />
-              </template>
-              <template v-else>
-                <div class="row-title" :title="effectiveName(row)">{{ effectiveName(row) }}</div>
-              </template>
-              <span
-                v-if="row.alreadyKnown"
-                class="row-badge is-known"
-                :title="row.alreadyKnown === 'history'
-                  ? t('linkGrabberAlreadyDownloadedHint')
-                  : t('linkGrabberAlreadyQueuedHint')"
-              >
-                <i class="pi pi-check-circle"></i>
-                {{ row.alreadyKnown === 'history'
-                  ? t('linkGrabberAlreadyDownloaded')
-                  : t('linkGrabberAlreadyQueued') }}
-              </span>
-            </div>
-            <div class="row-sub">
-              <span>{{ row.module ? moduleDisplayName(row.module.name) : t('linkGrabberUnsupported') }}</span>
-              <template v-if="row.info?.channelName">
-                <span>·</span>
-                <span class="row-channel">
-                  <img v-if="row.info.channelThumbnailUrl" :src="row.info.channelThumbnailUrl" class="row-channel-avatar" />
-                  <span>{{ row.info.channelName }}</span>
-                </span>
-              </template>
-              <span>·</span>
-              <span>{{ availabilityLabel(row) }}</span>
-              <template v-if="row.sourceLabels.length > 1">
-                <span>·</span>
-                <span>{{ row.sourceLabels.length }} {{ t('linkGrabberSourcesLabel') }}: {{ row.sourceLabels.join(', ') }}</span>
-              </template>
-              <span>·</span>
-              <span v-if="row.loading && row.cachedInfo">{{ t('linkGrabberCachedChecking') }}</span>
-              <span v-else-if="row.loading">{{ t('linkGrabberReadingMetadata') }}</span>
-              <span v-else-if="row.error">{{ row.error }}</span>
-              <span v-else-if="row.info">{{ fmtBytes(effectiveSize(row.info.size, row.info.children, row.info.isFolder)) }}</span>
-              <template v-if="row.info?.durationSecs">
-                <span>·</span>
-                <span>{{ formatMediaDuration(row.info.durationSecs) }}</span>
-              </template>
-              <template v-if="selectedQualityLabel(row)">
-                <span>·</span>
-                <span class="quality-chip">{{ selectedQualityLabel(row) }}</span>
-              </template>
-              <template v-if="row.expectedHash">
-                <span>·</span>
-                <span class="hash-chip">{{ row.expectedHash.algorithm.toUpperCase() }} {{ row.expectedHash.value }}</span>
-              </template>
-            </div>
-            <div class="row-destination">
+    <div class="captured-body" :class="{ 'has-detail': !!selectedRow }">
+      <div class="captured-table">
+        <div class="captured-table-head" aria-hidden="true">
+          <span></span>
+          <span></span>
+          <span>Nome</span>
+          <span>Site</span>
+          <span class="col-right">Tamanho</span>
+          <span>Situação</span>
+        </div>
+        <VirtualRows
+          class="captured-list"
+          :items="renderEntries"
+          key-field="key"
+          :item-height="38"
+          :overscan="14"
+          max-height="100%"
+        >
+          <template #default="{ item: entry }">
+            <div v-if="entry.kind === 'header'" class="capture-group-header">
               <i class="pi pi-folder"></i>
-              <span class="destination-path" :title="row.destDir || 'Pasta padrão'">
-                {{ row.destDir || 'Pasta padrão' }}
-              </span>
-              <button
-                class="destination-btn"
-                type="button"
-                title="Escolher pasta deste download"
-                @click="emit('choose-destination', row)"
-              >
-                Alterar
-              </button>
+              <span class="capture-group-name">{{ entry.group.name }}</span>
+              <span class="capture-group-count">{{ entry.group.rows.length }} arquivos</span>
             </div>
-          </div>
-
-          <div class="row-actions">
-            <div class="row-actions-top">
-              <button
-                class="row-name-btn"
-                type="button"
-                title="Renomear arquivo antes de baixar"
-                @click.stop="startRename(row)"
+            <div
+              v-else
+              class="captured-row"
+              :class="{
+                unavailable: !entry.row.module || entry.row.error,
+                'in-group': !!rowPreviewGroup(entry.row),
+                selected: selectedUrl === entry.row.url,
+              }"
+              @click="selectRow(entry.row)"
+            >
+              <label class="row-check" @click.stop>
+                <input
+                  type="checkbox"
+                  :checked="isRowChecked(entry.row)"
+                  :indeterminate.prop="isRowIndeterminate(entry.row)"
+                  :disabled="rowSelectableUnitCount(entry.row) === 0"
+                  @change="onToggleRow(entry.row, $event)"
+                />
+              </label>
+              <span
+                v-if="entry.row.module?.id === 'youtube' && entry.row.info?.thumbnailUrl"
+                class="row-icon row-thumb"
+                aria-label="YouTube thumbnail"
+                role="img"
               >
+                <img :src="entry.row.info.thumbnailUrl" class="row-thumb-img" />
+              </span>
+              <span
+                v-else-if="entry.row.module?.id === 'youtube'"
+                class="row-icon provider-row-icon"
+                :style="{ color: getProviderIcon(entry.row.module.id).color }"
+                aria-label="YouTube"
+                role="img"
+                v-html="getProviderIcon(entry.row.module.id).svg"
+              ></span>
+              <span v-else-if="entry.row.loading" class="row-icon row-thumb-loading" aria-hidden="true"></span>
+              <span
+                v-else-if="primaryAppIcon(effectiveName(entry.row))"
+                class="row-icon row-app-icon"
+                :aria-label="primaryAppIcon(effectiveName(entry.row))?.app"
+                role="img"
+                v-html="primaryAppIcon(effectiveName(entry.row))?.svg"
+              ></span>
+              <span
+                v-else
+                class="row-icon"
+                :class="getFileIcon(effectiveName(entry.row), entry.row.info?.mimeType, entry.row.info?.isFolder).className"
+                :aria-label="getFileIcon(effectiveName(entry.row), entry.row.info?.mimeType, entry.row.info?.isFolder).alt"
+                role="img"
+              ></span>
+              <div class="cell-name">
+                <span class="row-title" :title="effectiveName(entry.row)">{{ effectiveName(entry.row) }}</span>
+                <span
+                  v-if="entry.row.alreadyKnown"
+                  class="row-badge is-known"
+                  :title="entry.row.alreadyKnown === 'history' ? t('linkGrabberAlreadyDownloadedHint') : t('linkGrabberAlreadyQueuedHint')"
+                >
+                  <i class="pi pi-check-circle"></i>
+                  {{ entry.row.alreadyKnown === 'history' ? t('linkGrabberAlreadyDownloaded') : t('linkGrabberAlreadyQueued') }}
+                </span>
+              </div>
+              <span class="cell-host">{{ entry.row.module ? moduleDisplayName(entry.row.module.name) : t('linkGrabberUnsupported') }}</span>
+              <span class="cell-size col-right">
+                <template v-if="entry.row.info">{{ fmtBytes(effectiveSize(entry.row.info.size, entry.row.info.children, entry.row.info.isFolder)) }}</template>
+                <template v-else>—</template>
+              </span>
+              <span
+                class="row-badge"
+                :class="{
+                  'is-loading': entry.row.loading,
+                  'is-online': !entry.row.loading && !entry.row.error && !!entry.row.module,
+                  'is-error': !!entry.row.error && entry.row.availability !== 'no-space',
+                  'is-no-space': entry.row.availability === 'no-space',
+                  'is-folder': entry.row.info?.isFolder,
+                }"
+                :title="entry.row.error || availabilityLabel(entry.row)"
+              >{{ rowBadgeLabel(entry.row) }}</span>
+            </div>
+          </template>
+        </VirtualRows>
+      </div>
+
+      <aside class="captured-detail" aria-label="Visualização do link">
+        <template v-if="selectedRow">
+          <template v-for="row in [selectedRow]" :key="row.url">
+            <div class="detail-head">
+              <span
+                v-if="row.module?.id === 'youtube' && row.info?.thumbnailUrl"
+                class="detail-icon row-thumb"
+                role="img"
+                aria-label="YouTube thumbnail"
+              >
+                <img :src="row.info.thumbnailUrl" class="row-thumb-img" />
+              </span>
+              <span
+                v-else-if="primaryAppIcon(effectiveName(row))"
+                class="detail-icon row-app-icon"
+                role="img"
+                v-html="primaryAppIcon(effectiveName(row))?.svg"
+              ></span>
+              <span
+                v-else
+                class="detail-icon"
+                :class="getFileIcon(effectiveName(row), row.info?.mimeType, row.info?.isFolder).className"
+                role="img"
+              ></span>
+              <div class="detail-title">
+                <template v-if="renamingUrl === row.url">
+                  <input
+                    class="row-rename-input"
+                    type="text"
+                    v-model="renameDraft"
+                    @keyup.enter="commitRename(row)"
+                    @keyup.esc="cancelRename"
+                    @blur="commitRename(row)"
+                  />
+                </template>
+                <strong v-else :title="effectiveName(row)">{{ effectiveName(row) }}</strong>
+              </div>
+              <button class="row-name-btn" type="button" title="Renomear arquivo antes de baixar" @click.stop="startRename(row)">
                 <i class="pi pi-pencil"></i>
               </button>
               <button
@@ -269,32 +261,72 @@
               >
                 <i class="pi" :class="copiedUrl === row.url ? 'pi-check' : 'pi-copy'"></i>
               </button>
-              <span
-                class="row-badge"
-                :class="{
-                  'is-loading': row.loading,
-                  'is-online': !row.loading && !row.error && !!row.module,
-                  'is-error': !!row.error && row.availability !== 'no-space',
-                  'is-no-space': row.availability === 'no-space',
-                  'is-folder': row.info?.isFolder,
-                }"
-              >
-                {{ rowBadgeLabel(row) }}
-              </span>
+            </div>
+
+            <dl class="detail-facts">
+              <div>
+                <dt>Site</dt>
+                <dd>{{ row.module ? moduleDisplayName(row.module.name) : t('linkGrabberUnsupported') }}</dd>
+              </div>
+              <div>
+                <dt>Situação</dt>
+                <dd>
+                  <span v-if="row.loading && row.cachedInfo">{{ t('linkGrabberCachedChecking') }}</span>
+                  <span v-else-if="row.loading">{{ t('linkGrabberReadingMetadata') }}</span>
+                  <span v-else>{{ availabilityLabel(row) }}</span>
+                </dd>
+              </div>
+              <div v-if="row.info">
+                <dt>Tamanho</dt>
+                <dd>{{ fmtBytes(effectiveSize(row.info.size, row.info.children, row.info.isFolder)) }}</dd>
+              </div>
+              <div v-if="row.info?.durationSecs">
+                <dt>Duração</dt>
+                <dd>{{ formatMediaDuration(row.info.durationSecs) }}</dd>
+              </div>
+              <div v-if="row.info?.channelName">
+                <dt>Canal</dt>
+                <dd class="detail-channel">
+                  <img v-if="row.info.channelThumbnailUrl" :src="row.info.channelThumbnailUrl" class="row-channel-avatar" />
+                  {{ row.info.channelName }}
+                </dd>
+              </div>
+              <div v-if="selectedQualityLabel(row)">
+                <dt>Qualidade</dt>
+                <dd><span class="quality-chip">{{ selectedQualityLabel(row) }}</span></dd>
+              </div>
+              <div v-if="row.expectedHash">
+                <dt>Hash</dt>
+                <dd><span class="hash-chip">{{ row.expectedHash.algorithm.toUpperCase() }} {{ row.expectedHash.value }}</span></dd>
+              </div>
+              <div>
+                <dt>Link</dt>
+                <dd class="detail-url" :title="row.url">{{ row.url }}</dd>
+              </div>
+            </dl>
+
+            <p v-if="row.error" class="detail-error">{{ row.error }}</p>
+
+            <div class="detail-section">
+              <span class="detail-label">Pasta de destino</span>
+              <div class="row-destination">
+                <i class="pi pi-folder"></i>
+                <span class="destination-path" :title="row.destDir || 'Pasta padrão'">{{ row.destDir || 'Pasta padrão' }}</span>
+                <button class="destination-btn" type="button" title="Escolher pasta deste download" @click="emit('choose-destination', row)">
+                  Alterar
+                </button>
+              </div>
+            </div>
+
+            <div class="detail-section detail-inline">
               <label
                 class="tor-required-check"
                 title="Kill switch: se marcado, este download nunca roda sem um circuito Tor ativo — nunca cai pra conexão direta silenciosamente."
               >
-                <input
-                  type="checkbox"
-                  :checked="!!row.torRequired"
-                  @change="onUpdateTorRequired(row, $event)"
-                />
+                <input type="checkbox" :checked="!!row.torRequired" @change="onUpdateTorRequired(row, $event)" />
                 <span class="tor-required-icon" v-html="torIconSvg"></span>
-                <span>Tor</span>
+                <span>Tor obrigatório</span>
               </label>
-            </div>
-            <div class="row-actions-bottom">
               <button
                 v-if="rowPreviewGroup(row)"
                 class="row-action-btn group-action-btn"
@@ -313,218 +345,215 @@
                 <option value="" selected>+ Grupo</option>
                 <option v-for="g in joinableGroupsFor(row)" :key="g.key" :value="g.key">{{ g.name }}</option>
               </select>
-              <button
-                v-if="(supportsChildSelection(row) && (row.info?.children?.length ?? 0) > 0) || row.sourceUrls.length > 1"
-                class="row-action-btn expand-btn"
-                :title="row.expanded ? t('closeDetails') : t('openDetails')"
-                @click="emit('toggle-expanded', row)"
-              >
-                <i class="pi" :class="row.expanded ? 'pi-chevron-up' : 'pi-chevron-down'"></i>
-              </button>
             </div>
-          </div>
-        </div>
 
-        <div v-if="row.expanded && ((supportsChildSelection(row) && row.info?.children?.length) || row.sourceUrls.length > 1)" class="child-panel">
-          <div v-if="row.sourceUrls.length > 1" class="source-panel">
-            <div class="source-heading">{{ t('linkGrabberAvailableSources') }}</div>
             <div
-              v-for="(sourceUrl, idx) in row.sourceUrls"
-              :key="`${row.url}:source:${sourceUrl}`"
-              class="source-row"
+              v-if="(supportsChildSelection(row) && row.info?.children?.length) || row.sourceUrls.length > 1"
+              class="child-panel"
             >
-              <span class="source-provider">{{ row.sourceLabels[idx] ?? t('linkGrabberServer') }}</span>
-              <span class="source-url" :title="sourceUrl">{{ truncateUrl(sourceUrl) }}</span>
-            </div>
-          </div>
-
-          <div v-if="isYouTubeFormatRow(row) && row.info?.children?.length" class="youtube-options">
-            <div class="youtube-option-grid">
-              <label class="youtube-field">
-                <span>Vídeo</span>
-                <select
-                  class="youtube-select"
-                  :value="selectedYouTubeSourceUrl(row)"
-                  :title="selectedYouTubeFormatDetail(row)"
-                  @change="onSelectYouTubeFormat(row, $event)"
-                >
-                  <option
-                    v-for="child in youtubeSelectableChildren(row)"
-                    :key="child.sourceUrl"
-                    :value="child.sourceUrl"
-                    :title="youtubeFormatDetail(child)"
-                  >
-                    {{ youtubeFormatLabel(child) }}
-                  </option>
-                </select>
-              </label>
-
-              <label class="youtube-field">
-                <span>Container</span>
-                <select
-                  class="youtube-select"
-                  :value="row.youtubeOutputFormat ?? 'mp4'"
-                  @change="onUpdateYouTubeString(row, 'youtubeOutputFormat', $event)"
-                >
-                  <option v-for="format in youtubeOutputFormats" :key="format.value" :value="format.value">
-                    {{ format.label }}
-                  </option>
-                </select>
-              </label>
-            </div>
-
-            <div v-if="selectedYouTubeFormatDetail(row)" class="youtube-detail" :title="selectedYouTubeFormatDetail(row)">
-              {{ selectedYouTubeFormatDetail(row) }}
-            </div>
-
-            <div class="youtube-extra-groups">
-              <div class="youtube-extra-group">
-                <span>Áudio</span>
-                <label class="youtube-check-option" title="Inclui múltiplas faixas de áudio quando o YouTube oferece mais de um idioma.">
-                  <input
-                    type="checkbox"
-                    :checked="!!row.youtubeMultiAudio"
-                    @change="onUpdateYouTubeBoolean(row, 'youtubeMultiAudio', $event)"
-                  />
-                  <span>Múltiplos idiomas</span>
-                </label>
-              </div>
-
-              <div class="youtube-extra-group">
-                <span>Descrição</span>
-                <label class="youtube-check-option">
-                  <input
-                    type="checkbox"
-                    :checked="!!row.youtubeDownloadThumbnail"
-                    @change="onUpdateYouTubeBoolean(row, 'youtubeDownloadThumbnail', $event)"
-                  />
-                  <span>Thumbnail</span>
-                </label>
-                <label class="youtube-check-option">
-                  <input
-                    type="checkbox"
-                    :checked="!!row.youtubeDownloadSubtitles"
-                    @change="onUpdateYouTubeBoolean(row, 'youtubeDownloadSubtitles', $event)"
-                  />
-                  <span>Legendas</span>
-                </label>
-                <input
-                  v-if="row.youtubeDownloadSubtitles"
-                  type="text"
-                  class="youtube-langs-input"
-                  placeholder="pt,en,es"
-                  title="Idiomas de legenda (códigos separados por vírgula). Vazio usa o padrão das Configurações."
-                  :value="row.youtubeSubLangs ?? ''"
-                  @change="onUpdateYouTubeString(row, 'youtubeSubLangs', $event)"
-                />
-              </div>
-
-              <div class="youtube-extra-group">
-                <span>Organização</span>
-                <label class="youtube-check-option" title="Quebra o vídeo em um arquivo por capítulo, usando os capítulos que o próprio YouTube informa.">
-                  <input
-                    type="checkbox"
-                    :checked="!!row.youtubeSplitChapters"
-                    @change="onUpdateYouTubeBoolean(row, 'youtubeSplitChapters', $event)"
-                  />
-                  <span>Dividir em capítulos</span>
-                </label>
-                <label class="youtube-check-option" title="Baixa vídeo + todas as faixas de áudio + legendas + thumbnail + descrição, como o jDownloader entrega.">
-                  <input
-                    type="checkbox"
-                    :checked="!!row.youtubeDownloadPack"
-                    @change="onUpdateYouTubeBoolean(row, 'youtubeDownloadPack', $event)"
-                  />
-                  <span>Pacote completo</span>
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <div v-else-if="supportsChildSelection(row) && row.info?.children?.length" class="children-list">
-            <div v-if="supportsChildSelection(row)" class="children-toolbar">
-              <label class="tree-master-check">
-                  <input
-                    type="checkbox"
-                    :checked="isRowChecked(row)"
-                    :indeterminate.prop="isRowIndeterminate(row)"
-                    @change="onToggleRow(row, $event)"
-                  />
-                <span>{{ childSelectionLabel(row) }}</span>
-              </label>
-              <button class="tree-action-btn" type="button" @click="emit('set-row-selection', { row, checked: false })">
-                {{ t('clear') }}
-              </button>
-            </div>
-            <VirtualRows
-              :items="childNodes(row)"
-              key-field="key"
-              :item-height="36"
-              max-height="420px"
-            >
-              <template #default="{ item: node }">
-                <div
-                  class="child-row"
-                  :class="{ 'is-folder-row': node.isFolder }"
-                >
-                  <div class="child-name" :style="{ paddingInlineStart: `${node.depth * 18}px` }">
-                    <label
-                      v-if="node.isFolder && folderNodeSelectableCount(node) > 0"
-                      class="child-check"
-                      :title="`${t('linkGrabberSelectInside')} ${node.name}`"
-                    >
-                      <input
-                        type="checkbox"
-                        :checked="isFolderNodeChecked(node)"
-                        :indeterminate.prop="isFolderNodeIndeterminate(node)"
-                        @change="onToggleFolderNode(row, node, $event)"
-                      />
-                    </label>
-                    <label
-                      v-else-if="supportsChildSelection(row) && node.original?.sourceUrl && !node.isFolder"
-                      class="child-check"
-                      :title="`${t('linkGrabberSelectItem')} ${node.name}`"
-                    >
-                      <input
-                        type="checkbox"
-                        :checked="node.original.selected !== false"
-                        :disabled="!node.original.sourceUrl"
-                        @change="onToggleChild(row, node.original, $event)"
-                      />
-                    </label>
-                    <span v-else class="child-check child-check-placeholder"></span>
-                    <span
-                    v-if="childAppIcon(node.name)"
-                    class="child-icon child-app-icon"
-                    :aria-label="childAppIcon(node.name)?.app"
-                    role="img"
-                    v-html="childAppIcon(node.name)?.svg"
-                    ></span>
-                    <span
-                      v-else
-                      class="child-icon"
-                      :class="getFileIcon(node.name, node.mimeType, node.isFolder).className"
-                      :aria-label="getFileIcon(node.name, node.mimeType, node.isFolder).alt"
-                      role="img"
-                    ></span>
-                    <span>{{ node.name }}</span>
-                    <span v-if="node.isFolder" class="child-folder-badge">{{ node.fileCount }} {{ t('itemsCount') }}</span>
-                  </div>
-                  <div class="child-side">
-                    <span v-if="node.isFolder && folderNodeSelectableCount(node) > 0" class="child-selection-meta">
-                      {{ folderNodeSelectedCount(node) }}/{{ folderNodeSelectableCount(node) }}
-                    </span>
-                    <span>{{ fmtBytes(node.size) }}</span>
-                  </div>
-                </div>
-              </template>
-            </VirtualRows>
-          </div>
-        </div>
-        </template>
+    <div v-if="row.sourceUrls.length > 1" class="source-panel">
+      <div class="source-heading">{{ t('linkGrabberAvailableSources') }}</div>
+      <div
+        v-for="(sourceUrl, idx) in row.sourceUrls"
+        :key="`${row.url}:source:${sourceUrl}`"
+        class="source-row"
+      >
+        <span class="source-provider">{{ row.sourceLabels[idx] ?? t('linkGrabberServer') }}</span>
+        <span class="source-url" :title="sourceUrl">{{ truncateUrl(sourceUrl) }}</span>
       </div>
-      </template>
-    </VirtualRows>
+    </div>
+
+    <div v-if="isYouTubeFormatRow(row) && row.info?.children?.length" class="youtube-options">
+      <div class="youtube-option-grid">
+        <label class="youtube-field">
+          <span>Vídeo</span>
+          <select
+            class="youtube-select"
+            :value="selectedYouTubeSourceUrl(row)"
+            :title="selectedYouTubeFormatDetail(row)"
+            @change="onSelectYouTubeFormat(row, $event)"
+          >
+            <option
+              v-for="child in youtubeSelectableChildren(row)"
+              :key="child.sourceUrl"
+              :value="child.sourceUrl"
+              :title="youtubeFormatDetail(child)"
+            >
+              {{ youtubeFormatLabel(child) }}
+            </option>
+          </select>
+        </label>
+
+        <label class="youtube-field">
+          <span>Container</span>
+          <select
+            class="youtube-select"
+            :value="row.youtubeOutputFormat ?? 'mp4'"
+            @change="onUpdateYouTubeString(row, 'youtubeOutputFormat', $event)"
+          >
+            <option v-for="format in youtubeOutputFormats" :key="format.value" :value="format.value">
+              {{ format.label }}
+            </option>
+          </select>
+        </label>
+      </div>
+
+      <div v-if="selectedYouTubeFormatDetail(row)" class="youtube-detail" :title="selectedYouTubeFormatDetail(row)">
+        {{ selectedYouTubeFormatDetail(row) }}
+      </div>
+
+      <div class="youtube-extra-groups">
+        <div class="youtube-extra-group">
+          <span>Áudio</span>
+          <label class="youtube-check-option" title="Inclui múltiplas faixas de áudio quando o YouTube oferece mais de um idioma.">
+            <input
+              type="checkbox"
+              :checked="!!row.youtubeMultiAudio"
+              @change="onUpdateYouTubeBoolean(row, 'youtubeMultiAudio', $event)"
+            />
+            <span>Múltiplos idiomas</span>
+          </label>
+        </div>
+
+        <div class="youtube-extra-group">
+          <span>Descrição</span>
+          <label class="youtube-check-option">
+            <input
+              type="checkbox"
+              :checked="!!row.youtubeDownloadThumbnail"
+              @change="onUpdateYouTubeBoolean(row, 'youtubeDownloadThumbnail', $event)"
+            />
+            <span>Thumbnail</span>
+          </label>
+          <label class="youtube-check-option">
+            <input
+              type="checkbox"
+              :checked="!!row.youtubeDownloadSubtitles"
+              @change="onUpdateYouTubeBoolean(row, 'youtubeDownloadSubtitles', $event)"
+            />
+            <span>Legendas</span>
+          </label>
+          <input
+            v-if="row.youtubeDownloadSubtitles"
+            type="text"
+            class="youtube-langs-input"
+            placeholder="pt,en,es"
+            title="Idiomas de legenda (códigos separados por vírgula). Vazio usa o padrão das Configurações."
+            :value="row.youtubeSubLangs ?? ''"
+            @change="onUpdateYouTubeString(row, 'youtubeSubLangs', $event)"
+          />
+        </div>
+
+        <div class="youtube-extra-group">
+          <span>Organização</span>
+          <label class="youtube-check-option" title="Quebra o vídeo em um arquivo por capítulo, usando os capítulos que o próprio YouTube informa.">
+            <input
+              type="checkbox"
+              :checked="!!row.youtubeSplitChapters"
+              @change="onUpdateYouTubeBoolean(row, 'youtubeSplitChapters', $event)"
+            />
+            <span>Dividir em capítulos</span>
+          </label>
+          <label class="youtube-check-option" title="Baixa vídeo + todas as faixas de áudio + legendas + thumbnail + descrição, como o jDownloader entrega.">
+            <input
+              type="checkbox"
+              :checked="!!row.youtubeDownloadPack"
+              @change="onUpdateYouTubeBoolean(row, 'youtubeDownloadPack', $event)"
+            />
+            <span>Pacote completo</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div v-else-if="supportsChildSelection(row) && row.info?.children?.length" class="children-list">
+      <div v-if="supportsChildSelection(row)" class="children-toolbar">
+        <label class="tree-master-check">
+            <input
+              type="checkbox"
+              :checked="isRowChecked(row)"
+              :indeterminate.prop="isRowIndeterminate(row)"
+              @change="onToggleRow(row, $event)"
+            />
+          <span>{{ childSelectionLabel(row) }}</span>
+        </label>
+        <button class="tree-action-btn" type="button" @click="emit('set-row-selection', { row, checked: false })">
+          {{ t('clear') }}
+        </button>
+      </div>
+      <VirtualRows
+        :items="childNodes(row)"
+        key-field="key"
+        :item-height="36"
+        max-height="420px"
+      >
+        <template #default="{ item: node }">
+          <div
+            class="child-row"
+            :class="{ 'is-folder-row': node.isFolder }"
+          >
+            <div class="child-name" :style="{ paddingInlineStart: `${node.depth * 18}px` }">
+              <label
+                v-if="node.isFolder && folderNodeSelectableCount(node) > 0"
+                class="child-check"
+                :title="`${t('linkGrabberSelectInside')} ${node.name}`"
+              >
+                <input
+                  type="checkbox"
+                  :checked="isFolderNodeChecked(node)"
+                  :indeterminate.prop="isFolderNodeIndeterminate(node)"
+                  @change="onToggleFolderNode(row, node, $event)"
+                />
+              </label>
+              <label
+                v-else-if="supportsChildSelection(row) && node.original?.sourceUrl && !node.isFolder"
+                class="child-check"
+                :title="`${t('linkGrabberSelectItem')} ${node.name}`"
+              >
+                <input
+                  type="checkbox"
+                  :checked="node.original.selected !== false"
+                  :disabled="!node.original.sourceUrl"
+                  @change="onToggleChild(row, node.original, $event)"
+                />
+              </label>
+              <span v-else class="child-check child-check-placeholder"></span>
+              <span
+              v-if="childAppIcon(node.name)"
+              class="child-icon child-app-icon"
+              :aria-label="childAppIcon(node.name)?.app"
+              role="img"
+              v-html="childAppIcon(node.name)?.svg"
+              ></span>
+              <span
+                v-else
+                class="child-icon"
+                :class="getFileIcon(node.name, node.mimeType, node.isFolder).className"
+                :aria-label="getFileIcon(node.name, node.mimeType, node.isFolder).alt"
+                role="img"
+              ></span>
+              <span>{{ node.name }}</span>
+              <span v-if="node.isFolder" class="child-folder-badge">{{ node.fileCount }} {{ t('itemsCount') }}</span>
+            </div>
+            <div class="child-side">
+              <span v-if="node.isFolder && folderNodeSelectableCount(node) > 0" class="child-selection-meta">
+                {{ folderNodeSelectedCount(node) }}/{{ folderNodeSelectableCount(node) }}
+              </span>
+              <span>{{ fmtBytes(node.size) }}</span>
+            </div>
+          </div>
+        </template>
+      </VirtualRows>
+    </div>
+            </div>
+          </template>
+        </template>
+        <div v-else class="detail-empty">
+          <i class="pi pi-arrow-left"></i>
+          <span>Clique em um link para ver os detalhes aqui</span>
+        </div>
+      </aside>
+    </div>
 
     <div v-if="megaTorConfirmRow" class="mega-tor-backdrop" role="presentation" @click.self="cancelMegaTorRequired">
       <div class="mega-tor-modal" role="dialog" aria-modal="true">
@@ -690,6 +719,27 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+// ── Link selecionado: o painel da direita mostra os detalhes dele (estilo JDownloader) ──────────
+const selectedUrl = ref<string | null>(null)
+// Procura só na lista atual; some sozinho se o link sair (limpar, filtro, novo texto).
+const selectedRow = computed(() =>
+  selectedUrl.value === null ? null : props.rows.find((row) => row.url === selectedUrl.value) ?? null,
+)
+
+function selectRow(row: CapturedRow): void {
+  selectedUrl.value = row.url
+}
+
+// Ao chegarem os primeiros links, já mostra o primeiro (num link só, os detalhes aparecem direto).
+watch(
+  () => props.rows.length,
+  (count) => {
+    if (count === 0) selectedUrl.value = null
+    else if (selectedUrl.value === null) selectedUrl.value = props.rows[0].url
+  },
+  { immediate: true },
+)
 
 // ── Renomear (A3) e copiar nome (A4) ──────────────────────────────────────────
 const renamingUrl = ref<string | null>(null)
@@ -1172,8 +1222,7 @@ function suffixFps(source: string, label: string): string {
 }
 
 .captured-row.in-group {
-  border-left: 2px solid var(--accent-color);
-  margin-left: 10px;
+  box-shadow: inset 2px 0 0 var(--accent-color);
 }
 
 .capture-group-header {
@@ -1203,6 +1252,7 @@ function suffixFps(source: string, label: string): string {
 }
 
 .group-action-btn {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1493,6 +1543,9 @@ function suffixFps(source: string, label: string): string {
 
 .tor-required-check input {
   accent-color: #8b5cf6;
+  width: 13px;
+  height: 13px;
+  margin: 0;
 }
 
 .tor-required-icon {
@@ -1559,7 +1612,7 @@ function suffixFps(source: string, label: string): string {
 }
 
 .child-panel {
-  padding: 0 14px 12px 52px;
+  padding: 0;
 }
 
 .source-panel {
@@ -2069,5 +2122,262 @@ function suffixFps(source: string, label: string): string {
   background: color-mix(in srgb, #f59e0b 15%, var(--bg-card));
   border-color: color-mix(in srgb, #f59e0b 40%, var(--border-color)) !important;
   color: #f59e0b;
+}
+
+/* ── Tabela de links + painel de visualização à direita (estilo JDownloader) ───────────────── */
+.captured-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+}
+
+.captured-table {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border-color);
+}
+
+.captured-table-head,
+.captured-row {
+  display: grid;
+  grid-template-columns: 24px 24px minmax(0, 1fr) 118px 84px 92px;
+  align-items: center;
+  column-gap: 10px;
+  padding: 0 12px;
+}
+
+.captured-table-head {
+  flex: 0 0 auto;
+  height: 32px;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.col-right {
+  text-align: right;
+  justify-self: end;
+}
+
+.captured-row {
+  height: 100%;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.captured-row:hover {
+  background: color-mix(in srgb, var(--accent-color) 5%, transparent);
+}
+
+.captured-row.selected {
+  background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+}
+
+.captured-row .row-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.captured-row .provider-row-icon :deep(svg),
+.captured-row .row-app-icon :deep(svg) {
+  width: 20px;
+  height: 20px;
+}
+
+.cell-name {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cell-name .row-title {
+  flex: 0 1 auto;
+}
+
+.cell-host,
+.cell-size {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.captured-row .row-badge {
+  justify-self: start;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.captured-detail {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--bg-primary) 60%, var(--bg-card));
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.detail-icon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.detail-icon :deep(svg) {
+  width: 38px;
+  height: 38px;
+}
+
+.detail-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-title strong {
+  display: block;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.detail-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px 14px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.detail-facts > div {
+  display: contents;
+}
+
+.detail-facts dt {
+  color: var(--text-muted);
+}
+
+.detail-facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.detail-url {
+  color: var(--text-secondary);
+  font-size: 11px;
+  word-break: break-all;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.detail-channel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.detail-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(239, 83, 80, 0.1);
+  color: #ef5350;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.detail-section .row-destination {
+  margin-top: 0;
+}
+
+.detail-label {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.detail-inline {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.detail-empty {
+  margin: auto;
+  max-width: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.detail-empty .pi {
+  font-size: 20px;
+}
+
+/* O botão "Tirar do grupo" é largo (ícone + texto), não o quadrado de 28px das ações da linha. */
+.detail-inline .group-action-btn {
+  width: auto;
+  height: 28px;
+  padding: 0 10px;
+  gap: 6px;
+}
+
+.detail-inline .tor-required-check {
+  padding: 5px 10px;
+  font-size: 11px;
+}
+
+@media (max-width: 1100px) {
+  .captured-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(200px, 40%);
+  }
+
+  .captured-table {
+    border-right: 0;
+    border-bottom: 1px solid var(--border-color);
+  }
 }
 </style>

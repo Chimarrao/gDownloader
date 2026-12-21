@@ -2,6 +2,7 @@
   <div class="link-grabber">
     <LinkInputPanel
       v-model="urlsInput"
+      :compact="rows.length > 0"
       @resize="autoResize"
       @imported-links="appendImportedLinks"
       @imported-hashes="appendImportedHashes"
@@ -1356,7 +1357,7 @@ function truncateUrl(url: string): string {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 12px 14px;
+  padding: 8px 14px;
   border: 1px solid var(--border-color);
   border-radius: 8px;
   background: var(--bg-card);
@@ -1479,6 +1480,7 @@ function truncateUrl(url: string): string {
   border: 1px solid var(--border-color);
   border-radius: 12px;
   background: var(--bg-card);
+  min-height: 640px;
 }
 
 .captured-toolbar {
