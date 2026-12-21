@@ -47,3 +47,7 @@ backend/database/*.bak-*
 
 # Pasta de configuração de outra ferramenta de IA
 .commandcode/
+
+# yt-dlp/ffmpeg embutidos: baixados por tools/fetch-binaries.mjs na hora de empacotar
+resources/bin/*
+!resources/bin/.gitkeep

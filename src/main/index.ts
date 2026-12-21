@@ -61,6 +61,7 @@ import {
   runPostDownloadAction,
   type PostDownloadAction,
 } from "./automation-service";
+import { bundledBinDir } from "./bundled-bin";
 import { createYtdlpService } from "./ytdlp-service";
 import { createApiBridge } from "./api-bridge";
 import { createFfmpegService } from "./ffmpeg-service";
@@ -758,11 +759,9 @@ const helperProxyToken = randomBytes(24).toString("hex");
 const backendRuntime = createBackendRuntime({
   dbPath: getDatabasePath(),
   createEnv: (dbPath) => {
-    const settings = storage.getPublicSettings();
-    const ytdlpBin =
-      ytdlpService?.effectiveBinPath(settings.ytdlpBinPath ?? "") ?? "yt-dlp";
-    const ffmpegBin =
-      ffmpegService?.effectiveBinPath(settings.ffmpegBinPath ?? "") ?? "";
+    // Sempre as cópias do app (ver managed-tools.ts); as do sistema são ignoradas.
+    const ytdlpBin = ytdlpService?.effectiveBinPath() ?? "";
+    const ffmpegBin = ffmpegService?.effectiveBinPath() ?? "";
     return {
       ...process.env,
       TERABOX_PROXY_PORT: String(teraboxProxyPort),
@@ -802,11 +801,9 @@ const backendRuntime = createBackendRuntime({
 const goRuntime = createGoRuntime({
   dbPath: getDatabasePath(),
   createEnv: (dbPath) => {
-    const settings = storage.getPublicSettings();
-    const ytdlpBin =
-      ytdlpService?.effectiveBinPath(settings.ytdlpBinPath ?? "") ?? "yt-dlp";
-    const ffmpegBin =
-      ffmpegService?.effectiveBinPath(settings.ffmpegBinPath ?? "") ?? "";
+    // Sempre as cópias do app (ver managed-tools.ts); as do sistema são ignoradas.
+    const ytdlpBin = ytdlpService?.effectiveBinPath() ?? "";
+    const ffmpegBin = ffmpegService?.effectiveBinPath() ?? "";
     return {
       ...process.env,
       GDOWNLOADER_DB_PATH: dbPath,
@@ -1963,8 +1960,8 @@ app.whenReady().then(async () => {
       app.dock.setIcon(dockIcon);
     }
   }
-  ytdlpService = createYtdlpService(app.getPath("userData"));
-  ffmpegService = createFfmpegService(app.getPath("userData"));
+  ytdlpService = createYtdlpService(app.getPath("userData"), bundledBinDir());
+  ffmpegService = createFfmpegService(app.getPath("userData"), bundledBinDir());
   turnstileService = createTurnstileService(app.getPath("userData"));
   // Rewire Katfile to use Turnstile solvers (1,2,3,4) com Tor isolado — como yt-dlp auto-update
   katfileService = createKatfileService({
@@ -2549,12 +2546,8 @@ app.whenReady().then(async () => {
 
   ipcMain.handle("ytdlp:checkUpdate", async () => {
     if (ytdlpService) {
-      const settings = storage.getPublicSettings();
       await ytdlpService
-        .ensureReady(
-          settings.ytdlpBinPath ?? "",
-          settings.ytdlpAutoUpdate ?? true,
-        )
+        .ensureReady()
         .catch((err) => {
           logMain("ytdlp", "Falha na verificação manual de atualização", err);
         });
@@ -2571,10 +2564,7 @@ app.whenReady().then(async () => {
   // IPC: ffmpeg status / detecção / download gerenciado
   ipcMain.handle("ffmpeg:status", async () => {
     if (ffmpegService) {
-      const settings = storage.getPublicSettings();
-      await ffmpegService
-        .ensureReady(settings.ffmpegBinPath ?? "")
-        .catch(() => null);
+      await ffmpegService.ensureReady().catch(() => null);
       return ffmpegService.getStatus();
     }
     return {
@@ -2786,45 +2776,39 @@ app.whenReady().then(async () => {
     await startBackendStack();
     // Inicia download/atualização do yt-dlp em background (não bloqueia)
     if (ytdlpService) {
-      const settingsForYtdlp = storage.getPublicSettings();
       ytdlpService.onProgress((e) => {
         for (const win of BrowserWindow.getAllWindows()) {
           win.webContents.send("ytdlp:progress", e);
         }
       });
       void ytdlpService
-        .ensureReady(
-          settingsForYtdlp.ytdlpBinPath ?? "",
-          settingsForYtdlp.ytdlpAutoUpdate ?? true,
-        )
+        .ensureReady()
         .catch((err) => {
           logMain("ytdlp", "Falha ao garantir yt-dlp pronto", err);
         });
     }
     // Detecta o ffmpeg (sistema/gerenciado) em background — não baixa sozinho.
     if (ffmpegService) {
-      const settingsForFfmpeg = storage.getPublicSettings();
       ffmpegService.onProgress((e) => {
         for (const win of BrowserWindow.getAllWindows()) {
           win.webContents.send("ffmpeg:progress", e);
         }
       });
       void ffmpegService
-        .ensureReady(settingsForFfmpeg.ffmpegBinPath ?? "")
+        .ensureReady()
         .catch((err) => {
           logMain("ffmpeg", "Falha ao detectar ffmpeg", err);
         });
     }
     // Solver universal 1,2,3,4 — atualizável como yt-dlp, auto-pull de novos via manifest
     if (turnstileService) {
-      const settingsForSolver = storage.getPublicSettings();
       turnstileService.onProgress((e) => {
         for (const win of BrowserWindow.getAllWindows()) {
           win.webContents.send("turnstile:progress", e);
         }
       });
       void turnstileService
-        .ensureAllReady(settingsForSolver.turnstileAutoUpdate ?? true)
+        .ensureAllReady(true)
         .catch((err) => {
           logMain("turnstile", "Falha ao garantir solvers prontos", err);
         });

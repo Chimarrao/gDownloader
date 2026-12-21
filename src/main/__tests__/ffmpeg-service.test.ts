@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commonSystemPaths, downloadSourceFor } from '../ffmpeg-service'
+import { downloadSourceFor } from '../ffmpeg-service'
 
 describe('downloadSourceFor', () => {
   it('usa zip do BtbN no Windows', () => {
@@ -23,17 +23,5 @@ describe('downloadSourceFor', () => {
   it('usa o build arm64 no Linux arm64', () => {
     const source = downloadSourceFor('linux', 'arm64')
     expect(source.url).toContain('linuxarm64-gpl.tar.xz')
-  })
-})
-
-describe('commonSystemPaths', () => {
-  it('inclui os caminhos do Homebrew no macOS', () => {
-    const paths = commonSystemPaths('darwin')
-    expect(paths).toContain('/opt/homebrew/bin/ffmpeg')
-    expect(paths).toContain('/usr/local/bin/ffmpeg')
-  })
-
-  it('inclui ffmpeg.exe no Windows', () => {
-    expect(commonSystemPaths('win32').every((p) => p.endsWith('.exe'))).toBe(true)
   })
 })

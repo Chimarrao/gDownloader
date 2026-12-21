@@ -7,18 +7,7 @@ import { execFile } from 'child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
 
-function findPython(): string {
-  const candidates = ['python3.12', 'python3', 'python']
-  for (const cmd of candidates) {
-    try {
-      const out = require('child_process').execSync(`${cmd} --version`, { encoding: 'utf8', timeout: 3000 })
-      if (out.includes('Python 3.')) return cmd
-    } catch {
-      // tenta o próximo
-    }
-  }
-  return 'python3'
-}
+import { ensureManagedPython } from './python-runtime'
 
 function run(cmd: string, args: string[], timeoutMs = 180_000): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
@@ -69,8 +58,9 @@ async function ensureReady(userDataPath: string): Promise<void> {
     writeFileSync(scriptPath(userDataPath), TRANSCRIBE_SCRIPT, 'utf8')
     const python = venvPython(userDataPath)
     if (!existsSync(python)) {
-      const sysPython = findPython()
-      await run(sysPython, ['-m', 'venv', venvDir(userDataPath)], 60_000)
+      // Python do próprio app (baixado sozinho na primeira vez); o do sistema é ignorado.
+      const basePython = await ensureManagedPython(userDataPath)
+      await run(basePython, ['-m', 'venv', venvDir(userDataPath)], 60_000)
       await run(python, ['-m', 'pip', 'install', '--upgrade', 'pip'], 120_000)
       // av>=14 renomeou/removeu o kwarg metadata_errors que o faster-whisper
       // 1.2.x ainda usa em decode_audio — confirmado quebrando na prática

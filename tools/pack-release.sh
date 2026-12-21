@@ -56,5 +56,15 @@ esac
 mkdir -p out
 (cd backend/go && go build -o "../../${out}" .)
 
+# yt-dlp e ffmpeg que vão dentro do instalador (o app usa só as cópias dele). Pega os sistemas
+# pedidos nos argumentos do electron-builder (--mac/--win/--linux); sem nenhum, o sistema atual.
+fetch_args=()
+for arg in "$@"; do
+  case "$arg" in
+    --mac|--win|--linux) fetch_args+=("$arg") ;;
+  esac
+done
+node tools/fetch-binaries.mjs ${fetch_args[@]+"${fetch_args[@]}"}
+
 echo "empacotando ${version} (${GIT_SHORT_SHA})"
 npx electron-builder "$@"

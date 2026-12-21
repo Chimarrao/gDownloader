@@ -1,16 +1,17 @@
 import { execFile } from 'child_process'
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from 'fs'
-import * as https from 'https'
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from 'fs'
 import { join } from 'path'
+
+import { ageInDays, httpsDownloadFile, seedFromBundled } from './managed-tools'
 
 export interface FfmpegStatus {
   version: string | null
-  // 'ready'      = temos um ffmpeg utilizável (sistema, custom ou gerenciado)
-  // 'downloading'= baixando/instalando o gerenciado
-  // 'absent'     = não achamos nenhum ffmpeg (o usuário pode baixar o gerenciado)
+  // 'ready'      = o ffmpeg do app está instalado e funciona
+  // 'downloading'= baixando/instalando
+  // 'absent'     = ainda não instalado (o app instala sozinho)
   // 'error'      = falha ao baixar/instalar
   state: 'ready' | 'downloading' | 'absent' | 'error'
-  source: 'system' | 'custom' | 'managed' | 'none'
+  source: 'managed' | 'none'
   path: string | null
   error?: string
 }
@@ -18,17 +19,6 @@ export interface FfmpegStatus {
 export interface FfmpegProgressEvent {
   bytesDownloaded: number
   totalBytes: number
-}
-
-/** Caminhos comuns onde o ffmpeg costuma estar instalado, por plataforma. */
-export function commonSystemPaths(platform: string): string[] {
-  if (platform === 'win32') {
-    return ['C:/ffmpeg/bin/ffmpeg.exe', 'C:/Program Files/ffmpeg/bin/ffmpeg.exe']
-  }
-  if (platform === 'darwin') {
-    return ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg']
-  }
-  return ['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/snap/bin/ffmpeg']
 }
 
 /** Fonte de download do build estático de ffmpeg para a plataforma atual. */
@@ -60,50 +50,6 @@ function managedDir(userDataPath: string): string {
 function managedBinPath(userDataPath: string): string {
   const name = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
   return join(managedDir(userDataPath), name)
-}
-
-function httpsDownload(
-  url: string,
-  destPath: string,
-  onProgress: (e: FfmpegProgressEvent) => void,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const follow = (redirectUrl: string): void => {
-      https
-        .get(redirectUrl, { headers: { 'User-Agent': 'gDownloader' } }, (res) => {
-          if (res.statusCode === 301 || res.statusCode === 302 || res.statusCode === 307 || res.statusCode === 308) {
-            const location = res.headers.location
-            if (location) {
-              follow(location)
-              res.resume()
-              return
-            }
-          }
-          if ((res.statusCode ?? 0) < 200 || (res.statusCode ?? 0) >= 300) {
-            reject(new Error(`HTTP ${res.statusCode ?? 'desconhecido'} ao baixar ffmpeg`))
-            res.resume()
-            return
-          }
-          const total = Number(res.headers['content-length'] ?? 0)
-          let received = 0
-          const file = createWriteStream(destPath)
-          res.on('data', (chunk: Buffer) => {
-            received += chunk.length
-            onProgress({ bytesDownloaded: received, totalBytes: total })
-          })
-          res.pipe(file)
-          file.on('finish', () => file.close(() => resolve()))
-          file.on('error', (err) => {
-            file.close()
-            try { unlinkSync(destPath) } catch { /* best effort */ }
-            reject(err)
-          })
-          res.on('error', reject)
-        })
-        .on('error', reject)
-    }
-    follow(url)
-  })
 }
 
 function run(cmd: string, args: string[]): Promise<void> {
@@ -158,7 +104,7 @@ function findFfmpegBinary(dir: string): string | null {
 }
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-export function createFfmpegService(userDataPath: string) {
+export function createFfmpegService(userDataPath: string, bundledDir: string | null = null) {
   let status: FfmpegStatus = { version: null, state: 'absent', source: 'none', path: null }
   let onProgressCallback: ((e: FfmpegProgressEvent) => void) | null = null
   let activeEnsurePromise: Promise<void> | null = null
@@ -171,58 +117,41 @@ export function createFfmpegService(userDataPath: string) {
     onProgressCallback = cb
   }
 
-  /** Detecta um ffmpeg do sistema (PATH + caminhos comuns). */
-  async function detectSystem(): Promise<{ path: string; version: string } | null> {
-    const candidates = ['ffmpeg', ...commonSystemPaths(process.platform)]
-    for (const candidate of candidates) {
-      const version = await probeFfmpegVersion(candidate)
-      if (version) return { path: candidate, version }
-    }
-    return null
-  }
+  // O ffmpeg usado é SEMPRE o do app (userData/ffmpeg): o do sistema é ignorado, e não existe
+  // caminho personalizado. Ordem: já instalado → cópia que veio no instalador → baixa sozinho.
+  // Uma cópia com mais de FRESH_DAYS dias é trocada por uma nova em segundo plano.
+  const FRESH_DAYS = 45
 
-  async function _doEnsureReady(customBinPath: string): Promise<void> {
-    const custom = customBinPath.trim()
-    if (custom) {
-      const version = await probeFfmpegVersion(custom)
-      status = version
-        ? { version, state: 'ready', source: 'custom', path: custom }
-        : { version: null, state: 'error', source: 'custom', path: custom, error: 'Binário customizado inválido' }
-      return
-    }
-
-    // 1) Prefere o ffmpeg do sistema (decisão: usar o instalado se houver).
-    const system = await detectSystem()
-    if (system) {
-      status = { version: system.version, state: 'ready', source: 'system', path: system.path }
-      return
-    }
-
-    // 2) Senão, usa o gerenciado se já foi baixado.
+  async function _doEnsureReady(): Promise<void> {
     const managed = managedBinPath(userDataPath)
-    if (existsSync(managed)) {
-      const version = await probeFfmpegVersion(managed)
-      if (version) {
-        status = { version, state: 'ready', source: 'managed', path: managed }
-        return
-      }
+    try {
+      seedFromBundled(bundledDir, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg', managed)
+    } catch {
+      // se a cópia embutida falhar, baixa normalmente
     }
 
-    // 3) Nada encontrado — o usuário pode baixar o gerenciado sob demanda.
-    status = { version: null, state: 'absent', source: 'none', path: null }
+    const version = existsSync(managed) ? await probeFfmpegVersion(managed) : null
+    if (version) {
+      status = { version, state: 'ready', source: 'managed', path: managed }
+      // atualização silenciosa: o ffmpeg atual continua valendo enquanto baixa o novo
+      if (ageInDays(managed) > FRESH_DAYS) void download(true)
+      return
+    }
+    await download(false)
   }
 
-  async function ensureReady(customBinPath: string): Promise<void> {
+  async function ensureReady(): Promise<void> {
     if (activeEnsurePromise) return activeEnsurePromise
-    activeEnsurePromise = _doEnsureReady(customBinPath).finally(() => {
+    activeEnsurePromise = _doEnsureReady().finally(() => {
       activeEnsurePromise = null
     })
     return activeEnsurePromise
   }
 
   /** Baixa e instala o build gerenciado do ffmpeg para a plataforma atual. */
-  async function download(): Promise<FfmpegStatus> {
-    status = { version: null, state: 'downloading', source: 'managed', path: null }
+  async function download(keepWorking = false): Promise<FfmpegStatus> {
+    const previous = status
+    if (!keepWorking) status = { version: null, state: 'downloading', source: 'managed', path: null }
     const dir = managedDir(userDataPath)
     try {
       mkdirSync(dir, { recursive: true })
@@ -232,7 +161,7 @@ export function createFfmpegService(userDataPath: string) {
       try { rmSync(extractDir, { recursive: true, force: true }) } catch { /* ok */ }
       mkdirSync(extractDir, { recursive: true })
 
-      await httpsDownload(source.url, archivePath, (e) => onProgressCallback?.(e))
+      await httpsDownloadFile(source.url, archivePath, (e) => onProgressCallback?.(e))
 
       // Extrai usando ferramentas do sistema (unzip/tar), sem dependências extras.
       if (source.kind === 'zip') {
@@ -258,24 +187,16 @@ export function createFfmpegService(userDataPath: string) {
       const version = await probeFfmpegVersion(finalPath)
       status = { version, state: 'ready', source: 'managed', path: finalPath }
     } catch (err) {
-      status = { version: null, state: 'error', source: 'managed', path: null, error: String(err) }
+      // numa atualização silenciosa que falhou, o ffmpeg anterior continua valendo
+      status = keepWorking ? previous : { version: null, state: 'error', source: 'managed', path: null, error: String(err) }
     }
     return getStatus()
   }
 
-  /**
-   * Caminho de ffmpeg que deve ser passado ao yt-dlp (`--ffmpeg-location`).
-   * Prioridade: custom → sistema → gerenciado. Vazio quando nada foi resolvido
-   * (aí o yt-dlp procura o ffmpeg sozinho no PATH).
-   */
-  function effectiveBinPath(customBinPath: string): string {
-    const custom = customBinPath.trim()
-    if (custom) return custom
-    if (status.source === 'system' && status.path) return status.path
-    const managed = managedBinPath(userDataPath)
-    if (existsSync(managed)) return managed
-    return ''
+  /** Caminho do ffmpeg do app (sempre o gerenciado), passado ao yt-dlp com --ffmpeg-location. */
+  function effectiveBinPath(): string {
+    return managedBinPath(userDataPath)
   }
 
-  return { getStatus, onProgress, ensureReady, download, effectiveBinPath, detectSystem }
+  return { getStatus, onProgress, ensureReady, download, effectiveBinPath }
 }

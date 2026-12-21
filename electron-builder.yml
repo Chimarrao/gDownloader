@@ -25,6 +25,10 @@ extraResources:
     to: icons
   - from: resources/tor
     to: tor
+  # yt-dlp e ffmpeg embutidos (tools/fetch-binaries.mjs). O app copia para a pasta dele na primeira
+  # execução e depois mantém atualizados sozinho.
+  - from: resources/bin/${os}-${arch}
+    to: bin
 asarUnpack:
   - resources/**
   - node_modules/7zip-bin-full/**

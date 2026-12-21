@@ -270,16 +270,21 @@
         </div>
 
         <div class="settings-card">
-          <div class="card-title">Binários (yt-dlp / ffmpeg)</div>
+          <div class="card-title">Ferramentas do app (yt-dlp / ffmpeg)</div>
+          <p class="setting-desc tools-note">
+            O gDownloader usa <strong>só as próprias cópias</strong> destas ferramentas e ignora as que estiverem
+            instaladas no computador. Elas vêm junto do app, e são baixadas e atualizadas sozinhas quando faltam ou
+            ficam velhas: você não precisa configurar nada.
+          </p>
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-label">yt-dlp</span>
               <span class="setting-desc" v-if="ytdlpStatus.state === 'ready'">
-                v{{ ytdlpStatus.version }}<span v-if="ytdlpStatus.updateAvailable"> · atualização disponível</span>
+                v{{ ytdlpStatus.version }}<span v-if="ytdlpStatus.updateAvailable"> · atualizando…</span><span v-else> · atualizado</span>
               </span>
               <span class="setting-desc" v-else-if="ytdlpStatus.state === 'downloading'">
                 <span v-if="ytdlpProgress">Baixando... {{ Math.round((ytdlpProgress.bytesDownloaded / Math.max(ytdlpProgress.totalBytes, 1)) * 100) }}%</span>
-                <span v-else>Baixando yt-dlp...</span>
+                <span v-else>Instalando yt-dlp...</span>
               </span>
               <span class="setting-desc setting-desc-error" v-else-if="ytdlpStatus.state === 'error'">Erro: {{ ytdlpStatus.error ?? 'falha ao obter yt-dlp' }}</span>
             </div>
@@ -289,47 +294,22 @@
           </div>
           <div class="setting-row">
             <div class="setting-info">
-              <span class="setting-label">Atualizar yt-dlp automaticamente</span>
-              <span class="setting-desc">Verifica e baixa novas versões ao abrir o app</span>
-            </div>
-            <label class="toggle">
-              <input type="checkbox" v-model="settings.ytdlpAutoUpdate" @change="save" />
-              <span class="toggle-track"><span class="toggle-thumb"></span></span>
-            </label>
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label">Caminho do yt-dlp (avançado)</span>
-              <span class="setting-desc">Deixe em branco para usar o binário gerenciado pelo app</span>
-            </div>
-            <input v-model="settings.ytdlpBinPath" class="setting-input setting-input-wide" placeholder="(gerenciado automaticamente)" @change="save" />
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
               <span class="setting-label">ffmpeg</span>
-              <span class="setting-desc" v-if="ffmpegStatus.state === 'ready'">
-                v{{ ffmpegStatus.version }} ·
-                <span v-if="ffmpegStatus.source === 'system'">usando o do sistema</span>
-                <span v-else-if="ffmpegStatus.source === 'custom'">caminho personalizado</span>
-                <span v-else>gerenciado pelo app</span>
-              </span>
+              <span class="setting-desc" v-if="ffmpegStatus.state === 'ready'">v{{ ffmpegStatus.version }} · instalado</span>
               <span class="setting-desc" v-else-if="ffmpegStatus.state === 'downloading'">
                 <span v-if="ffmpegProgress">Baixando... {{ Math.round((ffmpegProgress.bytesDownloaded / Math.max(ffmpegProgress.totalBytes, 1)) * 100) }}%</span>
-                <span v-else>Baixando ffmpeg...</span>
+                <span v-else>Instalando ffmpeg...</span>
               </span>
               <span class="setting-desc setting-desc-error" v-else-if="ffmpegStatus.state === 'error'">Erro: {{ ffmpegStatus.error ?? 'falha ao obter ffmpeg' }}</span>
-              <span class="setting-desc" v-else>Não encontrado. Necessário para juntar vídeo+áudio do YouTube.</span>
+              <span class="setting-desc" v-else>Será instalado automaticamente.</span>
             </div>
-            <button class="btn-secondary" :disabled="ffmpegStatus.state === 'downloading' || ffmpegStatus.state === 'ready'" @click="downloadFfmpeg">
-              {{ ffmpegStatus.state === 'downloading' ? 'Baixando...' : 'Baixar ffmpeg' }}
+            <button
+              v-if="ffmpegStatus.state === 'error' || ffmpegStatus.state === 'absent'"
+              class="btn-secondary"
+              @click="downloadFfmpeg"
+            >
+              Tentar de novo
             </button>
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label">Caminho do ffmpeg (avançado)</span>
-              <span class="setting-desc">Deixe em branco para detectar o do sistema ou usar o gerenciado</span>
-            </div>
-            <input v-model="settings.ffmpegBinPath" class="setting-input setting-input-wide" placeholder="(detectado automaticamente)" @change="onFfmpegPathChange" />
           </div>
         </div>
       </section>
@@ -447,20 +427,10 @@
       <section v-show="activeTab === 'captcha'" class="settings-page">
         <header class="page-header">
           <h3>Solvers de captcha</h3>
-          <p>EzSolver, Icemellow, Surafel e FlareSolverr — instalação e atualização</p>
+          <p>EzSolver, Icemellow, Surafel e FlareSolverr — o app instala e atualiza sozinho (inclusive o Python próprio que eles usam); você não precisa ter Python instalado</p>
         </header>
 
         <div class="settings-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label">Atualizar automaticamente</span>
-              <span class="setting-desc">Verifica e baixa novas versões dos solvers ao abrir o app</span>
-            </div>
-            <label class="toggle">
-              <input type="checkbox" v-model="settings.turnstileAutoUpdate" @change="save" />
-              <span class="toggle-track"><span class="toggle-thumb"></span></span>
-            </label>
-          </div>
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-label">Usar solvers de captcha</span>
@@ -950,10 +920,6 @@ async function downloadFfmpeg(): Promise<void> {
   }
 }
 
-async function onFfmpegPathChange(): Promise<void> {
-  await save()
-  await loadFfmpegStatus()
-}
 
 interface SolverStatus {
   id: string
@@ -1504,6 +1470,10 @@ async function clearCache(ids?: string[]): Promise<void> {
 
 .automation-output-error {
   color: #f48771;
+}
+
+.tools-note {
+  margin: 2px 0 10px;
 }
 
 .automation-note {

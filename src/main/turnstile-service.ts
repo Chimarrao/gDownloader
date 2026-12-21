@@ -3,6 +3,8 @@ import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, read
 import * as https from 'https'
 import { join } from 'path'
 
+import { ensureManagedPython, managedPythonPath } from './python-runtime'
+
 export type TurnstileSolverId = 'ezsolver' | 'icemellow' | 'surafelabeje' | 'flaresolverr' | string
 
 export type CaptchaType = 'turnstile' | 'recaptcha2' | 'recaptcha3' | 'hcaptcha' | 'image' | 'unknown'
@@ -263,18 +265,6 @@ function reapStrayEzsolverChrome(): void {
   }
 }
 
-function findPython(): string {
-  // Prefer python3.12 as proven working for nodriver, fallback to python3
-  const candidates = ['python3.12', 'python3', 'python']
-  for (const cmd of candidates) {
-    try {
-      const out = require('child_process').execSync(`${cmd} --version`, { encoding: 'utf8', timeout: 3000 })
-      if (out.includes('Python 3.')) return cmd
-    } catch { /* try next */ }
-  }
-  return 'python3'
-}
-
 function run(cmd: string, args: string[], timeoutMs = 120_000): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { timeout: timeoutMs }, (err, stdout, stderr) => {
@@ -347,9 +337,12 @@ async function setupVenv(id: TurnstileSolverId, userDataPath: string, onProgress
   const python = venvPython(userDataPath, id)
   if (!existsSync(python)) {
     mkdirSync(venv, { recursive: true })
-    const sysPython = findPython()
+    // Python do próprio app (baixado sozinho na primeira vez): o do sistema é ignorado.
+    const basePython = await ensureManagedPython(userDataPath, (e) =>
+      onProgress({ solverId: id, bytesDownloaded: e.bytesDownloaded, totalBytes: e.totalBytes, stage: 'download' }),
+    )
     onProgress({ solverId: id, bytesDownloaded: 0, totalBytes: 0, stage: 'pip' })
-    await run(sysPython, ['-m', 'venv', venv])
+    await run(basePython, ['-m', 'venv', venv])
   }
   // pip install
   if (desc.requirements.length > 0) {
@@ -585,7 +578,7 @@ export function createTurnstileService(userDataPath: string) {
     const entry = managedBinPath(userDataPath, id)
     if (!existsSync(entry)) throw new Error(`Solver ${id} não instalado em ${entry}`)
     const pythonExists = existsSync(python)
-    const cmd = pythonExists ? python : findPython()
+    const cmd = pythonExists ? python : managedPythonPath(userDataPath)
     const args = pythonExists ? [entry, ...extraArgs] : [entry, ...extraArgs]
 
     // For ezsolver surafelabeje we need to set CHROME_PATH on macOS
