@@ -98,13 +98,24 @@ O QUE MUDOU EM 2026-12-21 (tudo na branch development, commits pequenos):
   CDP) e os scripts smoke, stress-queue, shot-capturador, shot-automation, capturador-many. Rodam
   numa instância isolada (banco/pasta em /tmp). Veja o cabeçalho de cada arquivo.
 
-AINDA ABERTO (pedido do dono, ainda sem prova):
-  - Capturador com milhares de links: 600 links = ~30 links/s e troca de aba em ~100 ms; 3000 links
-    NÃO foi medido (o dono interrompeu). Se medir, use tools/ui/capturador-many.mjs.
-  - CPU/RAM geral e a lista "piscando" com muitos downloads: o watcher profundo e o hydrate O(N²)
-    saíram; falta medir RAM, timers e reproduzir o "pisca". Bug: janela pintada só num canto.
+DESEMPENHO DA INTERFACE — FECHADO EM 2026-12-21 (medido numa instância isolada, tools/ui/):
+  - Capturador: 3000 links em ~10 s (≈292 links/s, 0,64 núcleo); antes ≈9 links/s. Causa: cada
+    atualização de link refazia todas as contagens reativas. Agora detectProviders atualiza os objetos
+    CRUS (toRaw) e avisa a tela em lote a cada 300 ms (ROW_FLUSH_MS). Não volte a atualizar
+    `rows.value[i]` linha a linha dentro do laço de leitura.
+  - Lista "piscando": causa era a animação FLIP do TransitionGroup (reorder-move) rodando em todas as
+    linhas a cada mudança de altura (≈11000 mudanças de DOM em 10 s com 40 downloads → ≈230). Agora só
+    anima com ≤15 linhas (REORDER_ANIMATION_MAX_ROWS). Como medir: tools/ui/stress-queue.mjs.
+  - Menos trabalho à toa: hydrate O(N), watcher sem deep, histórico por rajada, timers parados quando
+    não servem (pulso do Tor, polling de torrent sem torrents), tick de 1 s em uma passada.
+  - Para perfilar com nomes legíveis: tools/ui/electron.vite.profile.config.ts (build sem minificação)
+    e PROFILE_MS=10000 node tools/ui/capturador-many.mjs 1500. Use uma CÓPIA do repositório (git worktree)
+    para não sobrescrever o out/ do app do dono.
+AINDA ABERTO (sem prova):
   - Confirmar que fechar a janela encerra o `npm run dev` no terminal do dono.
   - A aba Automação nunca rodou numa fila real (só testes unitários e o exemplo contra a API real).
+  - Bug "janela pintada só num canto" não foi reproduzido; a causa provável (renderer saturado pela
+    animação acima) foi corrigida, mas falta o dono confirmar no uso.
 
 --------------------------------------------------------------------------------
 §0. ONDE PARAMOS  (estado verificado em 2026-12-21)
