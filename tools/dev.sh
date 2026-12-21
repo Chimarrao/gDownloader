@@ -17,7 +17,8 @@ trap cleanup INT TERM EXIT
 
 (cd backend/rust && cargo watch -x build) &
 node tools/watch-go.mjs &
-npx electron-vite dev &
+# Argumentos extras vão para o electron-vite (ex.: npm run dev -- --remoteDebuggingPort 9222).
+npx electron-vite dev "$@" &
 # Só espera o electron-vite: quando a janela do app fecha, ele termina e o trap acima derruba
 # os watchers (cargo-watch e Go). Antes o `wait` esperava os três e era preciso dar Ctrl+C.
 wait "$!" || true
