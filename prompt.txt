@@ -61,6 +61,13 @@ O QUE MUDOU EM 2026-12-21 (tudo na branch development, commits pequenos):
     cada 150 ms (antes: UPSERT + stat() a cada bloco de 32 KiB = milhares de gravações/s).
     limits.go: `pacer` (limite de banda só conta os bytes DESTA tentativa; antes uma retomada ficava
     parada e a velocidade aparecia falsa, ex.: 200 MB/s).
+  - Retomada e "Lendo" (2026-12-21, depois de um novo travamento com PARTES ANTIGAS no HD externo: a
+    regra "termina do jeito que começou" mantinha 4 partes + junção): service.run mede `base` com
+    bytesOnDisk (o que está no DISCO, não o banco defasado), então a retomada não mostra 200 MB/s
+    falsos; velocidade só após 1 s de tentativa; antes de juntar partes o motor chama markReading
+    (status "verifying" = "Lendo" na interface) e acquireMergeSlot (uma junção por vez em cada volume
+    externo). Cuidado: partes antigas em disco externo ainda são juntas; o dono apagou tudo e
+    recomeça do zero, que já usa fluxo único.
   - group.go: SyncPackage/ReleasePackage. As rotas /packages só gravavam no banco e o motor guarda
     os itens em memória, então o grupo só aparecia depois de reiniciar. main.go chama esses métodos
     (via front.SyncPackage/ReleasePackage) antes de gravar.
