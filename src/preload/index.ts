@@ -806,6 +806,19 @@ const api = {
         ipcRenderer.removeListener("clipboard:link-detected", handler);
     },
   },
+  automation: {
+    processLinks: (
+      links: string[],
+    ): Promise<{ links: string[]; messages: string[]; mapping: Array<[string, string[]]> }> =>
+      ipcRenderer.invoke("automation:process-links", links),
+    testScript: (
+      script: string,
+      link: string,
+    ): Promise<{ links: string[] | null; logs: string[]; error?: string }> =>
+      ipcRenderer.invoke("automation:test-script", script, link),
+    runPostDownload: (): Promise<string | null> =>
+      ipcRenderer.invoke("automation:run-post-download"),
+  },
   system: {
     notify: (title: string, body?: string): Promise<boolean> =>
       ipcRenderer.invoke("system:notify", title, body),

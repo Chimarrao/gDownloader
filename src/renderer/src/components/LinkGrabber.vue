@@ -71,6 +71,10 @@
       Os downloads selecionados somam {{ fmtBytes(totalSelectedBytes) }} e podem não caber no disco — faltam ~{{ fmtBytes(capacityShortfall) }} de espaço livre.
     </p>
 
+    <p v-if="automationStatus" class="info-msg">
+      <i class="pi pi-spin pi-spinner"></i>
+      {{ automationStatus }}
+    </p>
     <p v-if="lastError" class="error-msg">
       <i class="pi pi-exclamation-triangle"></i>
       {{ lastError }}
@@ -435,12 +439,58 @@ function nextFrame(): Promise<void> {
   })
 }
 
+// ── Automação ao capturar (Configurações → Automação) ───────────
+// Guarda o que cada link virou, para o script/comando não rodar de novo a cada digitação/colagem.
+const captureAutomationCache = new Map<string, string[]>()
+const automationStatus = ref('')
+
+/// Passa os links pelo script/comando do usuário (se configurado) e devolve a lista final.
+async function applyCaptureAutomation(urls: string[], token: number): Promise<string[]> {
+  const settings = await window.api.settings.load().catch(() => null)
+  currentSettings.value = settings ?? currentSettings.value
+  if (!settings || !settings.captureAction || settings.captureAction === 'none') return urls
+
+  const fresh = urls.filter((url) => !captureAutomationCache.has(url))
+  if (fresh.length > 0) {
+    automationStatus.value = `Tratando ${fresh.length} link(s) com a sua automação…`
+    try {
+      const processed = await window.api.automation.processLinks(fresh)
+      for (const [original, result] of processed.mapping) captureAutomationCache.set(original, result)
+      if (token === detectToken.value && processed.messages.length > 0) {
+        lastError.value = processed.messages.slice(0, 3).join('\n')
+      }
+    } catch (error) {
+      lastError.value = error instanceof Error ? error.message : String(error)
+      for (const url of fresh) captureAutomationCache.set(url, [url])
+    }
+    if (token === detectToken.value) automationStatus.value = ''
+  }
+  const finalLinks: string[] = []
+  const seen = new Set<string>()
+  for (const url of urls) {
+    for (const result of captureAutomationCache.get(url) ?? [url]) {
+      if (!seen.has(result)) {
+        seen.add(result)
+        finalLinks.push(result)
+      }
+    }
+  }
+  return finalLinks
+}
+
 async function detectProviders(): Promise<void> {
   const token = ++detectToken.value
   selectAllIntent.value = true
   lastError.value = ''
-  const urls = parseUrls(urlsInput.value)
+  let urls = parseUrls(urlsInput.value)
 
+  if (urls.length === 0) {
+    rows.value = []
+    automationStatus.value = ''
+    return
+  }
+  urls = await applyCaptureAutomation(urls, token)
+  if (token !== detectToken.value) return
   if (urls.length === 0) {
     rows.value = []
     return
@@ -1787,6 +1837,12 @@ function truncateUrl(url: string): string {
   text-align: right;
   color: var(--accent-color);
   font-weight: 700;
+}
+
+.info-msg {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 
 .error-msg {

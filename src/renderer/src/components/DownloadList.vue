@@ -1443,6 +1443,8 @@ const emit = defineEmits<{
   (e: 'queued-bytes', bytes: number): void
   (e: 'queued-by-path', entries: { path: string; bytes: number }[]): void
   (e: 'open-grabber'): void
+  // true enquanto houver download ativo ou esperando (usado pela automação "depois de baixar").
+  (e: 'queue-busy', busy: boolean): void
   (e: 'tor-changed'): void
   // Algum download com kill switch (tor_required) está bloqueado esperando Tor.
   (e: 'tor-required-blocked', blocked: boolean): void
@@ -1457,6 +1459,18 @@ const hasTorRequiredBlocked = computed(() =>
   items.value.some((item) => item.errorKind === 'tor_required'),
 )
 watch(hasTorRequiredBlocked, (blocked) => emit('tor-required-blocked', blocked))
+
+// A fila está "ocupada" enquanto algo baixa ou espera a vez. Pausados e com erro não contam: quem
+// pausou ou o erro final não devem segurar o "desligar quando terminar".
+const BUSY_STATUSES = new Set<string>([
+  DownloadStatusEnum.Pending,
+  DownloadStatusEnum.Downloading,
+  DownloadStatusEnum.Verifying,
+  DownloadStatusEnum.RateLimited,
+  DownloadStatusEnum.WaitingCaptcha,
+])
+const queueBusy = computed(() => items.value.some((item) => BUSY_STATUSES.has(item.status)))
+watch(queueBusy, (busy) => emit('queue-busy', busy))
 
 // Avisa (notificação nativa) quando um download entra em rate-limit real do
 // host (ex.: cota de tráfego do Mega) — o app continua tentando sozinho

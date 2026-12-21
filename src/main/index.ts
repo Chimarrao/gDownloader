@@ -55,6 +55,12 @@ import {
   createTeraboxService,
   type TeraboxStoredAccount,
 } from "./terabox-service";
+import {
+  processCapturedLinks,
+  runCaptureScript,
+  runPostDownloadAction,
+  type PostDownloadAction,
+} from "./automation-service";
 import { createYtdlpService } from "./ytdlp-service";
 import { createApiBridge } from "./api-bridge";
 import { createFfmpegService } from "./ffmpeg-service";
@@ -2111,6 +2117,33 @@ app.whenReady().then(async () => {
     if (active?.timer) clearTimeout(active.timer);
     logWatchers.delete(senderId);
   });
+  // Automação (ver automation-service.ts). As configurações vêm sempre das preferências salvas,
+  // nunca de argumentos do renderer, exceto no teste do script, que o usuário dispara na tela.
+  ipcMain.handle("automation:process-links", async (_e, links: unknown) => {
+    const list = Array.isArray(links)
+      ? links.filter((item): item is string => typeof item === "string")
+      : [];
+    const settings = storage.getPublicSettings();
+    return processCapturedLinks(list, {
+      ...settings,
+      outputDir: expandUserPath(settings.outputDir || "~/Downloads"),
+    });
+  });
+  ipcMain.handle("automation:test-script", async (_e, script: string, link: string) =>
+    runCaptureScript(
+      String(script ?? ""),
+      String(link ?? ""),
+      expandUserPath(storage.getPublicSettings().outputDir || "~/Downloads"),
+    ),
+  );
+  ipcMain.handle("automation:run-post-download", async () => {
+    const settings = storage.getPublicSettings();
+    return runPostDownloadAction(
+      (settings.postDownloadAction ?? "none") as PostDownloadAction,
+      settings.postDownloadCommand ?? "",
+    );
+  });
+
   ipcMain.handle("system:notify", (_e, title: string, body?: string) => {
     if (!Notification.isSupported()) return false;
     new Notification({ title, body }).show();

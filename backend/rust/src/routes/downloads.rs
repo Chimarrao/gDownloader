@@ -2654,35 +2654,8 @@ async fn run_download_inner(state: AppState, id: String, url: String, dest_path:
                     path: dest_path,
                 });
 
-                // Trigger post-download action
-                {
-                    let settings = state.db.lock().ok()
-                        .and_then(|db| crate::db::load_public_settings(&db).ok())
-                        .unwrap_or_default();
-                    let trigger = settings.post_download_action_trigger.clone();
-                    let action = settings.post_download_action.clone();
-
-                    if action != "none" {
-                        let should_fire = if trigger == "per_item" {
-                            true
-                        } else {
-                            // queue_empty: fire only when no more active/pending downloads
-                            let map = state.downloads.lock().await;
-                            !map.values().any(|d| matches!(d.status,
-                                DownloadStatus::Downloading | DownloadStatus::Pending | DownloadStatus::RateLimited))
-                        };
-
-                        if should_fire {
-                            let cmd = settings.post_download_command.clone();
-                            let webhook = settings.post_download_webhook_url.clone();
-                            let dl_id = id.clone();
-                            tokio::spawn(async move {
-                                execute_post_download_action(&action, &cmd, &webhook, &dl_id).await;
-                            });
-                        }
-                    }
-                }
-
+                // A ação "depois de baixar" (desligar, hibernar, comando) agora é da interface
+                // (App.vue + automation-service.ts), que enxerga a fila inteira (Go + Rust).
                 reschedule_pending_downloads(state.clone());
                 return;
             }
@@ -3557,57 +3530,6 @@ fn reschedule_pending_downloads(state: AppState) {
     tokio::spawn(async move {
         schedule_pending_downloads(state).await;
     });
-}
-
-async fn execute_post_download_action(action: &str, command: &str, webhook_url: &str, download_id: &str) {
-    match action {
-        "shutdown" => {
-            #[cfg(target_os = "macos")]
-            let _ = tokio::process::Command::new("osascript")
-                .args(["-e", "tell app \"System Events\" to shut down"])
-                .status().await;
-            #[cfg(target_os = "windows")]
-            let _ = tokio::process::Command::new("shutdown")
-                .args(["/s", "/t", "30"])
-                .status().await;
-            #[cfg(target_os = "linux")]
-            let _ = tokio::process::Command::new("shutdown")
-                .args(["-h", "now"])
-                .status().await;
-        }
-        "sleep" => {
-            #[cfg(target_os = "macos")]
-            let _ = tokio::process::Command::new("pmset")
-                .args(["sleepnow"])
-                .status().await;
-            #[cfg(target_os = "windows")]
-            let _ = tokio::process::Command::new("rundll32.exe")
-                .args(["powrprof.dll,SetSuspendState", "0,1,0"])
-                .status().await;
-            #[cfg(target_os = "linux")]
-            let _ = tokio::process::Command::new("systemctl")
-                .args(["suspend"])
-                .status().await;
-        }
-        "custom_command" if !command.is_empty() => {
-            let parts: Vec<&str> = command.splitn(2, ' ').collect();
-            if !parts.is_empty() {
-                let mut cmd = tokio::process::Command::new(parts[0]);
-                if parts.len() > 1 {
-                    cmd.args(parts[1].split_whitespace());
-                }
-                let _ = cmd.status().await;
-            }
-        }
-        "webhook" if !webhook_url.is_empty() => {
-            if let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build() {
-                let _ = client.post(webhook_url)
-                    .json(&serde_json::json!({ "event": "download_complete", "downloadId": download_id }))
-                    .send().await;
-            }
-        }
-        _ => {}
-    }
 }
 
 async fn verify_completed_download(

@@ -237,6 +237,11 @@ export interface PersistedSettings {
   routerIp?: string;
   postDownloadAction?: string;
   postDownloadActionTrigger?: string;
+  // Automação ao capturar um link: 'none' | 'script' | 'command'
+  captureAction?: string;
+  captureScript?: string;
+  captureCommand?: string;
+  captureCommandUseOutput?: boolean;
   postDownloadCommand?: string;
   postDownloadWebhookUrl?: string;
   autoExtract?: boolean;

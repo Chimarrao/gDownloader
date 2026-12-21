@@ -207,7 +207,7 @@
   "postDownloadActionDesc": "O que fazer quando um download terminar",
   "postDownloadActionNone": "Nada",
   "postDownloadActionShutdown": "Desligar computador",
-  "postDownloadActionSleep": "Suspender computador",
+  "postDownloadActionSleep": "Hibernar computador",
   "postDownloadActionCommand": "Executar comando",
   "postDownloadActionWebhook": "Enviar webhook",
   "postDownloadTrigger": "Quando disparar",

@@ -506,10 +506,100 @@
       <section v-show="activeTab === 'automation'" class="settings-page">
         <header class="page-header">
           <h3>{{ t('automationSection') }}</h3>
-          <p>O que fazer automaticamente quando a fila terminar</p>
+          <p>O que o app faz sozinho ao capturar um link e depois de baixar</p>
         </header>
 
+        <!-- 1) Ao capturar um link (vem primeiro: acontece antes do download) -->
         <div class="settings-card">
+          <div class="card-title">Ao capturar um link</div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label">Ação ao capturar</span>
+              <span class="setting-desc">Roda para cada link que entra no Capturador, antes de consultar o arquivo.</span>
+            </div>
+            <select v-model="settings.captureAction" class="setting-select" @change="save">
+              <option value="none">Nada</option>
+              <option value="script">Executar script de tratamento de link</option>
+              <option value="command">Executar comando no terminal</option>
+            </select>
+          </div>
+
+          <template v-if="settings.captureAction === 'script'">
+            <div class="automation-warning" role="alert">
+              <i class="pi pi-exclamation-triangle"></i>
+              <span>
+                O script roda no <strong>seu computador, com as suas permissões</strong>, e pode ler arquivos,
+                acessar a rede e executar programas. Use só código em que você confia: a responsabilidade
+                é sua. Cada link tem no máximo 60 s; se o script falhar, o link original é mantido.
+              </span>
+            </div>
+            <div class="setting-info automation-block">
+              <span class="setting-label">Script (JavaScript)</span>
+              <span class="setting-desc">
+                Escreva uma função <code>handle(link, ctx)</code>. Ela devolve o novo link, uma lista de links,
+                <code>null</code> (manter) ou <code>false</code> (descartar). Variáveis: <code>link</code>,
+                <code>host</code>, <code>env</code> (<code>env.OUTPUT_DIR</code>, <code>env.HOME</code>,
+                <code>env.PLATFORM</code>…). Funções: <code>log</code>, <code>sleep</code>, <code>fetch</code>,
+                <code>exec</code>, <code>require</code>. Regex normal do JavaScript.
+              </span>
+            </div>
+            <div class="automation-toolbar">
+              <button type="button" class="btn-secondary" @click="insertExampleScript">
+                <i class="pi pi-file-edit"></i> Inserir exemplo (BRupload → JubaGet)
+              </button>
+              <button type="button" class="btn-secondary" @click="insertBlankScript">
+                <i class="pi pi-file"></i> Modelo em branco
+              </button>
+            </div>
+            <CodeEditor v-model="captureScriptModel" :rows="20" aria-label="Script de tratamento de link" />
+            <div class="automation-test">
+              <input
+                v-model="scriptTestLink"
+                class="setting-input setting-input-wide"
+                placeholder="Cole um link para testar (ex.: https://brupload.net/abcdefghijkl)"
+                @keydown.enter.prevent="testCaptureScript"
+              />
+              <button type="button" class="btn-secondary" :disabled="scriptTesting || !scriptTestLink.trim()" @click="testCaptureScript">
+                <i class="pi" :class="scriptTesting ? 'pi-spin pi-spinner' : 'pi-play'"></i> Testar
+              </button>
+            </div>
+            <pre v-if="scriptTestOutput" class="automation-output" :class="{ 'automation-output-error': scriptTestFailed }">{{ scriptTestOutput }}</pre>
+          </template>
+
+          <template v-if="settings.captureAction === 'command'">
+            <div class="automation-warning" role="alert">
+              <i class="pi pi-exclamation-triangle"></i>
+              <span>
+                O comando roda no terminal do <strong>seu computador, com as suas permissões</strong>. Um comando
+                errado pode apagar arquivos ou expor dados: confira antes de usar. A responsabilidade é sua.
+              </span>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-label">Comando</span>
+                <span class="setting-desc">
+                  Rodado uma vez por link. <code>{link}</code> vira o link (já protegido com aspas); também há as
+                  variáveis <code>$GDL_LINK</code>, <code>$GDL_HOST</code> e <code>$GDL_OUTPUT_DIR</code>.
+                </span>
+              </div>
+              <input v-model="settings.captureCommand" class="setting-input setting-input-wide" placeholder="python3 ~/juba-get.py {link}" @change="save" />
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-label">Usar a saída como novos links</span>
+                <span class="setting-desc">As URLs (http/https) que o comando imprimir substituem o link capturado.</span>
+              </div>
+              <label class="toggle">
+                <input v-model="settings.captureCommandUseOutput" type="checkbox" @change="save" />
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+          </template>
+        </div>
+
+        <!-- 2) Depois de baixar -->
+        <div class="settings-card">
+          <div class="card-title">Depois de baixar</div>
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-label">{{ t('postDownloadAction') }}</span>
@@ -520,7 +610,6 @@
               <option value="shutdown">{{ t('postDownloadActionShutdown') }}</option>
               <option value="sleep">{{ t('postDownloadActionSleep') }}</option>
               <option value="custom_command">{{ t('postDownloadActionCommand') }}</option>
-              <option value="webhook">{{ t('postDownloadActionWebhook') }}</option>
             </select>
           </div>
           <div v-if="settings.postDownloadAction && settings.postDownloadAction !== 'none'" class="setting-row">
@@ -530,20 +619,26 @@
               <option value="per_item">{{ t('postDownloadTriggerPerItem') }}</option>
             </select>
           </div>
-          <div v-if="settings.postDownloadAction === 'custom_command'" class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label">{{ t('postDownloadCommand') }}</span>
-              <span class="setting-desc">{{ t('postDownloadCommandDesc') }}</span>
+          <p v-if="settings.postDownloadAction === 'shutdown' || settings.postDownloadAction === 'sleep'" class="setting-desc automation-note">
+            Antes de {{ settings.postDownloadAction === 'shutdown' ? 'desligar' : 'hibernar' }}, o app mostra um aviso de 60 s com o botão
+            <strong>Cancelar</strong>. No macOS, “hibernar” suspende o computador (repouso), pois o sistema não tem um comando de hibernação.
+          </p>
+          <template v-if="settings.postDownloadAction === 'custom_command'">
+            <div class="automation-warning" role="alert">
+              <i class="pi pi-exclamation-triangle"></i>
+              <span>
+                O comando roda no terminal do <strong>seu computador, com as suas permissões</strong>. Confira antes de
+                usar: um comando errado pode apagar arquivos. A responsabilidade é sua.
+              </span>
             </div>
-            <input v-model="settings.postDownloadCommand" class="setting-input setting-input-wide" placeholder="notify-send 'Done'" @change="save" />
-          </div>
-          <div v-if="settings.postDownloadAction === 'webhook'" class="setting-row">
-            <div class="setting-info">
-              <span class="setting-label">{{ t('postDownloadWebhookUrl') }}</span>
-              <span class="setting-desc">{{ t('postDownloadWebhookUrlDesc') }}</span>
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-label">{{ t('postDownloadCommand') }}</span>
+                <span class="setting-desc">{{ t('postDownloadCommandDesc') }}</span>
+              </div>
+              <input v-model="settings.postDownloadCommand" class="setting-input setting-input-wide" placeholder="osascript -e 'display notification &quot;Terminou&quot;'" @change="save" />
             </div>
-            <input v-model="settings.postDownloadWebhookUrl" class="setting-input setting-input-wide" placeholder="https://hooks.example.com/..." @change="save" />
-          </div>
+          </template>
         </div>
       </section>
 
@@ -679,10 +774,12 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import type { AppSettingsSnapshot, ArchivePassword } from '../../../shared/types'
 import { applyUiPreferences, useTheme, type ThemeId } from '../themes'
 import { setLocale, useI18n } from '../i18n'
+import { CAPTURE_SCRIPT_BLANK, CAPTURE_SCRIPT_EXAMPLE } from '../utils/capture-script-example'
+import CodeEditor from './CodeEditor.vue'
 
 const { setTheme, themeOptions } = useTheme()
 const { t } = useI18n()
@@ -972,6 +1069,51 @@ onUnmounted(() => {
 function onExternalSettingsUpdated(event: CustomEvent<AppSettingsSnapshot>): void {
   if (!event.detail) return
   Object.assign(settings, event.detail)
+}
+
+// ── Automação: editor do script de captura ────────────────────
+// O script é salvo 700 ms depois da última tecla (não a cada letra).
+let scriptSaveTimer: number | null = null
+const captureScriptModel = computed({
+  get: () => settings.captureScript ?? '',
+  set: (value: string) => {
+    settings.captureScript = value
+    if (scriptSaveTimer !== null) window.clearTimeout(scriptSaveTimer)
+    scriptSaveTimer = window.setTimeout(() => void save(), 700)
+  },
+})
+const scriptTestLink = ref('')
+const scriptTesting = ref(false)
+const scriptTestOutput = ref('')
+const scriptTestFailed = ref(false)
+
+function insertExampleScript(): void {
+  captureScriptModel.value = CAPTURE_SCRIPT_EXAMPLE
+  scriptTestLink.value = scriptTestLink.value || 'https://brupload.net/abcdefghijkl'
+}
+
+function insertBlankScript(): void {
+  captureScriptModel.value = CAPTURE_SCRIPT_BLANK
+}
+
+async function testCaptureScript(): Promise<void> {
+  scriptTesting.value = true
+  scriptTestOutput.value = ''
+  try {
+    const result = await window.api.automation.testScript(settings.captureScript ?? '', scriptTestLink.value.trim())
+    scriptTestFailed.value = Boolean(result.error)
+    const lines: string[] = [...result.logs.map((line) => `» ${line}`)]
+    if (result.error) lines.push(`Erro: ${result.error}`)
+    else if (result.links === null) lines.push('Resultado: manter o link original')
+    else if (result.links.length === 0) lines.push('Resultado: link descartado')
+    else lines.push(`Resultado (${result.links.length}):`, ...result.links)
+    scriptTestOutput.value = lines.join('\n')
+  } catch (error) {
+    scriptTestFailed.value = true
+    scriptTestOutput.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    scriptTesting.value = false
+  }
 }
 
 async function save(): Promise<void> {
@@ -1297,6 +1439,75 @@ async function clearCache(ids?: string[]): Promise<void> {
 
 .setting-desc-error {
   color: var(--status-error, #ef4444);
+}
+
+/* ── Automação ─────────────────────────────────────────────── */
+.automation-warning {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, #d97706 45%, var(--border-color));
+  border-radius: 10px;
+  background: color-mix(in srgb, #f59e0b 12%, transparent);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.automation-warning .pi {
+  margin-top: 2px;
+  color: #d97706;
+}
+
+.automation-block {
+  margin: 4px 0 8px;
+}
+
+.automation-block code,
+.setting-desc code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+  font-family: 'JetBrains Mono', Menlo, monospace;
+  font-size: 11px;
+}
+
+.automation-toolbar,
+.automation-test {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.automation-test .setting-input {
+  flex: 1 1 280px;
+}
+
+.automation-output {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  max-height: 220px;
+  overflow: auto;
+  border-radius: 8px;
+  background: #1e1e1e;
+  color: #d4d4d4;
+  font-family: 'JetBrains Mono', Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.automation-output-error {
+  color: #f48771;
+}
+
+.automation-note {
+  margin: 6px 0 0;
 }
 
 /* ── Inputs ────────────────────────────────────────────────── */

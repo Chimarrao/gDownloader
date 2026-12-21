@@ -441,6 +441,14 @@ interface RendererApi {
     getInfo: () => Promise<{ host: string; port: number } | null>;
     onIdsChanged: (cb: (ids: Record<string, string>) => void) => () => void;
   };
+  automation: {
+    processLinks: (links: string[]) => Promise<{ links: string[]; messages: string[]; mapping: Array<[string, string[]]> }>;
+    testScript: (
+      script: string,
+      link: string,
+    ) => Promise<{ links: string[] | null; logs: string[]; error?: string }>;
+    runPostDownload: () => Promise<string | null>;
+  };
   getBackendPort: () => Promise<number>;
   tray: {
     updateStats: (data: { activeCount: number; speed: string }) => void;

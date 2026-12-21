@@ -398,6 +398,7 @@
             :tor-active="torState.state === 'connected'"
             @count-change="onDownloadCountChange"
             @download-complete="onDownloadComplete"
+            @queue-busy="onQueueBusy"
             @global-speed="onGlobalSpeed"
             @queued-by-path="onQueuedByPath"
             @open-grabber="activeTab = 'grabber'"
@@ -450,6 +451,17 @@
       @navigate="activeTab = $event"
       @complete="completeOnboarding"
     />
+    <div v-if="postDownloadCountdown" class="post-download-countdown" role="alertdialog" aria-live="assertive">
+      <i class="pi" :class="postDownloadCountdown.action === 'shutdown' ? 'pi-power-off' : 'pi-moon'"></i>
+      <div>
+        <strong>
+          {{ postDownloadCountdown.action === "shutdown" ? "Desligando o computador" : "Hibernando o computador" }}
+          em {{ postDownloadCountdown.seconds }} s
+        </strong>
+        <span>Os downloads terminaram.</span>
+      </div>
+      <button type="button" @click="cancelPostDownloadCountdown">Cancelar</button>
+    </div>
     <Toast position="bottom-right" />
   </div>
 </template>
@@ -1190,10 +1202,74 @@ function handleAddedToQueue(): void {
   activeTab.value = "downloads";
 }
 
+// ── Automação "depois de baixar" ─────────────────────────────
+// Desligar/hibernar só acontece depois de um aviso de 60 s com botão Cancelar. O comando
+// personalizado roda direto (o usuário escreveu e aceitou o risco na tela de Automação).
+const POST_DOWNLOAD_COUNTDOWN_S = 60;
+const postDownloadCountdown = ref<{ action: "shutdown" | "sleep"; seconds: number } | null>(null);
+let postDownloadTimer: ReturnType<typeof setInterval> | null = null;
+let completedSinceBusy = 0;
+let queueIdleTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function firePostDownloadAction(): Promise<void> {
+  const settings = await window.api.settings.load().catch(() => null);
+  const action = settings?.postDownloadAction ?? "none";
+  if (action === "none") return;
+  if (action === "shutdown" || action === "sleep") {
+    if (postDownloadCountdown.value) return;
+    postDownloadCountdown.value = { action, seconds: POST_DOWNLOAD_COUNTDOWN_S };
+    postDownloadTimer = setInterval(() => {
+      const current = postDownloadCountdown.value;
+      if (!current) return;
+      if (current.seconds <= 1) {
+        cancelPostDownloadCountdown();
+        void window.api.automation.runPostDownload();
+        return;
+      }
+      current.seconds -= 1;
+    }, 1000);
+    return;
+  }
+  void window.api.automation.runPostDownload();
+}
+
+function cancelPostDownloadCountdown(): void {
+  if (postDownloadTimer) clearInterval(postDownloadTimer);
+  postDownloadTimer = null;
+  postDownloadCountdown.value = null;
+}
+
+/** Chamada a cada download concluído. */
+async function automationOnItemComplete(): Promise<void> {
+  completedSinceBusy += 1;
+  const settings = await window.api.settings.load().catch(() => null);
+  if ((settings?.postDownloadAction ?? "none") === "none") return;
+  if (settings?.postDownloadActionTrigger === "per_item") await firePostDownloadAction();
+}
+
+/** A fila ficou ocupada/ociosa. Ociosa depois de concluir algo = "fila vazia". */
+function onQueueBusy(busy: boolean): void {
+  if (queueIdleTimer) clearTimeout(queueIdleTimer);
+  queueIdleTimer = null;
+  if (busy) return;
+  if (completedSinceBusy === 0) return;
+  // Espera 5 s: se entrar outro download logo em seguida, a fila não terminou de verdade.
+  queueIdleTimer = setTimeout(async () => {
+    queueIdleTimer = null;
+    const finished = completedSinceBusy;
+    completedSinceBusy = 0;
+    const settings = await window.api.settings.load().catch(() => null);
+    if (finished > 0 && (settings?.postDownloadActionTrigger ?? "queue_empty") === "queue_empty") {
+      await firePostDownloadAction();
+    }
+  }, 5000);
+}
+
 async function onDownloadComplete(
   payload: DownloadCompletePayload,
 ): Promise<void> {
   const settings = await window.api.settings.load().catch(() => null);
+  void automationOnItemComplete();
   if (settings?.nativeNotification) {
     const title = payload.outputPath.split("/").pop() || payload.outputPath;
     await window.api.system
@@ -1228,6 +1304,49 @@ async function onDownloadComplete(
 </script>
 
 <style scoped>
+.post-download-countdown {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-card);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  color: var(--text-primary);
+}
+
+.post-download-countdown > .pi {
+  font-size: 22px;
+  color: #d97706;
+}
+
+.post-download-countdown div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.post-download-countdown span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.post-download-countdown button {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent-color);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .app-root {
   height: 100vh;
   display: flex;
