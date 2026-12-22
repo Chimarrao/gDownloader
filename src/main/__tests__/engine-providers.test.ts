@@ -15,8 +15,8 @@ describe('engineProvidersEnv', () => {
     expect(engineProvidersEnv({ GDL_ENGINE_PROVIDERS: '' })).toBe('')
   })
 
-  it('liga o Direct HTTP e o PixelDrain no motor Go', () => {
-    expect(ENGINE_PROVIDERS).toEqual(['Direct HTTP', 'PixelDrain'])
-    expect(engineProvidersEnv({})).toBe('Direct HTTP,PixelDrain')
+  it('liga o Direct HTTP, o PixelDrain e o Gofile no motor Go', () => {
+    expect(ENGINE_PROVIDERS).toEqual(['Direct HTTP', 'PixelDrain', 'Gofile'])
+    expect(engineProvidersEnv({})).toBe('Direct HTTP,PixelDrain,Gofile')
   })
 })

@@ -8,9 +8,10 @@
  * Um host só entra aqui depois de baixar tão bem pelo motor quanto baixava pelo
  * Rust (partes paralelas, retomada, limite de velocidade, retentativa, captcha,
  * Tor...), com testes provando. "Direct HTTP" são os links soltos. PixelDrain
- * baixa arquivo (/u) e lista (/l) pela API, com os arquivos marcados.
+ * baixa arquivo (/u) e lista (/l). Gofile baixa o arquivo único e a pasta /d,
+ * com o cookie da sessão e os arquivos marcados.
  */
-export const ENGINE_PROVIDERS: readonly string[] = ['Direct HTTP', 'PixelDrain']
+export const ENGINE_PROVIDERS: readonly string[] = ['Direct HTTP', 'PixelDrain', 'Gofile']
 
 /**
  * Valor de GDL_ENGINE_PROVIDERS para os backends. A variável de ambiente do

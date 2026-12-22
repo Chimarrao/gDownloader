@@ -10,10 +10,14 @@ import (
 )
 
 // applySelection ajusta o plano quando o pedido traz arquivos marcados.
-// Pasta passa pelo filtro do PixelDrain (e ganha identidade ::folder::).
+// Gofile tem regra própria (um arquivo marcado ainda vai para uma pasta).
+// Pasta do PixelDrain passa pelo filtro e ganha identidade ::folder::.
 // Arquivo solto só muda a identidade se houver seleção, para bater com
 // download_identity_key do Rust; sem seleção o texto continua ::file::.
 func applySelection(planned downloadPlan, req AddRequest) (downloadPlan, error) {
+	if planned.provider == "Gofile" {
+		return shapeGofile(planned, req)
+	}
 	if !planned.folder {
 		if len(req.SelectedChildren) > 0 {
 			planned.identity = identityWith(planned.provider, req.URL, false, req.SelectedChildren)
@@ -78,12 +82,12 @@ func (s *Service) transferItem(ctx context.Context, client *http.Client, snapsho
 	if err != nil {
 		return snapshot.BytesDownloaded, err
 	}
-	if !planned.folder {
-		return s.transferOne(ctx, client, snapshot, planned)
-	}
-	planned, err = prepareFolder(planned, snapshot.URL, snapshot.SelectedChildren)
+	planned, err = applySelection(planned, AddRequest{URL: snapshot.URL, SelectedChildren: snapshot.SelectedChildren})
 	if err != nil {
 		return snapshot.BytesDownloaded, err
+	}
+	if !planned.folder {
+		return s.transferOne(ctx, client, snapshot, planned)
 	}
 	s.rememberFolder(snapshot.ID, planned)
 	return s.transferFolder(ctx, client, snapshot.ID, snapshot.DestPath, planned)
@@ -108,7 +112,7 @@ func (s *Service) transferOne(ctx context.Context, client *http.Client, snapshot
 // não o tamanho de um arquivo só — senão cada arquivo reabria a cota de banda.
 func (s *Service) transferFolder(ctx context.Context, client *http.Client, id, dir string, planned downloadPlan) (uint64, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return 0, fmt.Errorf("criar pasta do PixelDrain: %w", err)
+		return 0, fmt.Errorf("criar a pasta do download: %w", err)
 	}
 	base := folderBytes(dir, planned.files)
 	started := time.Now()
@@ -138,7 +142,7 @@ func (s *Service) transferChild(ctx context.Context, client *http.Client, id, di
 			childTotal = file.size
 		}
 		s.reportFolder(id, before+childGot, total, file, childGot, childTotal, started, childStarted, base)
-	}, nil, func(childGot uint64) {
+	}, file.header, func(childGot uint64) {
 		pacer.wait(before + childGot)
 	})
 	if err != nil {

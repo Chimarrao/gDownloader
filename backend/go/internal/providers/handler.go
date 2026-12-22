@@ -354,39 +354,10 @@ func handlerFilenameFromURL(raw string) string {
 	return last
 }
 
-// fetchGofileInfo (33 linhas) implementa fetchGofileInfo (33 linhas) no pacote providers, conforme o contrato de handler.go.
+// fetchGofileInfo pede nome, tamanho e filhos à API do Gofile. apiBase vazio
+// usa o site real, ou GDL_GOFILE_API quando o teste aponta um servidor local.
 func fetchGofileInfo(rawURL string) (models.FileInfo, error) {
-	// Use Go provider if available
-	p := sites.GofileProvider{}
-	client := &http.Client{}
-	name, size, isFolder, files, err := p.FileInfo(client, rawURL)
-	if err != nil {
-		return models.FileInfo{}, err
-	}
-	var children *[]models.FileChildInfo
-	if isFolder {
-		var list []models.FileChildInfo
-		for _, f := range files {
-			mime := ""
-			if f.MimeType != nil {
-				mime = *f.MimeType
-			}
-			var mimePtr *string
-			if mime != "" {
-				mimePtr = &mime
-			}
-			src := p.ChildSourceURL(*p.ContentID(rawURL), f.ID)
-			list = append(list, models.FileChildInfo{
-				Filename:  f.Name,
-				Size:      f.Size,
-				MimeType:  mimePtr,
-				IsFolder:  false,
-				SourceURL: &src,
-			})
-		}
-		children = &list
-	}
-	return models.FileInfo{Filename: name, Size: size, IsFolder: isFolder, Children: children}, nil
+	return sites.GofileProvider{}.FileInfo(context.Background(), nil, rawURL, "")
 }
 
 // fetchPixelDrainInfo pede à API o arquivo (/u) ou a lista (/l). Caminho que

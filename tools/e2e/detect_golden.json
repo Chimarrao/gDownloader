@@ -61,6 +61,7 @@
     "https://exemplo.com/drive.google.com": "Direct HTTP",
     "https://gofile.io/d/AbCdEf": "Gofile",
     "https://www.gofile.io/d/AbCdEf": "Gofile",
+    "https://gofile.io/": "Gofile",
     "https://gofile.io.evil.com/d/AbCdEf": "Direct HTTP",
     "https://exemplo.com/gofile.io/d/AbCdEf": "Direct HTTP",
     "https://pixeldrain.com/u/AbCdEfGh": "PixelDrain",

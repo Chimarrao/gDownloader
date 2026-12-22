@@ -28,12 +28,15 @@ type downloadPlan struct {
 
 // plannedFile é um arquivo dentro de uma pasta. pageURL é o link que a
 // interface manda em selected_children; fetchURL é de onde os bytes saem.
+// header viaja com o arquivo: o Gofile precisa do cookie em cada filho, e o
+// PixelDrain deixa o mapa vazio.
 type plannedFile struct {
 	name     string
 	size     uint64
 	mime     string
 	pageURL  string
 	fetchURL string
+	header   http.Header
 }
 
 // plan escolhe o primeiro provider cujo Matches aceita a URL e delega a
@@ -143,25 +146,35 @@ func (s *Service) planOneDrive(ctx context.Context, onedrive sites.SharePointPro
 	}, nil
 }
 
-// planGofile resolve um link do Gofile e devolve o plano com o cabeçalho
-// Cookie accountToken=<token> exigido pela API de download.
+// planGofile consulta a API e monta o plano. Um arquivo só já sai com
+// fetchURL e o cookie; a pasta deixa fetchURL vazio e a lista em files.
+// Os files do arquivo único continuam preenchidos para a seleção poder
+// transformá-lo em pasta. shapeGofile faz esse corte antes de gravar.
 func (s *Service) planGofile(ctx context.Context, gofile sites.GofileProvider, rawURL string) (downloadPlan, error) {
-	name, size, fetchURL, token, err := gofile.PlanDownload(
-		ctx, nil, rawURL, s.apiBaseFor("gofile.io"),
-	)
+	resolved, err := gofile.Resolve(ctx, nil, rawURL, s.apiBaseFor("gofile.io"))
 	if err != nil {
 		return downloadPlan{}, err
 	}
 	header := http.Header{}
-	header.Set("Cookie", "accountToken="+token)
-	return downloadPlan{
+	header.Set("Cookie", "accountToken="+resolved.Token)
+	planned := downloadPlan{
 		provider: "Gofile",
 		identity: identityKey("Gofile", rawURL),
-		filename: name,
-		size:     size,
-		fetchURL: fetchURL,
+		filename: resolved.Title,
+		folder:   resolved.Folder,
 		header:   header,
-	}, nil
+	}
+	for _, file := range resolved.Files {
+		planned.files = append(planned.files, plannedFile{
+			name: file.Name, size: file.Size, mime: file.Mime,
+			pageURL: file.PageURL, fetchURL: file.FetchURL, header: header.Clone(),
+		})
+		planned.size += file.Size
+	}
+	if !resolved.Folder && len(resolved.Files) == 1 {
+		planned.fetchURL = resolved.Files[0].FetchURL
+	}
+	return planned, nil
 }
 
 // setAPIBase aponta o host de um provider para um servidor de teste.

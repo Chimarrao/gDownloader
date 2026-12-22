@@ -2,142 +2,140 @@ package sites
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"strings"
+	"sort"
+
+	"gdownloader-go/internal/models"
 )
 
-// PlanDownload resolve um link /d/{id} com um único arquivo.
-// apiBase vazio usa https://api.gofile.io. Com base preenchida (teste),
-// a sessão de convidado não entra no cache global.
-// Pasta com mais de um arquivo é recusada: o motor ainda grava um destino só.
-func (p GofileProvider) PlanDownload(ctx context.Context, client *http.Client, rawURL, apiBase string) (string, uint64, string, string, error) {
+// load busca o conteúdo e separa arquivo único de pasta. Subpastas são
+// ignoradas: o Rust também só baixa os filhos diretos cujo type é "file".
+func (p GofileProvider) load(ctx context.Context, client *http.Client, rawURL, apiBase string) (gofileLoaded, error) {
 	contentID := p.ContentID(rawURL)
-	if contentID == nil {
-		return "", 0, "", "", fmt.Errorf("URL do Gofile inválida")
+	if contentID == "" {
+		return gofileLoaded{}, fmt.Errorf("URL do Gofile inválida: %s", rawURL)
 	}
-	if client == nil {
-		client = http.DefaultClient
-	}
-	base := strings.TrimRight(strings.TrimSpace(apiBase), "/")
-	custom := base != ""
-	if !custom {
-		base = "https://api.gofile.io"
-	}
-	token, err := p.gofileToken(ctx, client, base, custom)
+	client = gofileClient(client)
+	base, custom := gofileAPIBase(apiBase)
+	node, token, err := p.gofileRead(ctx, client, base, contentID, custom)
 	if err != nil {
-		return "", 0, "", "", err
+		return gofileLoaded{}, err
 	}
-	data, err := p.gofileContents(ctx, client, base, token, *contentID)
-	if err != nil && !custom && (strings.Contains(err.Error(), "notPremium") || strings.Contains(err.Error(), "expirado")) {
-		p.InvalidateToken()
-		token, err = p.gofileToken(ctx, client, base, false)
-		if err != nil {
-			return "", 0, "", "", err
-		}
-		data, err = p.gofileContents(ctx, client, base, token, *contentID)
-	}
-	if err != nil {
-		return "", 0, "", "", err
-	}
-	files := p.CollectFiles(data)
+	files := collectGofileFiles(node)
 	if len(files) == 0 {
-		return "", 0, "", "", fmt.Errorf("Gofile: nenhum arquivo encontrado neste link")
+		return gofileLoaded{}, fmt.Errorf("Gofile: nenhum arquivo encontrado neste link")
 	}
-	if len(files) != 1 {
-		return "", 0, "", "", fmt.Errorf("pasta do Gofile ainda não baixa arquivo por arquivo")
+	loaded := gofileLoaded{id: contentID, token: token, files: files, folder: len(files) != 1}
+	if loaded.folder {
+		loaded.folderTitle = gofileFolderTitle(node, contentID)
 	}
-	file := files[0]
-	if file.Link == "" {
-		return "", 0, "", "", fmt.Errorf("Gofile: o arquivo não trouxe o link de download")
-	}
-	return SanitizeFilename(file.Name, "gofile"), file.Size, file.Link, token, nil
+	return loaded, nil
 }
 
-func (p GofileProvider) gofileToken(ctx context.Context, client *http.Client, base string, custom bool) (string, error) {
-	if !custom {
-		return p.Token(client)
-	}
-	return createGofileToken(ctx, client, base)
-}
-
-// createGofileToken cria uma sessão de convidado com POST em /accounts e devolve o token;
-// só é usado com base de teste para não sujar o cache global de sessão.
-func createGofileToken(ctx context.Context, client *http.Client, base string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/accounts", nil)
-	if err != nil {
-		return "", fmt.Errorf("montar sessão do Gofile: %w", err)
-	}
-	req.Header.Set("User-Agent", gofileUA)
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("criar sessão do Gofile: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("Gofile: falha ao criar sessão de convidado HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return "", fmt.Errorf("ler sessão do Gofile: %w", err)
-	}
-	var data struct {
-		Data struct {
-			Token string `json:"token"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(body, &data); err != nil {
-		return "", fmt.Errorf("ler sessão do Gofile: %w", err)
-	}
-	if data.Data.Token == "" {
-		return "", fmt.Errorf("Gofile: falha ao criar a sessão de convidado")
-	}
-	return data.Data.Token, nil
-}
-
-// gofileContents lê /contents/<id> com o token da sessão e traduz o status da API:
-// "ok" devolve o campo data, "error-rateLimit" vira RATE_LIMIT com espera de 120s e
-// "error-notPremium" vira o aviso de sessão de convidado expirada.
-func (p GofileProvider) gofileContents(ctx context.Context, client *http.Client, base, token, contentID string) (map[string]interface{}, error) {
-	endpoint := base + "/contents/" + contentID + "?contentFilter=&page=1&pageSize=1000&sortField=name&sortDirection=1"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf("montar contents do Gofile: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-Website-Token", p.WebsiteToken(token))
-	req.Header.Set("X-BL", "en-US")
-	req.Header.Set("User-Agent", gofileUA)
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("consultar Gofile: %w", err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil, fmt.Errorf("ler contents do Gofile: %w", err)
-	}
-	var data map[string]interface{}
-	if err := json.Unmarshal(body, &data); err != nil {
-		return nil, fmt.Errorf("ler contents do Gofile: %w", err)
-	}
-	switch data["status"] {
-	case "ok":
-		payload, ok := data["data"].(map[string]interface{})
-		if !ok {
-			return nil, fmt.Errorf("Gofile: resposta ok sem data")
+// collectGofileFiles junta os arquivos. children presente (mesmo vazio) manda
+// na resposta; sem essa chave, o próprio nó pode ser o arquivo. A ordem é o
+// nome, porque a consulta pede sortField=name e o mapa JSON não guarda ordem.
+func collectGofileFiles(node gofileNode) []gofileRaw {
+	var files []gofileRaw
+	if node.Children != nil {
+		for _, child := range node.Children {
+			if file, ok := gofileRawFrom(child); ok {
+				files = append(files, file)
+			}
 		}
-		return payload, nil
-	case "error-rateLimit":
-		return nil, fmt.Errorf("RATE_LIMIT:120:Gofile limitou as requisições. Retry automático agendado.")
-	case "error-notPremium":
-		return nil, fmt.Errorf("Gofile rejeitou a sessão de convidado (token do site expirado). Tente novamente mais tarde.")
-	default:
-		if status, ok := data["status"].(string); ok && status != "" {
-			return nil, fmt.Errorf("Gofile respondeu: %s", status)
-		}
-		return nil, fmt.Errorf("Gofile: resposta inesperada da API")
+	} else if file, ok := gofileRawFrom(node); ok {
+		files = append(files, file)
 	}
+	sort.Slice(files, func(i, j int) bool { return files[i].name < files[j].name })
+	return files
+}
+
+// gofileRawFrom aceita só type=file com id e link. Sem link não há o que baixar.
+// Nome vazio passa: o Rust também aceita, e o disco recebe o fallback "gofile".
+func gofileRawFrom(node gofileNode) (gofileRaw, bool) {
+	if node.Type != "file" || node.ID == nil || node.Link == nil || node.Name == nil {
+		return gofileRaw{}, false
+	}
+	if *node.ID == "" || *node.Link == "" {
+		return gofileRaw{}, false
+	}
+	return gofileRaw{id: *node.ID, name: *node.Name, link: *node.Link, mime: node.Mime, size: node.Size}, true
+}
+
+// gofileFolderTitle usa o nome da pasta quando a API manda a chave, mesmo vazio.
+// Chave ausente cai no código do link. O texto final troca os caracteres proibidos.
+func gofileFolderTitle(node gofileNode, contentID string) string {
+	display := contentID
+	if node.Name != nil {
+		display = *node.Name
+	}
+	return SanitizeFilename(display, "gofile")
+}
+
+// FileInfo monta o que o Capturador mostra. Um arquivo devolve o nome cru
+// (a fila sanitiza na hora de gravar). Pasta devolve o título seguro e um
+// filho por arquivo, com sourceUrl estável para o usuário marcar.
+func (p GofileProvider) FileInfo(ctx context.Context, client *http.Client, rawURL, apiBase string) (models.FileInfo, error) {
+	loaded, err := p.load(ctx, client, rawURL, apiBase)
+	if err != nil {
+		return models.FileInfo{}, err
+	}
+	if !loaded.folder {
+		return gofileSingleInfo(loaded.files[0]), nil
+	}
+	return p.gofileFolderInfo(loaded), nil
+}
+
+// gofileSingleInfo é o file-info de um link com um arquivo. O nome não passa
+// por SanitizeFilename: o Rust mostra o texto da API, barra inclusive.
+func gofileSingleInfo(file gofileRaw) models.FileInfo {
+	info := models.FileInfo{Filename: file.name, Size: file.size, IsFolder: false}
+	if file.mime != "" {
+		mime := file.mime
+		info.MimeType = &mime
+	}
+	return info
+}
+
+// gofileFolderInfo soma os tamanhos e lista os filhos. Children nunca é nil:
+// a interface trata null e lista vazia de jeitos diferentes, e aqui há arquivos.
+func (p GofileProvider) gofileFolderInfo(loaded gofileLoaded) models.FileInfo {
+	children := make([]models.FileChildInfo, 0, len(loaded.files))
+	var total uint64
+	for _, file := range loaded.files {
+		total += file.size
+		page := p.ChildSourceURL(loaded.id, file.id)
+		child := models.FileChildInfo{Filename: file.name, Size: file.size, IsFolder: false, SourceURL: &page}
+		if file.mime != "" {
+			mime := file.mime
+			child.MimeType = &mime
+		}
+		children = append(children, child)
+	}
+	return models.FileInfo{Filename: loaded.folderTitle, Size: total, IsFolder: true, Children: &children}
+}
+
+// Resolve prepara o download. O nome de cada arquivo no disco é sanitizado
+// para um "a/b.bin" não criar pasta por acidente. A seleção de filhos fica
+// com a fila: a mesma resposta serve para baixar tudo ou só o que foi marcado.
+func (p GofileProvider) Resolve(ctx context.Context, client *http.Client, rawURL, apiBase string) (GofileResolved, error) {
+	loaded, err := p.load(ctx, client, rawURL, apiBase)
+	if err != nil {
+		return GofileResolved{}, err
+	}
+	resolved := GofileResolved{Token: loaded.token, Folder: loaded.folder, Title: loaded.folderTitle}
+	for _, file := range loaded.files {
+		resolved.Files = append(resolved.Files, GofileFile{
+			Name:     SanitizeFilename(file.name, "gofile"),
+			Size:     file.size,
+			Mime:     file.mime,
+			PageURL:  p.ChildSourceURL(loaded.id, file.id),
+			FetchURL: file.link,
+		})
+	}
+	if !loaded.folder {
+		resolved.Title = resolved.Files[0].Name
+	}
+	return resolved, nil
 }

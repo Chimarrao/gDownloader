@@ -97,6 +97,7 @@ func TestDetectProviderNameParity(t *testing.T) {
 		{name: "gofile www válido", url: "https://www.gofile.io/d/AbCdEf", want: "Gofile"},
 		{name: "gofile host inválido", url: "https://gofile.io.evil.com/d/AbCdEf", want: "Direct HTTP"},
 		{name: "gofile outro host", url: "https://exemplo.com/gofile.io/d/AbCdEf", want: "Direct HTTP"},
+		{name: "gofile raiz do host", url: "https://gofile.io/", want: "Gofile"},
 
 		// PixelDrain — matches() do Rust casa o host, mesmo sem /u ou /l.
 		{name: "pixeldrain válido", url: "https://pixeldrain.com/u/AbCdEfGh", want: "PixelDrain"},

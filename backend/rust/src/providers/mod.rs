@@ -162,7 +162,6 @@ pub mod archive;
 pub mod katfile;
 pub mod mediafire;
 pub mod mega;
-pub mod gofile;
 pub mod onedrive_business;
 pub mod pcloud;
 pub mod sharepoint;
@@ -1130,9 +1129,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if gdrive::GDriveProvider::matches(url) {
         return Some(Box::new(gdrive::GDriveProvider));
-    }
-    if gofile::GofileProvider::matches(url) {
-        return Some(Box::new(gofile::GofileProvider));
     }
     if rapidgator::RapidgatorProvider::matches(url) {
         return Some(Box::new(rapidgator::RapidgatorProvider));

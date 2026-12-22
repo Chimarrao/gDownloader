@@ -106,6 +106,7 @@ class Stack:
         self.proc_g, self.front = self._spawn(GO, {
             "GDL_LEGACY_PORT": str(self.rust_port),
             "GDL_PIXELDRAIN_API": ORIGIN,
+            "GDL_GOFILE_API": ORIGIN,
         })
 
     def stop_go(self):
@@ -256,9 +257,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Accept-Ranges", "bytes")
         self.end_headers()
 
+    def do_POST(self):
+        path = self._path()
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length:
+            self.rfile.read(length)
+        if path == "/accounts":
+            body = json.dumps({"data": {"token": "guest-e2e"}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            return
+        self.send_response(404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         global rate_hits, captcha_hits
         path = self._path()
+        gofile = gofile_body(path)
+        if gofile is not None:
+            body, ctype = gofile
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            return
         pixel = pixeldrain_body(path)
         if pixel is not None:
             self.send_response(200)
@@ -346,6 +380,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     time.sleep(0.008)
         except (BrokenPipeError, ConnectionResetError):
             return
+
+
+def gofile_body(path):
+    """API falsa do Gofile. O Go só usa isto quando GDL_GOFILE_API aponta para ORIGIN."""
+    if path == "/contents/e2efile":
+        return json.dumps({
+            "status": "ok",
+            "data": {
+                "children": {
+                    "f1": {
+                        "type": "file", "id": "f1", "name": "foto.bin", "size": 11,
+                        "mimetype": "application/octet-stream",
+                        "link": ORIGIN + "/gofile/foto.bin",
+                    },
+                },
+            },
+        }).encode(), "application/json"
+    if path == "/contents/e2edir":
+        return json.dumps({
+            "status": "ok",
+            "data": {
+                "name": "Album",
+                "children": {
+                    "a1": {"type": "file", "id": "a1", "name": "a.bin", "size": 4, "mimetype": "text/plain", "link": ORIGIN + "/gofile/a.bin"},
+                    "b2": {"type": "file", "id": "b2", "name": "b.bin", "size": 4, "link": ORIGIN + "/gofile/b.bin"},
+                },
+            },
+        }).encode(), "application/json"
+    if path == "/gofile/foto.bin":
+        return b"gofile-file", "application/octet-stream"
+    if path == "/gofile/a.bin":
+        return b"aaaa", "application/octet-stream"
+    if path == "/gofile/b.bin":
+        return b"bbbb", "application/octet-stream"
+    return None
 
 
 def pixeldrain_body(path):
@@ -543,6 +612,20 @@ def scenario_main():
               and isinstance(children, list) and len(children) == 2
               and children[0].get("sourceUrl") == "https://pixeldrain.com/u/a1",
               (s, info))
+        gf_file = urllib.parse.quote("https://gofile.io/d/e2efile", safe="")
+        s, info = jget(front, "/file-info?url=" + gf_file)
+        check("file-info do Gofile (arquivo) vem do Go",
+              s == 200 and isinstance(info, dict) and info.get("name") == "foto.bin" and info.get("size") == 11
+              and info.get("isFolder") is False,
+              (s, info))
+        gf_dir = urllib.parse.quote("https://gofile.io/d/e2edir", safe="")
+        s, info = jget(front, "/file-info?url=" + gf_dir)
+        children = info.get("children") if isinstance(info, dict) else None
+        check("file-info do Gofile (pasta) vem do Go com os filhos",
+              s == 200 and isinstance(info, dict) and info.get("isFolder") is True and info.get("name") == "Album"
+              and isinstance(children, list) and len(children) == 2
+              and children[0].get("sourceUrl") == "https://gofile.io/d/e2edir?file=a1",
+              (s, info))
 
         if ENGINE:
             print("== download ponta a ponta pela fila, WebSocket aberto")
@@ -592,6 +675,19 @@ setTimeout(() => process.exit(0), 25000);
                 check("lista do PixelDrain baixa os dois arquivos na pasta",
                       px_status == "complete" and created.get("provider") == "PixelDrain" and files_ok,
                       (s, px_status, created.get("provider"), files_ok))
+            if "Gofile" in ENGINE.split(","):
+                s, b, _ = req(front, "POST", "/downloads", {
+                    "url": "https://gofile.io/d/e2edir", "dest_dir": dest,
+                })
+                created = json.loads(b) if s in (200, 201) else {}
+                gf_id = created.get("id")
+                gf_item = wait_status(front, gf_id, ("complete", "error")) if gf_id else None
+                gf_status = gf_item.get("status") if gf_item else None
+                folder = os.path.join(dest, "Album")
+                files_ok = os.path.isfile(os.path.join(folder, "a.bin")) and os.path.isfile(os.path.join(folder, "b.bin"))
+                check("pasta do Gofile baixa os dois arquivos",
+                      gf_status == "complete" and created.get("provider") == "Gofile" and files_ok,
+                      (s, gf_status, created.get("provider"), files_ok))
         else:
             print("== motor desligado: o Rust não reconhece mais Direct HTTP (fica com o motor Go)")
             s, _, _ = req(front, "POST", "/downloads", {"url": ORIGIN + "/video.bin", "dest_dir": dest, "filename": "video.bin"})

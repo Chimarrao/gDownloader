@@ -79,6 +79,7 @@ https://drive.google.com.evil.com/file/d/abc
 https://exemplo.com/drive.google.com
 https://gofile.io/d/AbCdEf
 https://www.gofile.io/d/AbCdEf
+https://gofile.io/
 https://gofile.io.evil.com/d/AbCdEf
 https://exemplo.com/gofile.io/d/AbCdEf
 https://pixeldrain.com/u/AbCdEfGh
