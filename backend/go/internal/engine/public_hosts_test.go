@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -52,13 +51,6 @@ func TestGoogleDriveBaixaPelaConfirmacao(t *testing.T) {
 	}
 	if string(body) != string(payload) {
 		t.Fatalf("arquivo: %q", body)
-	}
-
-	_, err = service.Add(context.Background(), AddRequest{
-		URL: "https://drive.google.com/drive/folders/pasta", DestDir: t.TempDir(),
-	})
-	if err == nil || !strings.Contains(err.Error(), "pasta") {
-		t.Fatalf("pasta: %v", err)
 	}
 }
 

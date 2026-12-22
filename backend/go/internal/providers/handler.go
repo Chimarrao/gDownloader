@@ -371,36 +371,10 @@ func fetchMediaFireInfo(rawURL string) (models.FileInfo, error) {
 	return sites.MediaFireProvider{}.FileInfo(context.Background(), nil, rawURL, "")
 }
 
-// fetchGDriveInfo (30 linhas) implementa fetchGDriveInfo (30 linhas) no pacote providers, conforme o contrato de handler.go.
+// fetchGDriveInfo pede o arquivo ou a pasta ao Drive. GDL_GDRIVE_API, quando
+// o e2e aponta um servidor local, entra dentro do provider.
 func fetchGDriveInfo(rawURL string) (models.FileInfo, error) {
-	// Use GDrive provider parsing
-	p := sites.GDriveProvider{}
-	if id := p.ExtractID(rawURL); id != nil {
-		// Try HEAD on download URL
-		dlURL := p.DownloadURL(*id)
-		info, err := fetchDirectHTTPInfo(dlURL)
-		if err == nil && info.Filename != "" && info.Filename != "arquivo" {
-			return info, nil
-		}
-		// fallback to parsing title from HTML?
-		client := &http.Client{}
-		req, _ := http.NewRequest("GET", rawURL, nil)
-		req.Header.Set("User-Agent", sites.DefaultUserAgent)
-		resp, err := client.Do(req)
-		if err == nil {
-			defer resp.Body.Close()
-			// generic fallback
-			if info.Filename == "arquivo" {
-				info.Filename = handlerFilenameFromURL(rawURL)
-			}
-			return info, nil
-		}
-		return info, nil
-	}
-	if fid := p.ExtractFolderID(rawURL); fid != nil {
-		return models.FileInfo{Filename: sites.SanitizeFilename(*fid, "pasta"), IsFolder: true, Size: 0}, nil
-	}
-	return fetchDirectHTTPInfo(rawURL)
+	return sites.GDriveProvider{}.FileInfo(context.Background(), nil, rawURL, "")
 }
 
 // fetchYouTubeInfo (29 linhas) implementa fetchYouTubeInfo (29 linhas) no pacote providers, conforme o contrato de handler.go.

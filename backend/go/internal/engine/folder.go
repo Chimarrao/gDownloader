@@ -22,6 +22,9 @@ func applySelection(planned downloadPlan, req AddRequest) (downloadPlan, error) 
 	if planned.provider == "MediaFire" && planned.folder {
 		return shapeMediaFire(planned, req)
 	}
+	if planned.provider == "Google Drive" && planned.folder {
+		return shapeGoogleDrive(planned, req)
+	}
 	if !planned.folder {
 		if len(req.SelectedChildren) > 0 {
 			planned.identity = identityWith(planned.provider, req.URL, false, req.SelectedChildren)
@@ -90,7 +93,14 @@ func (s *Service) transferItem(ctx context.Context, client *http.Client, snapsho
 	if err != nil {
 		return snapshot.BytesDownloaded, err
 	}
+	if planned.provider == "Google Drive" {
+		ctx = withDriveCheck(ctx)
+	}
 	if !planned.folder {
+		if planned.provider == "Google Drive" {
+			snapshot.ParallelParts = 1
+			removeHTMLPartial(snapshot.DestPath)
+		}
 		return s.transferOne(ctx, client, snapshot, planned)
 	}
 	s.rememberFolder(snapshot.ID, planned)
@@ -138,6 +148,9 @@ func (s *Service) transferChild(ctx context.Context, client *http.Client, id, di
 	path, err := childDiskPath(dir, file)
 	if err != nil {
 		return before, err
+	}
+	if file.resetHTML {
+		removeHTMLPartial(path)
 	}
 	if size, done := completeChild(path, file.size); done {
 		s.reportFolder(id, before+size, total, file, size, file.size, started, started, base)

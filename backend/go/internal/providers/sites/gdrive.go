@@ -139,19 +139,20 @@ func (p GDriveProvider) EnsureDownloadResponse(resp *http.Response) (*http.Respo
 	}
 	lower := strings.ToLower(message)
 	if strings.Contains(lower, "too many users") || strings.Contains(lower, "quota exceeded") || strings.Contains(lower, "view or download this file at this time") {
-		return nil, fmt.Errorf("RATE_LIMIT:86400:Google Drive atingiu a cota pública deste arquivo. %s", message)
+		return nil, fmt.Errorf("RATE_LIMIT:86400:Google Drive atingiu a cota pública deste arquivo. O arquivo existe, mas o Google bloqueou downloads públicos temporariamente; vamos tentar novamente em até 24h.")
 	}
 	return nil, fmt.Errorf("Google Drive não liberou o arquivo: %s", message)
 }
 
-// ParseFolderChildrenFromIVD exposto para testes — portado de gdrive.rs:225
+// ParseFolderChildrenFromIVD lê a lista da pasta sem prefixo de subpasta.
 func (p GDriveProvider) ParseFolderChildrenFromIVD(ivd string) ([]map[string]interface{}, error) {
 	return p.ParseFolderChildrenFromIVDWithPrefix(ivd, "")
 }
 
-// ParseFolderChildrenFromIVDWithPrefix interpreta o JSON _DRIVE_ivd de uma pasta: cada
-// entrada é um array de 14+ campos (id, nome, mime, tamanho...) e vira um mapa com filename,
-// mimeType, size, isFolder, path (com prefixo de subpasta) e sourceUrl; pasta vazia é erro.
+// ParseFolderChildrenFromIVDWithPrefix interpreta o JSON _DRIVE_ivd de uma pasta.
+// O Rust lê o id no índice 0, o nome no 2, o mime no 3 e o tamanho no 13; uma
+// linha mais curta entra com tamanho 0. path junta o prefixo da subpasta.
+// sourceUrl é o link que selected_children compara. Sem item válido, é erro.
 func (p GDriveProvider) ParseFolderChildrenFromIVDWithPrefix(ivd, prefix string) ([]map[string]interface{}, error) {
 	var value []interface{}
 	if err := json.Unmarshal([]byte(ivd), &value); err != nil {
@@ -167,36 +168,50 @@ func (p GDriveProvider) ParseFolderChildrenFromIVDWithPrefix(ivd, prefix string)
 	var out []map[string]interface{}
 	for _, entry := range entries {
 		arr, ok := entry.([]interface{})
-		if !ok || len(arr) < 14 {
+		if !ok || len(arr) < 3 {
 			continue
 		}
-		id, _ := arr[0].(string)
-		filename, _ := arr[2].(string)
-		mime, _ := arr[3].(string)
-		var size uint64
-		if v, ok := arr[13].(float64); ok {
-			size = uint64(v)
-		}
+		id, filename, mime, size := gdriveIVDFields(arr)
 		if id == "" || filename == "" {
 			continue
 		}
-		isFolder := mime == GDriveFolderMime
-		path := filename
-		if prefix != "" {
-			path = strings.Trim(prefix, "/") + "/" + filename
-		}
-		sourceURL := ""
-		if isFolder {
-			sourceURL = fmt.Sprintf("https://drive.google.com/drive/folders/%s", id)
-		} else {
-			sourceURL = fmt.Sprintf("https://drive.google.com/file/d/%s/view", id)
-		}
-		out = append(out, map[string]interface{}{
-			"id": id, "filename": filename, "mimeType": mime, "size": size, "isFolder": isFolder, "path": path, "sourceUrl": sourceURL,
-		})
+		out = append(out, gdriveChildMap(id, filename, mime, size, prefix))
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("Pasta do Google Drive vazia ou sem arquivos acessíveis")
 	}
 	return out, nil
+}
+
+// gdriveIVDFields lê os índices que o Rust usa. Mime e tamanho faltando viram
+// vazio e zero; número negativo não é u64 no serde e aqui também zera.
+func gdriveIVDFields(arr []interface{}) (id, filename, mime string, size uint64) {
+	id, _ = arr[0].(string)
+	filename, _ = arr[2].(string)
+	if len(arr) > 3 {
+		mime, _ = arr[3].(string)
+	}
+	if len(arr) > 13 {
+		if v, ok := arr[13].(float64); ok && v >= 0 {
+			size = uint64(v)
+		}
+	}
+	return id, filename, mime, size
+}
+
+// gdriveChildMap monta o filho no formato que o parser antigo já devolvia.
+// Pasta e arquivo ganham sourceUrl público, sem o host do teste.
+func gdriveChildMap(id, filename, mime string, size uint64, prefix string) map[string]interface{} {
+	isFolder := mime == GDriveFolderMime
+	path := filename
+	if prefix != "" {
+		path = strings.Trim(prefix, "/") + "/" + filename
+	}
+	sourceURL := fmt.Sprintf("https://drive.google.com/file/d/%s/view", id)
+	if isFolder {
+		sourceURL = fmt.Sprintf("https://drive.google.com/drive/folders/%s", id)
+	}
+	return map[string]interface{}{
+		"id": id, "filename": filename, "mimeType": mime, "size": size, "isFolder": isFolder, "path": path, "sourceUrl": sourceURL,
+	}
 }

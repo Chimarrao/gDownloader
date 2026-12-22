@@ -10,9 +10,10 @@
  * Tor...), com testes provando. "Direct HTTP" são os links soltos. PixelDrain
  * baixa arquivo (/u) e lista (/l). Gofile baixa o arquivo único e a pasta /d,
  * com o cookie da sessão e os arquivos marcados. MediaFire baixa /file/ e a
- * pasta /folder/, com subpasta e o href lido na hora de gravar.
+ * pasta /folder/, com subpasta e o href lido na hora de gravar. Google Drive
+ * baixa o arquivo e a pasta pública, com subpasta e o link lido na hora de gravar.
  */
-export const ENGINE_PROVIDERS: readonly string[] = ['Direct HTTP', 'PixelDrain', 'Gofile', 'MediaFire']
+export const ENGINE_PROVIDERS: readonly string[] = ['Direct HTTP', 'PixelDrain', 'Gofile', 'MediaFire', 'Google Drive']
 
 /**
  * Valor de GDL_ENGINE_PROVIDERS para os backends. A variável de ambiente do

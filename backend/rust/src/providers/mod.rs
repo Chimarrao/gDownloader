@@ -149,7 +149,6 @@ pub fn update_global_proxy(mode: String, host: String, port: u16, username: Opti
 
 // Declara os sub-módulos de cada provedor de download
 // Em PHP seria algo como: require_once 'providers/MegaProvider.php';
-pub mod gdrive;
 #[path = "1fichier.rs"]
 pub mod fichier;
 pub mod drime;
@@ -1122,9 +1121,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if pcloud::PCloudProvider::matches(url) {
         return Some(Box::new(pcloud::PCloudProvider));
-    }
-    if gdrive::GDriveProvider::matches(url) {
-        return Some(Box::new(gdrive::GDriveProvider));
     }
     if rapidgator::RapidgatorProvider::matches(url) {
         return Some(Box::new(rapidgator::RapidgatorProvider));

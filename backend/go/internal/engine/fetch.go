@@ -16,6 +16,22 @@ import (
 // ProgressFunc recebe bytes já gravados e o total (0 se o servidor não disse).
 type ProgressFunc func(done, total uint64)
 
+type downloadCheckKey struct{}
+
+// withDownloadCheck pede ao Fetch para olhar a resposta antes de gravar.
+// O Google Drive usa isso para não salvar a página de cota como arquivo.
+func withDownloadCheck(ctx context.Context, check func(*http.Response) error) context.Context {
+	return context.WithValue(ctx, downloadCheckKey{}, check)
+}
+
+func applyDownloadCheck(ctx context.Context, resp *http.Response) error {
+	check, _ := ctx.Value(downloadCheckKey{}).(func(*http.Response) error)
+	if check == nil || resp == nil {
+		return nil
+	}
+	return check(resp)
+}
+
 // Fetch baixa a URL para dest. Se o arquivo já existe, pede Range e continua.
 // Cancelar ctx interrompe a cópia e deixa o parcial no disco para a retomada.
 func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProgress ProgressFunc, headers http.Header, pace func(uint64)) (uint64, error) {
@@ -40,6 +56,9 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return already, responseStatusError(resp)
+	}
+	if err := applyDownloadCheck(ctx, resp); err != nil {
+		return already, err
 	}
 
 	file, start, err := openFetchFile(dest, resp, already)

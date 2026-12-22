@@ -54,21 +54,21 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-22, HEAD 6af66c0; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-22, HEAD 67e612d; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 22067 (início 26512; já saiu 17%)
-  arquivos de site (host) no Rust: 18 (início 22; já saiu 18%)
+  linhas de Rust: 21184 (início 26512; já saiu 20%)
+  arquivos de site (host) no Rust: 17 (início 22; já saiu 23%)
   rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 115 violações (meta: 0)
+PLACAR DE LEGIBILIDADE: TOTAL 114 violações (meta: 0)
   R4: 15
   R5: 6
-  R10: 94
+  R10: 93
 
 Pacotes com violações (do pior para o melhor):
     99  internal/providers/sites  (R4=12, R5=4, R10=83)
-    13  internal/providers  (R4=2, R5=1, R10=10)
+    12  internal/providers  (R4=2, R5=1, R10=9)
      3  .  (R4=1, R5=1, R10=1)
 
 Pacotes JÁ padronizados, com zero violações (27):
@@ -192,7 +192,7 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 | `db.rs` | ~1550 | `internal/db` | PARCIAL. Go não tem upsert/load da fila. |
 | `migrations.rs` | 612 | `internal/db/migrations` | PARCIAL. Os dois aplicam o mesmo arquivo. Falta o teste de `PRAGMA table_info` lado a lado. |
 | `models.rs` | 685 | `internal/models` | PARCIAL. `Download` do Go usa camelCase; o Rust usa snake_case (sem `rename_all` na struct). Bug de contrato se o Go passar a servir `/downloads`. |
-| `routes/downloads.rs` | ~5900 | `internal/engine` | PARCIAL. O Go baixa HTTP direto, arquivo e pasta de PixelDrain, Gofile e MediaFire, arquivo único do Google Drive e link público do OneDrive, pausa, retoma, cancela, remove, move, pin, prioridade e o kill switch de Tor (sem ligar o Tor). O JSON vai para o hub `/ws` quando a fila roda. Ainda não está ligado no `main.go`, então a UI segue no Rust. O limite de velocidade é só gravado. |
+| `routes/downloads.rs` | ~5900 | `internal/engine` | PARCIAL. O Go baixa HTTP direto, arquivo e pasta de PixelDrain, Gofile, MediaFire e Google Drive, e link público do OneDrive, pausa, retoma, cancela, remove, move, pin, prioridade e o kill switch de Tor (sem ligar o Tor). O JSON vai para o hub `/ws` quando a fila roda. Ainda não está ligado no `main.go`, então a UI segue no Rust. O limite de velocidade é só gravado. |
 | `main.rs` + `lib.rs` | ~425 | `main.go` | PARCIAL. Os dois processos sobem. |
 
 ### Providers (file-info no switch do Go: YouTube, Gofile, PixelDrain, Google Drive, MediaFire)
@@ -203,7 +203,7 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 | `pixeldrain.rs` | — | COMPLETO (2026-12-22). Arquivo `/u` e lista `/l` no motor Go; `selected_children` filtra pela URL pública; `#item` é ignorado. O `.rs` e o teste Rust foram apagados. `ENGINE_PROVIDERS` inclui PixelDrain. Sem prova no site real. |
 | `gofile.rs` | — | COMPLETO (2026-12-22). Arquivo único e pasta no motor Go, com cookie da sessão e `selected_children`. O `.rs` foi apagado. `ENGINE_PROVIDERS` inclui Gofile. Sem prova no site real. |
 | `mediafire.rs` | — | COMPLETO (2026-12-22). Arquivo `/file/` e pasta `/folder/` no motor Go, com subpasta e href lido na hora de gravar. O `.rs` e o teste Rust foram apagados. `ENGINE_PROVIDERS` inclui MediaFire. Sem prova no site real. |
-| `gdrive.rs` | 776 | PARCIAL. Arquivo único passa pela confirmação no motor Go, com HTML local. Pasta continua no Rust. O `.rs` continua porque a fila viva ainda chama ele. |
+| `gdrive.rs` | — | COMPLETO (2026-12-22). Arquivo e pasta pública no motor Go, com subpasta e link lido na hora de gravar. Página de cota não é gravada. O `.rs` e os testes Rust foram apagados. `ENGINE_PROVIDERS` inclui Google Drive. Sem prova no site real. |
 | `youtube.rs` | 1246 | PARCIAL. File-info no Go; sessão inválida volta ao Rust. |
 | `akirabox.rs` | 181 | PARCIAL. Helper HTTP existe; file-info do switch é HEAD. |
 | `1fichier.rs` `rapidgator.rs` `sendnow.rs` `brfiles.rs` `brupload.rs` `drime.rs` `moondl.rs` `transferit.rs` `archive.rs` `sharepoint.rs` | vários | PARCIAL. Há parser no Go. O switch de file-info não chama. Download no Rust. |
@@ -256,12 +256,12 @@ Rust e Go subiam os dois o proxy de interceptação em 127.0.0.1:9667; `proxy_in
 `sua chamada no main.rs`, a rota em `lib.rs` e a dependência `rcgen` foram apagados. O Go é o único
 dono do proxy e das rotas /intercept*. **Fase 2e concluída (Fase 2 inteira):** as rotas mortas
 `/providers`, `/detect` e GET `/captcha` saíram do Rust; `detect_compare.py` passou a comparar o Go
-com o golden congelado `tools/e2e/detect_golden.json`. **Fase 3, PixelDrain, Gofile e MediaFire concluídos (2026-12-22):** arquivo e pasta no motor Go; `pixeldrain.rs`, `gofile.rs` e `mediafire.rs` apagados. Próximo passo: Fase 3, Google Drive.
+com o golden congelado `tools/e2e/detect_golden.json`. **Fase 3, PixelDrain, Gofile, MediaFire e Google Drive concluídos (2026-12-22):** arquivo e pasta no motor Go; `pixeldrain.rs`, `gofile.rs`, `mediafire.rs` e `gdrive.rs` apagados. Próximo passo: Fase 3, OneDrive/SharePoint.
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/cmd/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 
-`routes/stats.rs` foi apagado. `pixeldrain.rs`, `gofile.rs` e `mediafire.rs` também: o motor Go baixa esses hosts (arquivo e pasta). Apagar o `.rs` de um host só no commit em que esse host entra em `ENGINE_PROVIDERS`. `gdrive.rs` continua até a pasta do Google Drive ter a mesma prova.
+`routes/stats.rs` foi apagado. `pixeldrain.rs`, `gofile.rs`, `mediafire.rs` e `gdrive.rs` também: o motor Go baixa esses hosts (arquivo e pasta). Apagar o `.rs` de um host só no commit em que esse host entra em `ENGINE_PROVIDERS`. O arquivo público do OneDrive já baixa; a pasta `:f:` continua no Rust, então o nome "OneDrive" ainda não entra em `ENGINE_PROVIDERS`.
 
 Ainda não dá para apagar `backend/rust`. Os outros hosts ainda passam pela fila do Rust.
 
-Próximo passo: Google Drive (arquivo e pasta). Pastas dos outros hosts e o login do OneDrive continuam no Rust. `POST /config/downloads` e `POST /captcha/submit` (id que não é do motor) continuam no Rust porque acordam a fila em memória.
+Próximo passo: OneDrive/SharePoint (pasta `:f:` antes de registrar o provider; login não inventar). Pastas dos outros hosts continuam no Rust. `POST /config/downloads` e `POST /captcha/submit` (id que não é do motor) continuam no Rust porque acordam a fila em memória.

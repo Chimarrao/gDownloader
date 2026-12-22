@@ -9,8 +9,9 @@ import (
 	"strings"
 )
 
-// PlanDownload resolve um arquivo público do Drive. apiBase vazio usa
-// drive.google.com. Pasta fica de fora: o motor ainda grava um destino só.
+// PlanDownload resolve um arquivo público. apiBase vazio fala com
+// drive.google.com ou com GDL_GDRIVE_API. Pasta não cabe neste retorno:
+// a fila chama Resolve e só usa isto na hora de gravar cada arquivo.
 func (p GDriveProvider) PlanDownload(ctx context.Context, client *http.Client, rawURL, apiBase string) (string, uint64, string, error) {
 	if p.IsFolderURL(rawURL) {
 		return "", 0, "", fmt.Errorf("pasta do Google Drive ainda não baixa arquivo por arquivo")
@@ -19,14 +20,13 @@ func (p GDriveProvider) PlanDownload(ctx context.Context, client *http.Client, r
 	if id == nil || *id == "" {
 		return "", 0, "", fmt.Errorf("URL do Google Drive inválida")
 	}
-	if client == nil {
-		client = http.DefaultClient
-	}
+	client = gdriveClient(client)
 	initial := p.driveDownloadURL(*id, apiBase)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, initial, nil)
 	if err != nil {
 		return "", 0, "", fmt.Errorf("montar download do Google Drive: %w", err)
 	}
+	req.Header.Set("User-Agent", DefaultUserAgent)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", 0, "", fmt.Errorf("abrir Google Drive: %w", err)
@@ -56,11 +56,7 @@ func (p GDriveProvider) PlanDownload(ctx context.Context, client *http.Client, r
 }
 
 func (p GDriveProvider) driveDownloadURL(id, apiBase string) string {
-	base := strings.TrimRight(strings.TrimSpace(apiBase), "/")
-	if base == "" {
-		base = "https://drive.google.com"
-	}
-	return base + "/uc?export=download&id=" + url.QueryEscape(id)
+	return gdriveBase(apiBase) + "/uc?export=download&id=" + url.QueryEscape(id)
 }
 
 // filenameFromDisposition extrai o valor entre aspas de  filename="..." no cabeçalho

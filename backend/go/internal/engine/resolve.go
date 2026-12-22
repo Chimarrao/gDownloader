@@ -33,14 +33,15 @@ type downloadPlan struct {
 // relativo dentro da pasta (a subpasta do MediaFire). open, quando preenchido,
 // descobre a URL dos bytes na hora do Fetch: o href do MediaFire expira.
 type plannedFile struct {
-	name     string
-	relPath  string
-	size     uint64
-	mime     string
-	pageURL  string
-	fetchURL string
-	header   http.Header
-	open     func(context.Context, *http.Client) (string, error)
+	name      string
+	relPath   string
+	size      uint64
+	mime      string
+	pageURL   string
+	fetchURL  string
+	header    http.Header
+	open      func(context.Context, *http.Client) (string, error)
+	resetHTML bool
 }
 
 // plan escolhe o primeiro provider cujo Matches aceita a URL e delega a
@@ -141,24 +142,6 @@ func (s *Service) planMediaFireFolder(ctx context.Context, mediafire sites.Media
 		planned.size += file.Size
 	}
 	return planned, nil
-}
-
-// planGoogleDrive resolve um link do Google Drive pela API, incluindo a
-// confirmação de arquivo grande quando o provider fizer, e devolve o plano.
-func (s *Service) planGoogleDrive(ctx context.Context, drive sites.GDriveProvider, rawURL string) (downloadPlan, error) {
-	name, size, fetchURL, err := drive.PlanDownload(
-		ctx, nil, rawURL, s.apiBaseFor("drive.google.com"),
-	)
-	if err != nil {
-		return downloadPlan{}, err
-	}
-	return downloadPlan{
-		provider: "Google Drive",
-		identity: identityKey("Google Drive", rawURL),
-		filename: name,
-		size:     size,
-		fetchURL: fetchURL,
-	}, nil
 }
 
 // planOneDrive resolve links do OneDrive/SharePoint escolhendo o host de API

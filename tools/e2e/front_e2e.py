@@ -108,6 +108,7 @@ class Stack:
             "GDL_PIXELDRAIN_API": ORIGIN,
             "GDL_GOFILE_API": ORIGIN,
             "GDL_MEDIAFIRE_API": ORIGIN,
+            "GDL_GDRIVE_API": ORIGIN,
         })
 
     def stop_go(self):
@@ -281,6 +282,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         global rate_hits, captcha_hits
         path = self._path()
+        gdrive = gdrive_body(self.path)
+        if gdrive is not None:
+            body, ctype = gdrive
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            return
         mediafire = mediafire_body(self.path)
         if mediafire is not None:
             body, ctype = mediafire
@@ -394,6 +408,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     time.sleep(0.008)
         except (BrokenPipeError, ConnectionResetError):
             return
+
+
+def gdrive_body(raw_path):
+    """Páginas falsas do Google Drive. O Go só usa isto com GDL_GDRIVE_API."""
+    path, _, query = raw_path.partition("?")
+    qs = urllib.parse.parse_qs(query)
+    if path == "/drive/folders/e2edir":
+        ivd = ('[[["a",["x"],"a.bin","text/plain",0,null,0,0,0,0,0,null,null,4],'
+               '["e2esub",["x"],"extra","application/vnd.google-apps.folder",0,null,0,0,0,0,0,null,null,0]]]')
+        html = "<title>DriveAlbum - Google Drive</title>window['_DRIVE_ivd'] = '" + ivd + "';"
+        return html.encode(), "text/html"
+    if path == "/drive/folders/e2esub":
+        ivd = '[[["b",["x"],"b.bin","text/plain",0,null,0,0,0,0,0,null,null,4]]]'
+        html = "<title>extra</title>window['_DRIVE_ivd'] = '" + ivd + "';"
+        return html.encode(), "text/html"
+    file_id = (qs.get("id") or [""])[0]
+    if path == "/uc" and file_id == "a":
+        return b"aaaa", "application/octet-stream"
+    if path == "/uc" and file_id == "b":
+        return b"bbbb", "application/octet-stream"
+    return None
 
 
 def mediafire_body(raw_path):
@@ -691,6 +726,15 @@ def scenario_main():
               and paths == {"a.bin", "extra/b.bin"}
               and any(c.get("sourceUrl") == "https://www.mediafire.com/file/a/a.bin" for c in (children or [])),
               (s, info))
+        gd_dir = urllib.parse.quote("https://drive.google.com/drive/folders/e2edir", safe="")
+        s, info = jget(front, "/file-info?url=" + gd_dir)
+        children = info.get("children") if isinstance(info, dict) else None
+        paths = {c.get("path") for c in children} if isinstance(children, list) else set()
+        check("file-info do Google Drive (pasta) vem do Go com subpasta",
+              s == 200 and isinstance(info, dict) and info.get("isFolder") is True and info.get("name") == "DriveAlbum"
+              and paths == {"a.bin", "extra/b.bin"}
+              and any(c.get("sourceUrl") == "https://drive.google.com/file/d/a/view" for c in (children or [])),
+              (s, info))
 
         if ENGINE:
             print("== download ponta a ponta pela fila, WebSocket aberto")
@@ -766,6 +810,19 @@ setTimeout(() => process.exit(0), 25000);
                 check("pasta do MediaFire baixa arquivo e subpasta",
                       mf_status == "complete" and created.get("provider") == "MediaFire" and files_ok,
                       (s, mf_status, created.get("provider"), files_ok, b[:240]))
+            if "Google Drive" in ENGINE.split(","):
+                s, b, _ = req(front, "POST", "/downloads", {
+                    "url": "https://drive.google.com/drive/folders/e2edir", "dest_dir": dest,
+                })
+                created = json.loads(b) if s in (200, 201) else {}
+                gd_id = created.get("id")
+                gd_item = wait_status(front, gd_id, ("complete", "error")) if gd_id else None
+                gd_status = gd_item.get("status") if gd_item else None
+                folder = os.path.join(dest, "DriveAlbum")
+                files_ok = os.path.isfile(os.path.join(folder, "a.bin")) and os.path.isfile(os.path.join(folder, "extra", "b.bin"))
+                check("pasta do Google Drive baixa arquivo e subpasta",
+                      gd_status == "complete" and created.get("provider") == "Google Drive" and files_ok,
+                      (s, gd_status, created.get("provider"), files_ok, b[:240]))
         else:
             print("== motor desligado: o Rust não reconhece mais Direct HTTP (fica com o motor Go)")
             s, _, _ = req(front, "POST", "/downloads", {"url": ORIGIN + "/video.bin", "dest_dir": dest, "filename": "video.bin"})
