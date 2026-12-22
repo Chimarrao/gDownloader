@@ -29,14 +29,18 @@ type downloadPlan struct {
 // plannedFile é um arquivo dentro de uma pasta. pageURL é o link que a
 // interface manda em selected_children; fetchURL é de onde os bytes saem.
 // header viaja com o arquivo: o Gofile precisa do cookie em cada filho, e o
-// PixelDrain deixa o mapa vazio.
+// PixelDrain deixa o mapa vazio. relPath, quando preenchido, é o caminho
+// relativo dentro da pasta (a subpasta do MediaFire). open, quando preenchido,
+// descobre a URL dos bytes na hora do Fetch: o href do MediaFire expira.
 type plannedFile struct {
 	name     string
+	relPath  string
 	size     uint64
 	mime     string
 	pageURL  string
 	fetchURL string
 	header   http.Header
+	open     func(context.Context, *http.Client) (string, error)
 }
 
 // plan escolhe o primeiro provider cujo Matches aceita a URL e delega a
@@ -91,9 +95,12 @@ func (s *Service) planPixelDrain(ctx context.Context, pixel sites.PixelDrainProv
 	}, nil
 }
 
-// planMediaFire resolve um link do MediaFire pela API e devolve o plano com
-// nome, tamanho e URL direta; erros do provider sobem sem alteração.
+// planMediaFire manda /folder/ para a lista recursiva. /file/ continua um
+// arquivo só, com o href do botão resolvido neste plano.
 func (s *Service) planMediaFire(ctx context.Context, mediafire sites.MediaFireProvider, rawURL string) (downloadPlan, error) {
+	if mediafire.IsFolderURL(rawURL) {
+		return s.planMediaFireFolder(ctx, mediafire, rawURL)
+	}
 	name, size, fetchURL, err := mediafire.PlanDownload(
 		ctx, nil, rawURL, s.apiBaseFor("mediafire.com"),
 	)
@@ -107,6 +114,33 @@ func (s *Service) planMediaFire(ctx context.Context, mediafire sites.MediaFirePr
 		size:     size,
 		fetchURL: fetchURL,
 	}, nil
+}
+
+// planMediaFireFolder guarda a página de cada arquivo, não o href. open lê
+// o botão na hora do Fetch. O caminho relativo vira a subpasta no disco.
+func (s *Service) planMediaFireFolder(ctx context.Context, mediafire sites.MediaFireProvider, rawURL string) (downloadPlan, error) {
+	apiBase := s.apiBaseFor("mediafire.com")
+	folder, err := mediafire.ListFolder(ctx, nil, rawURL, apiBase)
+	if err != nil {
+		return downloadPlan{}, err
+	}
+	planned := downloadPlan{
+		provider: "MediaFire",
+		identity: identityKey("MediaFire", rawURL),
+		filename: folder.Title,
+		folder:   true,
+	}
+	for _, file := range folder.Files {
+		pageURL := file.PageURL
+		planned.files = append(planned.files, plannedFile{
+			name: file.Name, relPath: file.Path, size: file.Size, mime: file.Mime, pageURL: pageURL,
+			open: func(ctx context.Context, client *http.Client) (string, error) {
+				return mediafire.OpenDownload(ctx, client, pageURL, apiBase)
+			},
+		})
+		planned.size += file.Size
+	}
+	return planned, nil
 }
 
 // planGoogleDrive resolve um link do Google Drive pela API, incluindo a

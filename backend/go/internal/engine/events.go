@@ -71,16 +71,17 @@ func newProgress(id string, bytes, total, speed, eta uint64, status string, pack
 	}}
 }
 
-// newFolderProgress é o progress de um arquivo dentro da pasta. child_path
-// fica null, como o Rust manda na lista do PixelDrain; a interface casa o
-// filho pelo child_filename.
-func newFolderProgress(id string, bytes, total, speed, eta uint64, status string, packageID *string, childName string, childBytes, childTotal, childSpeed, childEta uint64) Event {
+// newFolderProgress é o progress de um arquivo dentro da pasta. childPath nil
+// deixa child_path null, como o Rust manda na lista do PixelDrain (a interface
+// casa pelo nome). A pasta do MediaFire manda o caminho relativo: dois arquivos
+// podem ter o mesmo nome em subpastas diferentes.
+func newFolderProgress(id string, bytes, total, speed, eta uint64, status string, packageID *string, childName string, childPath *string, childBytes, childTotal, childSpeed, childEta uint64) Event {
 	name := childName
 	got, childSize, childRate, childLeft := childBytes, childTotal, childSpeed, childEta
 	return Event{body: progressBody{
 		Type: "progress", ID: id, Bytes: bytes, Total: total,
 		Speed: speed, Eta: eta, Status: status, PackageID: packageID,
-		ChildFilename: &name, ChildBytes: &got, ChildTotal: &childSize,
+		ChildPath: childPath, ChildFilename: &name, ChildBytes: &got, ChildTotal: &childSize,
 		ChildSpeed: &childRate, ChildEta: &childLeft,
 	}}
 }

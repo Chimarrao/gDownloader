@@ -6,16 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 )
 
-// PlanDownload lê a página /file/ e devolve o link direto do botão de download.
-// apiBase vazio busca o MediaFire de verdade. Com base preenchida, a página
-// de teste troca só o host. Pasta é recusada: o motor ainda grava um arquivo só.
+// PlanDownload lê a página /file/ e devolve o link direto do botão.
+// Pasta não passa por aqui: ListFolder guarda a página e OpenDownload
+// resolve o href na hora de gravar. apiBase vazio usa o host colado pelo usuário.
 func (p MediaFireProvider) PlanDownload(ctx context.Context, client *http.Client, rawURL, apiBase string) (string, uint64, string, error) {
-	if p.IsFolderURL(rawURL) {
-		return "", 0, "", fmt.Errorf("pasta do MediaFire ainda não baixa arquivo por arquivo")
-	}
 	if !p.Matches(rawURL) {
 		return "", 0, "", fmt.Errorf("URL do MediaFire inválida")
 	}
@@ -53,10 +51,47 @@ func (p MediaFireProvider) PlanDownload(ctx context.Context, client *http.Client
 	return name, mediaFireSize(ctx, client, *link), *link, nil
 }
 
-// mediaFirePage troca só esquema e host da URL pelo apiBase de teste, preservando caminho e
-// consulta; com apiBase vazio devolve a URL original.
+// OpenDownload abre a página normal_download e devolve o href do botão.
+// apiBase troca só o host, para o teste não sair do httptest. A página real
+// fica guardada no plano; este passo roda imediatamente antes do Fetch.
+func (p MediaFireProvider) OpenDownload(ctx context.Context, client *http.Client, pageURL, apiBase string) (string, error) {
+	page, err := mediaFirePage(pageURL, apiBase)
+	if err != nil {
+		return "", err
+	}
+	return p.ResolveDirectDownloadURL(ctx, client, page)
+}
+
+// ResolveDirectDownloadURL baixa o HTML e procura o botão. Sem href http,
+// o texto é o mesmo que o provider Rust mostrava na interface.
+func (p MediaFireProvider) ResolveDirectDownloadURL(ctx context.Context, client *http.Client, pageURL string) (string, error) {
+	client = mediaFireClient(client)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	html, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return "", err
+	}
+	if link := p.ExtractDirectLink(string(html)); link != nil && *link != "" {
+		return *link, nil
+	}
+	return "", fmt.Errorf("link de download não encontrado na página do MediaFire")
+}
+
+// mediaFirePage troca esquema e host quando há servidor de teste. A base
+// vazia cai em GDL_MEDIAFIRE_API; sem os dois, a URL colada segue intacta.
 func mediaFirePage(rawURL, apiBase string) (string, error) {
 	base := strings.TrimRight(strings.TrimSpace(apiBase), "/")
+	if base == "" {
+		base = strings.TrimRight(strings.TrimSpace(os.Getenv("GDL_MEDIAFIRE_API")), "/")
+	}
 	if base == "" {
 		return rawURL, nil
 	}
@@ -73,8 +108,8 @@ func mediaFirePage(rawURL, apiBase string) (string, error) {
 	return page.String(), nil
 }
 
-// mediaFireSize faz um HEAD no link direto para descobrir o tamanho do arquivo; falha de
-// rede ou ausência de Content-Length devolvem 0 sem interromper o plano de download.
+// mediaFireSize faz HEAD no link direto. Falha de rede ou ausência de
+// Content-Length devolvem 0 e o download segue sem tamanho declarado.
 func mediaFireSize(ctx context.Context, client *http.Client, rawURL string) uint64 {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
 	if err != nil {

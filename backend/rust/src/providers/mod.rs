@@ -160,7 +160,6 @@ pub mod moondl;
 pub mod akirabox;
 pub mod archive;
 pub mod katfile;
-pub mod mediafire;
 pub mod mega;
 pub mod onedrive_business;
 pub mod pcloud;
@@ -1088,9 +1087,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     // O primeiro que reconhecer a URL vence — sem overlap entre eles
     if mega::MegaProvider::matches(url) {
         return Some(Box::new(mega::MegaProvider));
-    }
-    if mediafire::MediaFireProvider::matches(url) {
-        return Some(Box::new(mediafire::MediaFireProvider));
     }
     if drime::DrimeProvider::matches(url) {
         return Some(Box::new(drime::DrimeProvider));

@@ -368,7 +368,7 @@ func fetchPixelDrainInfo(rawURL string) (models.FileInfo, error) {
 }
 
 func fetchMediaFireInfo(rawURL string) (models.FileInfo, error) {
-	return sites.MediaFireProvider{}.FileInfo(rawURL)
+	return sites.MediaFireProvider{}.FileInfo(context.Background(), nil, rawURL, "")
 }
 
 // fetchGDriveInfo (30 linhas) implementa fetchGDriveInfo (30 linhas) no pacote providers, conforme o contrato de handler.go.

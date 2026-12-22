@@ -107,6 +107,7 @@ class Stack:
             "GDL_LEGACY_PORT": str(self.rust_port),
             "GDL_PIXELDRAIN_API": ORIGIN,
             "GDL_GOFILE_API": ORIGIN,
+            "GDL_MEDIAFIRE_API": ORIGIN,
         })
 
     def stop_go(self):
@@ -280,6 +281,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         global rate_hits, captcha_hits
         path = self._path()
+        mediafire = mediafire_body(self.path)
+        if mediafire is not None:
+            body, ctype = mediafire
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            return
         gofile = gofile_body(path)
         if gofile is not None:
             body, ctype = gofile
@@ -380,6 +394,48 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     time.sleep(0.008)
         except (BrokenPipeError, ConnectionResetError):
             return
+
+
+def mediafire_body(raw_path):
+    """API e páginas falsas do MediaFire. O Go só usa isto com GDL_MEDIAFIRE_API."""
+    path, _, query = raw_path.partition("?")
+    qs = urllib.parse.parse_qs(query)
+    key = (qs.get("folder_key") or [""])[0]
+    kind = (qs.get("content_type") or [""])[0]
+    if path == "/api/1.4/folder/get_info.php" and key == "e2edir":
+        return json.dumps({"response": {"folder_info": {"name": "Album"}}}).encode(), "application/json"
+    if path == "/api/1.4/folder/get_content.php" and key == "e2edir" and kind == "files":
+        return json.dumps({"response": {"folder_content": {
+            "files": [{
+                "filename": "a.bin", "size": "4", "mimetype": "text/plain",
+                "links": {"normal_download": "https://www.mediafire.com/file/a/a.bin"},
+            }],
+            "more_chunks": "no",
+        }}}).encode(), "application/json"
+    if path == "/api/1.4/folder/get_content.php" and key == "e2edir" and kind == "folders":
+        return json.dumps({"response": {"folder_content": {
+            "folders": [{"folderkey": "e2esub", "name": "extra"}],
+            "more_chunks": "no",
+        }}}).encode(), "application/json"
+    if path == "/api/1.4/folder/get_content.php" and key == "e2esub" and kind == "files":
+        return json.dumps({"response": {"folder_content": {
+            "files": [{
+                "filename": "b.bin", "size": "4",
+                "links": {"normal_download": "https://www.mediafire.com/file/b/b.bin"},
+            }],
+            "more_chunks": "no",
+        }}}).encode(), "application/json"
+    if path == "/api/1.4/folder/get_content.php" and key == "e2esub" and kind == "folders":
+        return json.dumps({"response": {"folder_content": {"folders": [], "more_chunks": "no"}}}).encode(), "application/json"
+    if path == "/file/a/a.bin":
+        return f'<a id="downloadButton" href="{ORIGIN}/mf/a.bin">baixar</a>'.encode(), "text/html"
+    if path == "/file/b/b.bin":
+        return f'<a id="downloadButton" href="{ORIGIN}/mf/b.bin">baixar</a>'.encode(), "text/html"
+    if path == "/mf/a.bin":
+        return b"aaaa", "application/octet-stream"
+    if path == "/mf/b.bin":
+        return b"bbbb", "application/octet-stream"
+    return None
 
 
 def gofile_body(path):
@@ -626,6 +682,15 @@ def scenario_main():
               and isinstance(children, list) and len(children) == 2
               and children[0].get("sourceUrl") == "https://gofile.io/d/e2edir?file=a1",
               (s, info))
+        mf_dir = urllib.parse.quote("https://www.mediafire.com/folder/e2edir/Album", safe="")
+        s, info = jget(front, "/file-info?url=" + mf_dir)
+        children = info.get("children") if isinstance(info, dict) else None
+        paths = {c.get("path") for c in children} if isinstance(children, list) else set()
+        check("file-info do MediaFire (pasta) vem do Go com subpasta",
+              s == 200 and isinstance(info, dict) and info.get("isFolder") is True and info.get("name") == "Album"
+              and paths == {"a.bin", "extra/b.bin"}
+              and any(c.get("sourceUrl") == "https://www.mediafire.com/file/a/a.bin" for c in (children or [])),
+              (s, info))
 
         if ENGINE:
             print("== download ponta a ponta pela fila, WebSocket aberto")
@@ -688,6 +753,19 @@ setTimeout(() => process.exit(0), 25000);
                 check("pasta do Gofile baixa os dois arquivos",
                       gf_status == "complete" and created.get("provider") == "Gofile" and files_ok,
                       (s, gf_status, created.get("provider"), files_ok))
+            if "MediaFire" in ENGINE.split(","):
+                s, b, _ = req(front, "POST", "/downloads", {
+                    "url": "https://www.mediafire.com/folder/e2edir/Album", "dest_dir": dest,
+                })
+                created = json.loads(b) if s in (200, 201) else {}
+                mf_id = created.get("id")
+                mf_item = wait_status(front, mf_id, ("complete", "error")) if mf_id else None
+                mf_status = mf_item.get("status") if mf_item else None
+                folder = os.path.join(dest, "Album")
+                files_ok = os.path.isfile(os.path.join(folder, "a.bin")) and os.path.isfile(os.path.join(folder, "extra", "b.bin"))
+                check("pasta do MediaFire baixa arquivo e subpasta",
+                      mf_status == "complete" and created.get("provider") == "MediaFire" and files_ok,
+                      (s, mf_status, created.get("provider"), files_ok, b[:240]))
         else:
             print("== motor desligado: o Rust não reconhece mais Direct HTTP (fica com o motor Go)")
             s, _, _ = req(front, "POST", "/downloads", {"url": ORIGIN + "/video.bin", "dest_dir": dest, "filename": "video.bin"})

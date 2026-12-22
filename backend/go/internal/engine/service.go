@@ -54,8 +54,8 @@ func (s *Service) Events() <-chan Event {
 }
 
 // Add cria um download e começa a baixar. Arquivo /u/id do PixelDrain baixa
-// a API. Lista /l/id e pasta do Gofile viram uma pasta com um arquivo por
-// item (ou só os que selected_children marcou).
+// a API. Lista /l/id, pasta do Gofile e pasta do MediaFire viram uma pasta
+// com um arquivo por item (ou só os que selected_children marcou).
 func (s *Service) Add(ctx context.Context, req AddRequest) (Item, error) {
 	if req.URL == "" || req.DestDir == "" {
 		return Item{}, fmt.Errorf("url e dest_dir são obrigatórios")

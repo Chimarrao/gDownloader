@@ -67,6 +67,10 @@ func childrenOf(files []plannedFile) []FileChild {
 			mime := file.mime
 			child.MimeType = &mime
 		}
+		if file.relPath != "" {
+			path := file.relPath
+			child.Path = &path
+		}
 		out = append(out, child)
 	}
 	return out

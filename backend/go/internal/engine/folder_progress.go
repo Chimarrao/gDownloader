@@ -44,7 +44,18 @@ func (s *Service) reportFolder(id string, got, total uint64, file plannedFile, c
 	packageID := current.PackageID
 	s.mu.Unlock()
 	childSpeed, childEta := childRate(childGot, childTotal, childStarted)
-	s.publish(newFolderProgress(id, got, total, speed, eta, "downloading", packageID, file.name, childGot, childTotal, childSpeed, childEta))
+	s.publish(newFolderProgress(id, got, total, speed, eta, "downloading", packageID, file.name, folderChildPath(file), childGot, childTotal, childSpeed, childEta))
+}
+
+// folderChildPath manda o caminho relativo só quando ele difere do nome.
+// Arquivo na raiz da pasta continua com child_path null, e a interface casa
+// pelo filename. Subpasta precisa do path, senão dois nomes iguais se misturam.
+func folderChildPath(file plannedFile) *string {
+	if file.relPath == "" || file.relPath == file.name {
+		return nil
+	}
+	path := file.relPath
+	return &path
 }
 
 // applyChild grava o progresso no filho cujo sourceUrl é a página do arquivo.

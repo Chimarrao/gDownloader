@@ -6,17 +6,21 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 // applySelection ajusta o plano quando o pedido traz arquivos marcados.
 // Gofile tem regra própria (um arquivo marcado ainda vai para uma pasta).
-// Pasta do PixelDrain passa pelo filtro e ganha identidade ::folder::.
-// Arquivo solto só muda a identidade se houver seleção, para bater com
-// download_identity_key do Rust; sem seleção o texto continua ::file::.
+// Pasta do MediaFire filtra pelo source_url. Pasta do PixelDrain passa pelo
+// filtro e ganha identidade ::folder::. Arquivo solto só muda a identidade
+// se houver seleção, para bater com download_identity_key do Rust.
 func applySelection(planned downloadPlan, req AddRequest) (downloadPlan, error) {
 	if planned.provider == "Gofile" {
 		return shapeGofile(planned, req)
+	}
+	if planned.provider == "MediaFire" && planned.folder {
+		return shapeMediaFire(planned, req)
 	}
 	if !planned.folder {
 		if len(req.SelectedChildren) > 0 {
@@ -131,13 +135,23 @@ func (s *Service) transferFolder(ctx context.Context, client *http.Client, id, d
 // transferChild grava um arquivo da pasta. Se ele já está completo no disco,
 // não pede a rede de novo (o Rust faz o mesmo na retomada da lista).
 func (s *Service) transferChild(ctx context.Context, client *http.Client, id, dir string, file plannedFile, before, total uint64, started time.Time, base uint64, pacer *pacer) (uint64, error) {
-	path := filepath.Join(dir, file.name)
+	path, err := childDiskPath(dir, file)
+	if err != nil {
+		return before, err
+	}
 	if size, done := completeChild(path, file.size); done {
 		s.reportFolder(id, before+size, total, file, size, file.size, started, started, base)
 		return before + size, nil
 	}
+	fetchURL, err := fileFetchURL(ctx, client, file)
+	if err != nil {
+		return before, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return before, fmt.Errorf("criar a pasta do download: %w", err)
+	}
 	childStarted := time.Now()
-	got, err := Fetch(ctx, client, file.fetchURL, path, func(childGot, childTotal uint64) {
+	got, err := Fetch(ctx, client, fetchURL, path, func(childGot, childTotal uint64) {
 		if childTotal == 0 {
 			childTotal = file.size
 		}
@@ -174,7 +188,11 @@ func completeChild(path string, size uint64) (uint64, bool) {
 func folderBytes(dir string, files []plannedFile) uint64 {
 	var total uint64
 	for _, file := range files {
-		info, err := os.Stat(filepath.Join(dir, file.name))
+		path, err := childDiskPath(dir, file)
+		if err != nil {
+			continue
+		}
+		info, err := os.Stat(path)
 		if err != nil || info.IsDir() {
 			continue
 		}
@@ -185,4 +203,33 @@ func folderBytes(dir string, files []plannedFile) uint64 {
 		total += n
 	}
 	return total
+}
+
+// childDiskPath junta a pasta do download com o nome ou com o caminho
+// relativo. ".." e caminho absoluto são recusados: a subpasta do MediaFire
+// não pode gravar fora do dest_path que o Add escolheu.
+func childDiskPath(dir string, file plannedFile) (string, error) {
+	rel := file.name
+	if file.relPath != "" {
+		rel = file.relPath
+	}
+	rel = filepath.Clean(rel)
+	if rel == "." || rel == "" || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("caminho do arquivo inválido")
+	}
+	full := filepath.Join(dir, rel)
+	base := filepath.Clean(dir)
+	if full != base && !strings.HasPrefix(full, base+string(os.PathSeparator)) {
+		return "", fmt.Errorf("caminho do arquivo inválido")
+	}
+	return full, nil
+}
+
+// fileFetchURL usa o href já resolvido. Se o plano trouxe open, a página é
+// lida agora: a pasta do MediaFire não guarda o botão desde o Add.
+func fileFetchURL(ctx context.Context, client *http.Client, file plannedFile) (string, error) {
+	if file.open != nil {
+		return file.open(ctx, client)
+	}
+	return file.fetchURL, nil
 }
