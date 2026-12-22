@@ -96,13 +96,21 @@ func (p MediaFireProvider) ExtractFilenameFromURL(rawURL string) *string {
 }
 
 var downloadButtonRe = regexp.MustCompile(`id="downloadButton"[^>]*href="([^"]+)"`)
+var downloadButtonHrefFirstRe = regexp.MustCompile(`href="([^"]+)"[^>]*id="downloadButton"`)
 var anchorRe = regexp.MustCompile(`<a[^>]+href="([^"]+)"`)
 
-// ExtractDirectLink prefere o href do #downloadButton. Sem um http ali,
-// aceita um <a> de mediafire.com (ou subdomínio) com /get/ ou /download/.
+// ExtractDirectLink prefere o href do #downloadButton, com o id antes ou
+// depois do href. O scraper do Rust não liga para a ordem dos atributos.
+// Sem um http ali, aceita um <a> de mediafire.com com /get/ ou /download/.
 func (p MediaFireProvider) ExtractDirectLink(html string) *string {
-	if match := downloadButtonRe.FindStringSubmatch(html); len(match) > 1 && strings.HasPrefix(match[1], "http") {
-		return &match[1]
+	href := ""
+	if match := downloadButtonRe.FindStringSubmatch(html); len(match) > 1 {
+		href = match[1]
+	} else if match := downloadButtonHrefFirstRe.FindStringSubmatch(html); len(match) > 1 {
+		href = match[1]
+	}
+	if strings.HasPrefix(href, "http") {
+		return &href
 	}
 	for _, match := range anchorRe.FindAllStringSubmatch(html, -1) {
 		href := match[1]

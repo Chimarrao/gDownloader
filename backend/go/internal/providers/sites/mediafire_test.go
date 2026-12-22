@@ -26,6 +26,10 @@ func TestMediaFireExtraiChaveNomeELink(t *testing.T) {
 	if link == nil || *link != "https://download.mediafire.com/get/x" {
 		t.Fatalf("link: %v", link)
 	}
+	swapped := p.ExtractDirectLink(`<a href="https://download.mediafire.com/get/y" id="downloadButton">baixar</a>`)
+	if swapped == nil || *swapped != "https://download.mediafire.com/get/y" {
+		t.Fatalf("href antes do id: %v", swapped)
+	}
 }
 
 func TestMediaFireTamanhoVemComoTexto(t *testing.T) {
