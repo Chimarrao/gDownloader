@@ -140,6 +140,33 @@ func TestMediaFireSelecaoSemArquivoRecusa(t *testing.T) {
 	}
 }
 
+func TestMediaFireFragmentoBaixaSoASubpasta(t *testing.T) {
+	var pageA, pageB atomic.Int32
+	server := mediaFireFolderServer(t, &pageA, &pageB)
+	defer server.Close()
+
+	service := New(openEngineDB(t), 1)
+	service.setAPIBase("mediafire.com", server.URL)
+	item, err := service.Add(context.Background(), AddRequest{
+		URL: "https://www.mediafire.com/folder/xyz/Album#sub", DestDir: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, service, item.ID, "complete")
+	got := mustItem(t, service, item.ID)
+	if pageA.Load() != 0 || pageB.Load() != 1 {
+		t.Fatalf("páginas a=%d b=%d", pageA.Load(), pageB.Load())
+	}
+	if _, err := os.Stat(got.DestPath + "/a.bin"); !os.IsNotExist(err) {
+		t.Fatalf("a raiz entrou na subpasta: %v", err)
+	}
+	body, err := os.ReadFile(got.DestPath + "/b.bin")
+	if err != nil || string(body) != "bbbb" {
+		t.Fatalf("subpasta: %q %v", body, err)
+	}
+}
+
 func TestCaminhoDoFilhoRecusaSaidaDaPasta(t *testing.T) {
 	if _, err := childDiskPath("/tmp/album", plannedFile{name: "x", relPath: "../x"}); err == nil {
 		t.Fatal("aceitou ..")
@@ -154,7 +181,7 @@ func mediaFireFolderServer(t *testing.T, pageA, pageB *atomic.Int32) *httptest.S
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		switch {
-		case r.URL.Path == "/api/1.4/folder/get_info.php" && q.Get("folder_key") == "xyz":
+		case r.URL.Path == "/api/1.4/folder/get_info.php":
 			fmt.Fprint(w, `{"response":{"folder_info":{"name":"Album"}}}`)
 		case r.URL.Path == "/api/1.4/folder/get_content.php" && q.Get("folder_key") == "xyz" && q.Get("content_type") == "files":
 			fmt.Fprint(w, `{"response":{"folder_content":{"files":[{"filename":"a.bin","size":"4","mimetype":"text/plain","links":{"normal_download":"https://www.mediafire.com/file/a/a.bin"}}],"more_chunks":"no"}}}`)

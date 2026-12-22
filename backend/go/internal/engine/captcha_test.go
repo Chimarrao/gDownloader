@@ -37,4 +37,8 @@ func TestTokenDeCaptchaNoFragmento(t *testing.T) {
 	if got := withCaptchaToken("https://exemplo/a", nil); got != "https://exemplo/a" {
 		t.Fatalf("sem token: %s", got)
 	}
+	kept := "https://www.mediafire.com/folder/raiz#sub"
+	if got := withCaptchaToken(kept, nil); got != kept {
+		t.Fatalf("fragmento sem token: %s", got)
+	}
 }

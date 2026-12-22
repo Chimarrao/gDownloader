@@ -41,14 +41,16 @@ func (s *Service) SubmitCaptcha(id, token string) error {
 }
 
 // withCaptchaToken coloca o token no fragmento da URL, como o Rust faz
-// antes de chamar o provider. O fragmento não vai no pedido HTTP.
+// antes de chamar o provider. Sem token a URL volta inteira: o #chave do
+// MediaFire escolhe a subpasta, e a transferência planeja o link de novo.
+// Com token, o fragmento antigo sai e entra só #captcha_token=.
 func withCaptchaToken(rawURL string, token *string) string {
+	if token == nil || *token == "" {
+		return rawURL
+	}
 	page := rawURL
 	if cut := strings.Index(page, "#"); cut >= 0 {
 		page = page[:cut]
-	}
-	if token == nil || *token == "" {
-		return page
 	}
 	return page + "#captcha_token=" + *token
 }
