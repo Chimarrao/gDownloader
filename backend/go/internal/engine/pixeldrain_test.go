@@ -84,10 +84,117 @@ func TestPixelDrainBaixaArquivoEAvisaNoWebSocket(t *testing.T) {
 	}
 
 	_, err = service.Add(context.Background(), AddRequest{
-		URL: "https://pixeldrain.com/l/lista", DestDir: t.TempDir(),
+		URL: "https://pixeldrain.com/login", DestDir: t.TempDir(),
 	})
-	if err == nil || !strings.Contains(err.Error(), "lista") {
-		t.Fatalf("lista: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "URL do PixelDrain inválida") {
+		t.Fatalf("caminho estranho: %v", err)
+	}
+}
+
+func TestPixelDrainBaixaListaInteiraMesmoComIndice(t *testing.T) {
+	var a, b atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/list/lista":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"title": "Pacote",
+				"files": []map[string]any{
+					{"id": "a1", "name": "a.bin", "size": 4},
+					{"id": "b2", "name": "b.bin", "size": 4},
+				},
+			})
+		case "/api/file/a1":
+			a.Add(1)
+			_, _ = w.Write([]byte("aaaa"))
+		case "/api/file/b2":
+			b.Add(1)
+			_, _ = w.Write([]byte("bbbb"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	service := New(openEngineDB(t), 1)
+	service.setAPIBase("pixeldrain.com", server.URL)
+	dest := t.TempDir()
+	item, err := service.Add(context.Background(), AddRequest{
+		URL: "https://pixeldrain.com/l/lista#item=1", DestDir: dest,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, service, item.ID, "complete")
+	got := mustItem(t, service, item.ID)
+	if !got.IsFolder || got.Filename != "Pacote" || got.Provider != "PixelDrain" {
+		t.Fatalf("item: %+v", got)
+	}
+	if got.IdentityKey != "pixeldrain::https://pixeldrain.com/l/lista::folder::" {
+		t.Fatalf("identity: %s", got.IdentityKey)
+	}
+	if a.Load() != 1 || b.Load() != 1 {
+		t.Fatalf("pedidos a=%d b=%d (o #item=1 não pode filtrar a lista)", a.Load(), b.Load())
+	}
+	bodyA, err := os.ReadFile(got.DestPath + "/a.bin")
+	if err != nil || string(bodyA) != "aaaa" {
+		t.Fatalf("a.bin: %q %v", bodyA, err)
+	}
+	bodyB, err := os.ReadFile(got.DestPath + "/b.bin")
+	if err != nil || string(bodyB) != "bbbb" {
+		t.Fatalf("b.bin: %q %v", bodyB, err)
+	}
+}
+
+func TestPixelDrainListaBaixaSoOMarcadoERetomaOPronto(t *testing.T) {
+	var a, b atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/list/lista":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"title": "Pacote",
+				"files": []map[string]any{
+					{"id": "a1", "name": "a.bin", "size": 4},
+					{"id": "b2", "name": "b.bin", "size": 4},
+				},
+			})
+		case "/api/file/a1":
+			a.Add(1)
+			_, _ = w.Write([]byte("aaaa"))
+		case "/api/file/b2":
+			b.Add(1)
+			_, _ = w.Write([]byte("bbbb"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	dest := t.TempDir()
+	if err := os.MkdirAll(dest+"/Pacote", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dest+"/Pacote/b.bin", []byte("bbbb"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	service := New(openEngineDB(t), 1)
+	service.setAPIBase("pixeldrain.com", server.URL)
+	item, err := service.Add(context.Background(), AddRequest{
+		URL: "https://pixeldrain.com/l/lista", DestDir: dest,
+		SelectedChildren: []string{"https://pixeldrain.com/u/a1", "https://pixeldrain.com/u/b2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, service, item.ID, "complete")
+	got := mustItem(t, service, item.ID)
+	if got.IdentityKey != "pixeldrain::https://pixeldrain.com/l/lista::folder::https://pixeldrain.com/u/a1|https://pixeldrain.com/u/b2" {
+		t.Fatalf("identity: %s", got.IdentityKey)
+	}
+	if a.Load() != 1 || b.Load() != 0 {
+		t.Fatalf("pedidos a=%d b=%d (b.bin já estava completo)", a.Load(), b.Load())
+	}
+	if _, err := os.Stat(dest + "/Pacote/a.bin"); err != nil {
+		t.Fatal(err)
 	}
 }
 

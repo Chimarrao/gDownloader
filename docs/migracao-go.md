@@ -54,21 +54,21 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-21, HEAD be15f3b; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-22, HEAD 9598782; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 23512 (início 26512; já saiu 11%)
-  arquivos de site (host) no Rust: 21 (início 22; já saiu 5%)
+  linhas de Rust: 23175 (início 26512; já saiu 13%)
+  arquivos de site (host) no Rust: 20 (início 22; já saiu 9%)
   rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 134 violações (meta: 0)
-  R4: 17
+PLACAR DE LEGIBILIDADE: TOTAL 132 violações (meta: 0)
+  R4: 16
   R5: 7
-  R10: 110
+  R10: 109
 
 Pacotes com violações (do pior para o melhor):
    115  internal/providers/sites  (R4=13, R5=5, R10=97)
-    16  internal/providers  (R4=3, R5=1, R10=12)
+    14  internal/providers  (R4=2, R5=1, R10=11)
      3  .  (R4=1, R5=1, R10=1)
 
 Pacotes JÁ padronizados, com zero violações (27):
@@ -200,7 +200,7 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 | Arquivo | Linhas | Estado no Go |
 | --- | ---: | --- |
 | `direct_http.rs` | 710 | PARCIAL. `direct_http.go` tem Probe/Download, mas o scheduler não chama. |
-| `pixeldrain.rs` | 333 | PARCIAL. Arquivo `/u/id` baixa no motor Go, com teste local. Lista continua no Rust. A fila não está no `main.go`. |
+| `pixeldrain.rs` | — | COMPLETO (2026-12-22). Arquivo `/u` e lista `/l` no motor Go; `selected_children` filtra pela URL pública; `#item` é ignorado. O `.rs` e o teste Rust foram apagados. `ENGINE_PROVIDERS` inclui PixelDrain. Sem prova no site real. |
 | `gofile.rs` | 516 | PARCIAL. Arquivo único baixa no motor Go (sessão de convidado e cookie), com teste local. Pasta continua no Rust. A fila não está no `main.go`. |
 | `mediafire.rs` | 584 | PARCIAL. Arquivo `/file/` baixa no motor Go, com HTML local. Pasta continua no Rust, e o arquivo Rust continua porque a fila viva ainda chama ele. |
 | `gdrive.rs` | 776 | PARCIAL. Arquivo único passa pela confirmação no motor Go, com HTML local. Pasta continua no Rust. O `.rs` continua porque a fila viva ainda chama ele. |
@@ -256,12 +256,12 @@ Rust e Go subiam os dois o proxy de interceptação em 127.0.0.1:9667; `proxy_in
 `sua chamada no main.rs`, a rota em `lib.rs` e a dependência `rcgen` foram apagados. O Go é o único
 dono do proxy e das rotas /intercept*. **Fase 2e concluída (Fase 2 inteira):** as rotas mortas
 `/providers`, `/detect` e GET `/captcha` saíram do Rust; `detect_compare.py` passou a comparar o Go
-com o golden congelado `tools/e2e/detect_golden.json`. Próximo passo: Fase 3, PixelDrain.
+com o golden congelado `tools/e2e/detect_golden.json`. **Fase 3, PixelDrain concluída (2026-12-22):** arquivo e lista no motor Go; `pixeldrain.rs` apagado. Próximo passo: Fase 3, Gofile.
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/cmd/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 
-`routes/stats.rs` foi apagado. Os `.rs` de provider continuam: a fila que a interface usa ainda é a do Rust, então apagar `pixeldrain.rs` ou `gofile.rs` agora quebraria o download ao vivo. O próximo arquivo Rust que dá para apagar é o de um host cujo download deixar de passar por `routes/downloads.rs`.
+`routes/stats.rs` foi apagado. `pixeldrain.rs` também: o Go é a porta de entrada e o motor baixa PixelDrain (arquivo e lista). Apagar o `.rs` de um host só no commit em que esse host entra em `ENGINE_PROVIDERS`. `gofile.rs` continua até a pasta do Gofile ter a mesma prova.
 
-Ainda não dá para fechar. A interface baixa pela fila do Rust. Apagar `backend/rust` agora tira Mega, YouTube, Katfile, captcha, Click'n'Load e o WebSocket que a tela escuta.
+Ainda não dá para apagar `backend/rust`. Os outros hosts ainda passam pela fila do Rust.
 
-Próximo passo: host que ainda exige página, captcha ou helper (1Fichier, Rapidgator, Katfile, Terabox, YouTube, Mega). Lista do Pixeldrain, pastas e o login do OneDrive continuam no Rust. Não registrar `/downloads` no `main.go`. `POST /config/public`, `/config/downloads`, `/config/tor-runtime` e `POST /captcha/submit` continuam no Rust porque acordam a fila em memória. O limite de KiB/s da fila Go ainda não corta a transferência.
+Próximo passo: Gofile (arquivo e pasta). Pastas dos outros hosts e o login do OneDrive continuam no Rust. `POST /config/downloads` e `POST /captcha/submit` (id que não é do motor) continuam no Rust porque acordam a fila em memória.

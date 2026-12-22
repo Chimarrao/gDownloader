@@ -1,0 +1,82 @@
+package engine
+
+import (
+	"path/filepath"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// newItem monta o download que o Add grava. Pasta usa o nome do plano mesmo
+// que o pedido traga filename: o Rust também ignora o nome customizado quando
+// o link é pasta. Arquivo único deixa o nome do pedido vencer, se vier preenchido.
+func newItem(req AddRequest, planned downloadPlan) Item {
+	filename := filenameFromRequest(req)
+	if planned.filename != "" && (planned.folder || req.Filename == nil || *req.Filename == "") {
+		filename = planned.filename
+	}
+	retries := uint32(3)
+	if req.MaxRetries != nil {
+		retries = *req.MaxRetries
+	}
+	parts := uint32(1)
+	if req.ParallelParts != nil && *req.ParallelParts > 0 {
+		parts = *req.ParallelParts
+	}
+	return Item{
+		ID:               uuid.NewString(),
+		URL:              req.URL,
+		Provider:         planned.provider,
+		IdentityKey:      planned.identity,
+		Filename:         filename,
+		DestPath:         filepath.Join(req.DestDir, filename),
+		Size:             planned.size,
+		Status:           "pending",
+		IsFolder:         planned.folder,
+		Children:         childrenOf(planned.files),
+		MaxRetries:       retries,
+		ParallelParts:    parts,
+		SelectedChildren: copyStrings(req.SelectedChildren),
+		CreatedAt:        uint64(time.Now().Unix()),
+		TorRequired:      req.TorRequired != nil && *req.TorRequired,
+		ExpectedHash:     hashFromFragment(req.URL),
+	}
+}
+
+// childrenOf transforma os arquivos do plano nos filhos que a lista mostra.
+// Cada ponteiro é novo: reaproveitar o mesmo *uint64 faria todos os filhos
+// apontarem para o último valor gravado.
+func childrenOf(files []plannedFile) []FileChild {
+	if len(files) == 0 {
+		return nil
+	}
+	out := make([]FileChild, 0, len(files))
+	for _, file := range files {
+		page := file.pageURL
+		pending := "pending"
+		child := FileChild{
+			Filename:        file.name,
+			Size:            file.size,
+			SourceURL:       &page,
+			BytesDownloaded: new(uint64),
+			SpeedBps:        new(uint64),
+			EtaSecs:         new(uint64),
+			Status:          &pending,
+		}
+		if file.mime != "" {
+			mime := file.mime
+			child.MimeType = &mime
+		}
+		out = append(out, child)
+	}
+	return out
+}
+
+// copyStrings devolve uma cópia da seleção. Nil continua nil, para o JSON
+// do item sem seleção sair null, como o Option::None do Rust.
+func copyStrings(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	return append([]string(nil), values...)
+}

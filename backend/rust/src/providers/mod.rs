@@ -163,7 +163,6 @@ pub mod katfile;
 pub mod mediafire;
 pub mod mega;
 pub mod gofile;
-pub mod pixeldrain;
 pub mod onedrive_business;
 pub mod pcloud;
 pub mod sharepoint;
@@ -1134,9 +1133,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if gofile::GofileProvider::matches(url) {
         return Some(Box::new(gofile::GofileProvider));
-    }
-    if pixeldrain::PixelDrainProvider::matches(url) {
-        return Some(Box::new(pixeldrain::PixelDrainProvider));
     }
     if rapidgator::RapidgatorProvider::matches(url) {
         return Some(Box::new(rapidgator::RapidgatorProvider));

@@ -138,6 +138,14 @@ JÁ FEITO e provado (não refaça):
   - Verificação no HEAD (2026-12-21): Go -race ok em todos os pacotes (19 com testes); Rust 159 ok (cargo test);
     vitest 117 ok; e2e 69/69 (config do projeto, inclui o contrato) e 18/18 (motor desligado);
     detect_compare 0 diferenças em 97 URLs.
+  - PixelDrain (2026-12-22): arquivo /u e lista /l no motor Go. O fragmento #item é lido e
+    ignorado no download, como no Rust. selected_children filtra pela URL pública
+    https://pixeldrain.com/u/{id}. Lista em sequência, um fluxo por arquivo, retomada se o
+    arquivo no disco já tem o tamanho. ENGINE_PROVIDERS inclui PixelDrain.
+    providers/pixeldrain.rs e tests/pixeldrain.rs apagados. Prova neste commit: go test -race
+    408; cargo test 153 (os 6 testes Rust do site saíram); vitest 117; e2e 72/72 e 20/20
+    (motor desligado); detect_compare 0 diferenças em 101 URLs; contrato 16/16. Sem teste ao
+    vivo em pixeldrain.com.
 
 CONTRATO 16/16 — Fase 1 CONCLUÍDA (2026-12-18). O cmd/contract passa 16/16 e roda dentro do
 front_e2e.py como verificação obrigatória. O que foi corrigido:
@@ -153,21 +161,21 @@ front_e2e.py como verificação obrigatória. O que foi corrigido:
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-21, HEAD be15f3b; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-22, HEAD 9598782; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 23512 (início 26512; já saiu 11%)
-  arquivos de site (host) no Rust: 21 (início 22; já saiu 5%)
+  linhas de Rust: 23175 (início 26512; já saiu 13%)
+  arquivos de site (host) no Rust: 20 (início 22; já saiu 9%)
   rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 134 violações (meta: 0)
-  R4: 17
+PLACAR DE LEGIBILIDADE: TOTAL 132 violações (meta: 0)
+  R4: 16
   R5: 7
-  R10: 110
+  R10: 109
 
 Pacotes com violações (do pior para o melhor):
    115  internal/providers/sites  (R4=13, R5=5, R10=97)
-    16  internal/providers  (R4=3, R5=1, R10=12)
+    14  internal/providers  (R4=2, R5=1, R10=11)
      3  .  (R4=1, R5=1, R10=1)
 
 Pacotes JÁ padronizados, com zero violações (27):
@@ -177,10 +185,11 @@ PRÓXIMO PASSO: o primeiro item da lista PENDENTE da §0 (fase e item), ou o sit
 <!-- /AUTO:PLACAR -->
 
 O QUE AINDA EXISTE NO RUST (tudo isto precisa sair; números de 2026-12-18):
-  - 21 arquivos de SITE em backend/rust/src/providers/ (11.584 linhas) + providers/mod.rs (1.174) +
-    testes em providers/tests e backend/rust/tests (~1.000): 1fichier, akirabox, archive, brfiles,
-    brupload, drime, gdrive, gofile, katfile, mediafire, mega, moondl, onedrive_business, pcloud,
-    pixeldrain, rapidgator, sendnow, sharepoint, terabox, transferit, youtube.
+  - 20 arquivos de SITE em backend/rust/src/providers/ (pixeldrain.rs saiu em 2026-12-22) +
+    providers/mod.rs + testes em providers/tests e backend/rust/tests: 1fichier, akirabox, archive,
+    brfiles, brupload, drime, gdrive, gofile, katfile, mediafire, mega, moondl, onedrive_business,
+    pcloud, rapidgator, sendnow, sharepoint, terabox, transferit, youtube. O placar automático
+    acima é a contagem viva.
   - A fila e o agendador: routes/downloads.rs (5.934 linhas) + ws.rs, stats.rs, integrity.rs,
     hash_verify.rs. Só dá para apagar quando TODOS os sites migrarem (eles são o que a fila baixa).
   - Dados: db.rs (1.463), models.rs (685), migrations.rs (612). (proxy_intercept.rs já foi apagado:
@@ -197,9 +206,10 @@ PENDENTE, nesta ordem:
      providers/sites sai com zero violações de legibilidade.
   ➍ FASE 4 — Apagar a fila, o banco e todo o Rust (§5).
 
-PRÓXIMO PASSO EXATO: Fase 2 concluída; seguir para a Fase 3, item 1 (PixelDrain: portar o que
-faltar de providers/pixeldrain.rs para sites/pixeldrain.go, testes com servidor local, zero
-violações de legibilidade, ENGINE_PROVIDERS e apagar o Rust). Comando do contrato: veja a §3.
+PRÓXIMO PASSO EXATO: Fase 3, item 1 PixelDrain CONCLUÍDO (arquivo e lista no motor Go; Rust do
+site apagado). Seguir para a Fase 3, item 2 (Gofile: portar o que faltar de providers/gofile.rs
+para sites/gofile.go, pasta inclusive, testes com servidor local, zero violações de
+legibilidade, ENGINE_PROVIDERS e apagar o Rust no mesmo commit). Comando do contrato: veja a §3.
 
 
 --------------------------------------------------------------------------------

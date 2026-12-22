@@ -7,10 +7,10 @@
  *
  * Um host só entra aqui depois de baixar tão bem pelo motor quanto baixava pelo
  * Rust (partes paralelas, retomada, limite de velocidade, retentativa, captcha,
- * Tor...), com testes provando. O primeiro é o "Direct HTTP" (links soltos
- * http/https), que já saiu do Rust.
+ * Tor...), com testes provando. "Direct HTTP" são os links soltos. PixelDrain
+ * baixa arquivo (/u) e lista (/l) pela API, com os arquivos marcados.
  */
-export const ENGINE_PROVIDERS: readonly string[] = ['Direct HTTP']
+export const ENGINE_PROVIDERS: readonly string[] = ['Direct HTTP', 'PixelDrain']
 
 /**
  * Valor de GDL_ENGINE_PROVIDERS para os backends. A variável de ambiente do

@@ -4,11 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"sync"
-	"time"
-
-	"github.com/google/uuid"
 )
 
 // Service guarda a fila na memória e no SQLite.
@@ -57,8 +53,9 @@ func (s *Service) Events() <-chan Event {
 	return s.events
 }
 
-// Add cria um download e começa a baixar. Uma URL /u/id do Pixeldrain
-// baixa o arquivo da API. Lista ainda é recusada.
+// Add cria um download e começa a baixar. Arquivo /u/id do PixelDrain baixa
+// a API. Lista /l/id vira uma pasta com um arquivo por item (ou só os que
+// selected_children marcou).
 func (s *Service) Add(ctx context.Context, req AddRequest) (Item, error) {
 	if req.URL == "" || req.DestDir == "" {
 		return Item{}, fmt.Errorf("url e dest_dir são obrigatórios")
@@ -67,34 +64,11 @@ func (s *Service) Add(ctx context.Context, req AddRequest) (Item, error) {
 	if err != nil {
 		return Item{}, err
 	}
-	filename := filenameFromRequest(req)
-	if planned.filename != "" && (req.Filename == nil || *req.Filename == "") {
-		filename = planned.filename
+	planned, err = applySelection(planned, req)
+	if err != nil {
+		return Item{}, err
 	}
-	now := uint64(time.Now().Unix())
-	retries := uint32(3)
-	if req.MaxRetries != nil {
-		retries = *req.MaxRetries
-	}
-	parts := uint32(1)
-	if req.ParallelParts != nil && *req.ParallelParts > 0 {
-		parts = *req.ParallelParts
-	}
-	item := Item{
-		ID:            uuid.NewString(),
-		URL:           req.URL,
-		Provider:      planned.provider,
-		IdentityKey:   planned.identity,
-		Filename:      filename,
-		DestPath:      filepath.Join(req.DestDir, filename),
-		Size:          planned.size,
-		Status:        "pending",
-		MaxRetries:    retries,
-		ParallelParts: parts,
-		CreatedAt:     now,
-		TorRequired:   req.TorRequired != nil && *req.TorRequired,
-		ExpectedHash:  hashFromFragment(req.URL),
-	}
+	item := newItem(req, planned)
 	if err := Save(ctx, s.db, item); err != nil {
 		return Item{}, err
 	}
@@ -183,23 +157,9 @@ func (s *Service) run(id string) {
 		s.finish(id, snapshot.BytesDownloaded, ctx, routeErr)
 		return
 	}
-	planned, planErr := s.plan(ctx, withCaptchaToken(snapshot.URL, snapshot.CaptchaToken))
-	if planErr != nil {
-		s.finish(id, snapshot.BytesDownloaded, ctx, planErr)
-		return
-	}
-	started := time.Now()
-	// `base` = bytes que JÁ ESTÃO NO DISCO ao começar esta tentativa (retomada). Lido do disco, não do
-	// banco (o banco só guarda o progresso quando o status muda, então fica defasado): sem isso a
-	// retomada parecia baixar GB de uma vez (velocidade de 200 MB/s falsa). Velocidade, ETA e limite
-	// de banda só contam o que foi baixado agora.
-	base := bytesOnDisk(snapshot.DestPath)
-	pacer := s.newPacer(id, started, base)
-	done, err := transfer(ctx, s.db, client, planned.fetchURL, snapshot.DestPath, effectiveParts(snapshot.DestPath, snapshot.ParallelParts), planned.header, func(got, total uint64) {
-		s.report(id, got, total, started, base)
-	}, pacer.wait, func() func() {
-		s.markReading(id)
-		return acquireMergeSlot(snapshot.DestPath)
-	})
+	// A transferência (arquivo ou pasta) mede a base no disco. O banco fica
+	// defasado entre uma mudança de status e outra; usar o banco na retomada
+	// mostrava centenas de MB/s que não tinham sido baixados agora.
+	done, err := s.transferItem(ctx, client, snapshot)
 	s.finish(id, done, ctx, err)
 }

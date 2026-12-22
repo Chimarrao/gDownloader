@@ -84,7 +84,11 @@ https://exemplo.com/gofile.io/d/AbCdEf
 https://pixeldrain.com/u/AbCdEfGh
 https://pixeldrain.com/l/AbCdEfGh
 https://pixeldrain.com/u/AbCdEfGh
+https://www.pixeldrain.com/u/AbCdEfGh
+https://pixeldrain.com/l/B5LnKF1N#item=0
+https://pixeldrain.com/
 https://pixeldrain.com.evil.com/u/abc
+https://www.pixeldrain.com.evil.com/u/abc
 https://exemplo.com/pixeldrain.com/u/abc
 https://rapidgator.net/file/0123456789abcdef0123456789abcdef/x.rar.html
 https://www.rapidgator.net/file/abc/x.rar.html

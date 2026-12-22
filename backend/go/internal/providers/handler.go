@@ -5,6 +5,7 @@
 package providers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -388,75 +389,11 @@ func fetchGofileInfo(rawURL string) (models.FileInfo, error) {
 	return models.FileInfo{Filename: name, Size: size, IsFolder: isFolder, Children: children}, nil
 }
 
-// fetchPixelDrainInfo (69 linhas) implementa fetchPixelDrainInfo (69 linhas) no pacote providers, conforme o contrato de handler.go.
+// fetchPixelDrainInfo pede à API o arquivo (/u) ou a lista (/l). Caminho que
+// o host aceita mas não é /u/id nem /l/id devolve o erro do Rust, para o
+// Capturador não tratar a página HTML como se fosse um arquivo.
 func fetchPixelDrainInfo(rawURL string) (models.FileInfo, error) {
-	p := sites.PixelDrainProvider{}
-	target := p.ParseTarget(rawURL)
-	if target == nil {
-		return fetchDirectHTTPInfo(rawURL)
-	}
-	client := &http.Client{}
-	if target.Type == sites.PixelDrainFile {
-		data, err := p.FetchFileInfo(client, target.ID)
-		if err != nil {
-			return models.FileInfo{}, err
-		}
-		name, _ := data["name"].(string)
-		if name == "" {
-			name, _ = data["title"].(string)
-		}
-		var size uint64
-		switch v := data["size"].(type) {
-		case float64:
-			size = uint64(v)
-		case int64:
-			size = uint64(v)
-		}
-		return models.FileInfo{Filename: sites.SanitizeFilename(name, "arquivo"), Size: size, IsFolder: false}, nil
-	}
-	// list
-	data, err := p.FetchListInfo(client, target.ID)
-	if err != nil {
-		return models.FileInfo{}, err
-	}
-	// data contains files
-	var total uint64
-	var files []models.FileChildInfo
-	if children, ok := data["files"].([]interface{}); ok {
-		for _, it := range children {
-			if m, ok := it.(map[string]interface{}); ok {
-				name, _ := m["name"].(string)
-				var sz uint64
-				switch v := m["size"].(type) {
-				case float64:
-					sz = uint64(v)
-				}
-				total += sz
-				child := models.FileChildInfo{Filename: name, Size: sz}
-				// Sem SourceURL o front não consegue selecionar/baixar arquivos
-				// individuais da pasta (ver LinkGrabber.vue selectableChildren,
-				// que filtra por child.sourceUrl) — mesmo padrão do provider Rust
-				// (pixeldrain.rs): https://pixeldrain.com/u/{id}.
-				if id, ok := m["id"].(string); ok && id != "" {
-					src := "https://pixeldrain.com/u/" + id
-					child.SourceURL = &src
-				}
-				if mime, ok := m["mime_type"].(string); ok && mime != "" {
-					child.MimeType = &mime
-				}
-				files = append(files, child)
-			}
-		}
-	}
-	title, _ := data["title"].(string)
-	if title == "" {
-		title = target.ID
-	}
-	var ch *[]models.FileChildInfo
-	if len(files) > 0 {
-		ch = &files
-	}
-	return models.FileInfo{Filename: sites.SanitizeFilename(title, "arquivo"), Size: total, IsFolder: true, Children: ch}, nil
+	return sites.PixelDrainProvider{}.FileInfo(context.Background(), nil, rawURL, "")
 }
 
 func fetchMediaFireInfo(rawURL string) (models.FileInfo, error) {

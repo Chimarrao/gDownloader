@@ -103,7 +103,10 @@ class Stack:
     def start_go(self, engine=None):
         if engine is not None:
             self.engine = engine
-        self.proc_g, self.front = self._spawn(GO, {"GDL_LEGACY_PORT": str(self.rust_port)})
+        self.proc_g, self.front = self._spawn(GO, {
+            "GDL_LEGACY_PORT": str(self.rust_port),
+            "GDL_PIXELDRAIN_API": ORIGIN,
+        })
 
     def stop_go(self):
         if self.proc_g is not None:
@@ -256,6 +259,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         global rate_hits, captcha_hits
         path = self._path()
+        pixel = pixeldrain_body(path)
+        if pixel is not None:
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(pixel)))
+            self.send_header("Content-Type", "application/json" if path.endswith("/info") or path.startswith("/api/list/") else "application/octet-stream")
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+            try:
+                self.wfile.write(pixel)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            return
         data = payloads.get(path)
         if data is None:
             self.send_response(404)
@@ -331,6 +346,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     time.sleep(0.008)
         except (BrokenPipeError, ConnectionResetError):
             return
+
+
+def pixeldrain_body(path):
+    """Respostas da API do PixelDrain para o e2e não bater no site real.
+
+    O Go só usa isto quando GDL_PIXELDRAIN_API aponta para ORIGIN.
+    """
+    if path == "/api/file/e2e/info":
+        return json.dumps({"name": "pixel.bin", "size": 11, "mime_type": "application/octet-stream"}).encode()
+    if path == "/api/file/e2e":
+        return b"pixel-bytes"
+    if path == "/api/list/e2e":
+        return json.dumps({
+            "title": "Pacote",
+            "files": [
+                {"id": "a1", "name": "a.bin", "size": 4, "mime_type": "text/plain"},
+                {"id": "b2", "name": "b.bin", "size": 4, "mime_type": "application/octet-stream"},
+            ],
+        }).encode()
+    if path == "/api/file/a1":
+        return b"aaaa"
+    if path == "/api/file/b2":
+        return b"bbbb"
+    return None
 
 
 class ThreadingServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -488,6 +527,23 @@ def scenario_main():
               s == 200 and isinstance(info, dict) and info.get("name") == "video.bin" and info.get("size", 0) > 0,
               (s, info))
 
+        # PixelDrain já não pode cair no Rust: o /file-info dele é do Go, com
+        # servidor local (GDL_PIXELDRAIN_API) para não gastar o site real.
+        px_file = urllib.parse.quote("https://pixeldrain.com/u/e2e", safe="")
+        s, info = jget(front, "/file-info?url=" + px_file)
+        check("file-info do PixelDrain (arquivo) vem do Go",
+              s == 200 and isinstance(info, dict) and info.get("name") == "pixel.bin" and info.get("size") == 11
+              and info.get("isFolder") is False,
+              (s, info))
+        px_list = urllib.parse.quote("https://pixeldrain.com/l/e2e", safe="")
+        s, info = jget(front, "/file-info?url=" + px_list)
+        children = info.get("children") if isinstance(info, dict) else None
+        check("file-info do PixelDrain (lista) vem do Go com os filhos",
+              s == 200 and isinstance(info, dict) and info.get("isFolder") is True and info.get("name") == "Pacote"
+              and isinstance(children, list) and len(children) == 2
+              and children[0].get("sourceUrl") == "https://pixeldrain.com/u/a1",
+              (s, info))
+
         if ENGINE:
             print("== download ponta a ponta pela fila, WebSocket aberto")
             ws_log = os.path.join(root, "ws.log")
@@ -522,6 +578,20 @@ setTimeout(() => process.exit(0), 25000);
             s2, rust_items = jget(stack.rust_port, "/downloads")
             check("o Rust, consultado direto, NÃO conhece esse download (foi o motor Go)",
                   s2 == 200 and not any(i["id"] == dl_id for i in rust_items), rust_items)
+
+            if "PixelDrain" in ENGINE.split(","):
+                s, b, _ = req(front, "POST", "/downloads", {
+                    "url": "https://pixeldrain.com/l/e2e", "dest_dir": dest,
+                })
+                created = json.loads(b) if s in (200, 201) else {}
+                px_id = created.get("id")
+                px_item = wait_status(front, px_id, ("complete", "error")) if px_id else None
+                px_status = px_item.get("status") if px_item else None
+                folder = os.path.join(dest, "Pacote")
+                files_ok = os.path.isfile(os.path.join(folder, "a.bin")) and os.path.isfile(os.path.join(folder, "b.bin"))
+                check("lista do PixelDrain baixa os dois arquivos na pasta",
+                      px_status == "complete" and created.get("provider") == "PixelDrain" and files_ok,
+                      (s, px_status, created.get("provider"), files_ok))
         else:
             print("== motor desligado: o Rust não reconhece mais Direct HTTP (fica com o motor Go)")
             s, _, _ = req(front, "POST", "/downloads", {"url": ORIGIN + "/video.bin", "dest_dir": dest, "filename": "video.bin"})

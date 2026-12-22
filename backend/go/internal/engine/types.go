@@ -49,12 +49,14 @@ type Item struct {
 	TorRequired         bool              `json:"tor_required"`
 }
 
-// AddRequest é o corpo de POST /downloads.
+// AddRequest é o corpo de POST /downloads. SelectedChildren, numa pasta, são
+// os sourceUrl que a interface marcou; vazio baixa a pasta inteira.
 type AddRequest struct {
-	URL           string  `json:"url"`
-	DestDir       string  `json:"dest_dir"`
-	Filename      *string `json:"filename"`
-	MaxRetries    *uint32 `json:"max_retries"`
-	ParallelParts *uint32 `json:"parallel_parts"`
-	TorRequired   *bool   `json:"tor_required"`
+	URL              string   `json:"url"`
+	DestDir          string   `json:"dest_dir"`
+	Filename         *string  `json:"filename"`
+	MaxRetries       *uint32  `json:"max_retries"`
+	ParallelParts    *uint32  `json:"parallel_parts"`
+	TorRequired      *bool    `json:"tor_required"`
+	SelectedChildren []string `json:"selected_children"`
 }

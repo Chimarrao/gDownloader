@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 
 	"gdownloader-go/internal/providers/sites"
@@ -19,6 +20,20 @@ type downloadPlan struct {
 	size     uint64
 	fetchURL string
 	header   http.Header
+	// folder marca uma lista: vários arquivos, cada um em files, gravados
+	// dentro de uma pasta. O arquivo único deixa files vazio.
+	folder bool
+	files  []plannedFile
+}
+
+// plannedFile é um arquivo dentro de uma pasta. pageURL é o link que a
+// interface manda em selected_children; fetchURL é de onde os bytes saem.
+type plannedFile struct {
+	name     string
+	size     uint64
+	mime     string
+	pageURL  string
+	fetchURL string
 }
 
 // plan escolhe o primeiro provider cujo Matches aceita a URL e delega a
@@ -52,9 +67,12 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 	}, nil
 }
 
-// planPixelDrain resolve um link do PixelDrain pela API (com apiBase de teste)
-// e devolve o plano com o nome, tamanho e URL de download obtidos.
+// planPixelDrain resolve um link do PixelDrain. /l/<id> vira pasta (a lista
+// baixa arquivo por arquivo). /u/<id> continua um arquivo só, pela API.
 func (s *Service) planPixelDrain(ctx context.Context, pixel sites.PixelDrainProvider, rawURL string) (downloadPlan, error) {
+	if target := pixel.ParseTarget(rawURL); target != nil && target.Type == sites.PixelDrainList {
+		return s.planPixelList(ctx, pixel, rawURL)
+	}
 	name, size, fetchURL, err := pixel.PlanDownload(
 		ctx, nil, rawURL, s.apiBaseFor("pixeldrain.com"),
 	)
@@ -168,29 +186,51 @@ func (s *Service) apiBaseFor(host string) string {
 	return s.apiBase[host]
 }
 
-// identityKey segue download_identity_key do Rust: provider, URL sem
-// fragmento, arquivo e sem filhos selecionados.
+// identityKey é a identidade de um arquivo sem filhos marcados. O texto fica
+// igual ao de antes (`provider::url::file::`) para os downloads que já existiam.
 func identityKey(provider, rawURL string) string {
-	id := "unknown"
-	switch provider {
-	case "PixelDrain":
-		id = "pixeldrain"
-	case "Gofile":
-		id = "gofile"
-	case "MediaFire":
-		id = "mediafire"
-	case "Google Drive":
-		id = "gdrive"
-	case "OneDrive":
-		id = "onedrive"
-	case "Direct HTTP", "HTTP":
-		id = "direct_http"
+	return identityWith(provider, rawURL, false, nil)
+}
+
+// identityWith segue download_identity_key do Rust: id do provider, URL sem
+// fragmento, "folder" ou "file", e os links marcados em ordem. A seleção entra
+// na chave para duas escolhas da mesma lista não serem o mesmo download.
+func identityWith(provider, rawURL string, folder bool, selected []string) string {
+	kind := "file"
+	var chosen string
+	if folder || len(selected) > 0 {
+		copied := append([]string(nil), selected...)
+		sort.Strings(copied)
+		chosen = strings.Join(copied, "|")
+	}
+	if folder {
+		kind = "folder"
 	}
 	page := rawURL
 	if cut := strings.Index(page, "#"); cut >= 0 {
 		page = page[:cut]
 	}
-	return id + "::" + strings.TrimSpace(page) + "::file::"
+	return providerSlug(provider) + "::" + strings.TrimSpace(page) + "::" + kind + "::" + chosen
+}
+
+// providerSlug é o id curto que o Rust grava na identidade (pixeldrain, gofile...).
+func providerSlug(provider string) string {
+	switch provider {
+	case "PixelDrain":
+		return "pixeldrain"
+	case "Gofile":
+		return "gofile"
+	case "MediaFire":
+		return "mediafire"
+	case "Google Drive":
+		return "gdrive"
+	case "OneDrive":
+		return "onedrive"
+	case "Direct HTTP", "HTTP":
+		return "direct_http"
+	default:
+		return "unknown"
+	}
 }
 
 // onedriveHostKey escolhe o host de API do OneDrive/SharePoint: 1drv.ms fica

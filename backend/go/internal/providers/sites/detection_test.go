@@ -98,10 +98,14 @@ func TestDetectProviderNameParity(t *testing.T) {
 		{name: "gofile host inválido", url: "https://gofile.io.evil.com/d/AbCdEf", want: "Direct HTTP"},
 		{name: "gofile outro host", url: "https://exemplo.com/gofile.io/d/AbCdEf", want: "Direct HTTP"},
 
-		// PixelDrain
+		// PixelDrain — matches() do Rust casa o host, mesmo sem /u ou /l.
 		{name: "pixeldrain válido", url: "https://pixeldrain.com/u/AbCdEfGh", want: "PixelDrain"},
+		{name: "pixeldrain www", url: "https://www.pixeldrain.com/u/AbCdEfGh", want: "PixelDrain"},
 		{name: "pixeldrain lista", url: "https://pixeldrain.com/l/AbCdEfGh", want: "PixelDrain"},
+		{name: "pixeldrain lista com índice", url: "https://pixeldrain.com/l/B5LnKF1N#item=0", want: "PixelDrain"},
+		{name: "pixeldrain caminho estranho", url: "https://pixeldrain.com/", want: "PixelDrain"},
 		{name: "pixeldrain host inválido", url: "https://pixeldrain.com.evil.com/u/abc", want: "Direct HTTP"},
+		{name: "pixeldrain www falso", url: "https://www.pixeldrain.com.evil.com/u/abc", want: "Direct HTTP"},
 		{name: "pixeldrain outro host", url: "https://exemplo.com/pixeldrain.com/u/abc", want: "Direct HTTP"},
 
 		// Rapidgator
