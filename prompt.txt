@@ -233,8 +233,10 @@ PENDENTE, nesta ordem:
 PRÓXIMO PASSO EXATO: Fase 3, PixelDrain, Gofile, MediaFire e Google Drive CONCLUÍDOS
 (arquivo e pasta no motor Go; Rust desses sites apagado). Seguir para OneDrive/SharePoint:
 a pasta :f: precisa entrar no motor antes de registrar o nome "OneDrive", porque arquivo
-público e pasta compartilham o provider. Não inventar login. O worktree de auditoria tem
-Resolve da pasta; planOneDrive ainda não chama. Comando do contrato: veja a §3.
+público e pasta compartilham o provider. Não inventar login. No repositório HOJE só existe o
+plano de ARQUIVO público (SharePointProvider.PlanDownload, chamado por planOneDrive em
+engine/resolve.go); o Resolve da pasta :f: NÃO existe no Go e precisa ser escrito a partir de
+backend/rust/src/providers/sharepoint.rs e onedrive_business.rs. Comando do contrato: veja a §3.
 
 
 --------------------------------------------------------------------------------
