@@ -1,355 +1,368 @@
-// Package sites reúne o código de cada site de download (Mega, MediaFire, Google Drive,
-// 1Fichier, YouTube...): reconhece o link, descobre nome e tamanho e resolve o endereço real
-// do arquivo. Cada site tem o seu arquivo; common.go guarda as funções que todos usam,
-// detection.go decide a qual site um link pertence e descriptors.go descreve cada site
-// (cor, ícone, o que ele suporta).
 package sites
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
+
+	"gdownloader-go/internal/models"
 )
 
-// Portado de backend/src/providers/rapidgator.rs
-
-// RapidgatorProvider é o tipo de dados de providers usado por rapidgator.go.
+// RapidgatorProvider baixa do Rapidgator (rapidgator.net/file/<id>) no modo gratuito: a página
+// entrega um identificador, um temporizador (AJAX), um segundo AJAX com o link e, às vezes, uma
+// página de captcha. Arquivo acima de 1 GB só a conta paga baixa.
 type RapidgatorProvider struct{}
 
-// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
+const rapidgatorDefaultBase = "https://rapidgator.net"
+
+// Padrões de leitura das páginas.
+var (
+	rapidgatorFileID    = regexp.MustCompile(`rapidgator\.net/file/([a-f0-9]+)`)
+	rapidgatorSize      = regexp.MustCompile(`(?i)([0-9]+(?:[.,][0-9]+)?)\s*(KB|MB|GB|TB)`)
+	rapidgatorFid       = regexp.MustCompile(`var\s+fid\s*=\s*(\d+)`)
+	rapidgatorReady     = regexp.MustCompile(`download_link\s*=\s*'([^']+)'`)
+	rapidgatorButton    = regexp.MustCompile(`href=["'](https?://[^"']+)["'][^>]*class=["'][^"']*btn-download`)
+	rapidgatorRecaptcha = regexp.MustCompile(`g-recaptcha[^>]+data-sitekey=["']([^"']+)["']`)
+	rapidgatorHcaptcha  = regexp.MustCompile(`h-captcha[^>]+data-sitekey=["']([^"']+)["']`)
+	rapidgatorDelayJSON = regexp.MustCompile(`"delay":\s*(\d+)`)
+	rapidgatorH1        = regexp.MustCompile(`(?is)<h1[^>]*>(.*?)</h1>`)
+	rapidgatorTitle     = regexp.MustCompile(`(?is)<title>(.*?)</title>`)
+)
+
+// rapidgatorMaxWait é a maior espera que vale ficar parado dentro do download; acima disso o
+// motor reagenda a tentativa.
+const rapidgatorMaxWait = 180
+
+// Matches aceita rapidgator.net/file/<id>.
 func (p RapidgatorProvider) Matches(rawURL string) bool {
 	if !HostMatches(rawURL, []string{"rapidgator.net", "www.rapidgator.net"}) {
 		return false
 	}
-	segs := PathSegments(rawURL)
-	if len(segs) < 2 {
-		return false
-	}
-	return segs[0] == "file"
+	segments := PathSegments(rawURL)
+	return len(segments) >= 2 && segments[0] == "file"
 }
 
-// FileID implementa fileID no pacote providers, conforme o contrato de rapidgator.go.
-func (p RapidgatorProvider) FileID(rawURL string) *string {
-	clean := strings.Split(rawURL, "#")[0]
-	re := regexp.MustCompile(`rapidgator\.net/file/([a-f0-9]+)`)
-	if m := re.FindStringSubmatch(clean); len(m) > 1 {
-		v := m[1]
-		return &v
+// rapidgatorPage lê a página do arquivo (sem o fragmento do link) e devolve o endereço limpo dela.
+func rapidgatorPage(ctx context.Context, client *http.Client, rawURL, apiBase string) (string, string, error) {
+	clean := strings.SplitN(rawURL, "#", 2)[0]
+	if !rapidgatorFileID.MatchString(clean) {
+		return "", "", fmt.Errorf("URL do Rapidgator inválida")
 	}
-	return nil
+	clean = rebase(clean, baseURL(apiBase, "GDL_RAPIDGATOR_API", ""))
+	html, err := getPage(ctx, client, clean, "")
+	return clean, html, err
 }
 
-// ExtractCaptchaToken lê o token de captcha já presente na URL.
-func (p RapidgatorProvider) ExtractCaptchaToken(rawURL string) *string {
-	u := ParseURL(rawURL)
-	frag := ""
-	if u != nil {
-		frag = u.Fragment
+// FileInfo lê a página: nome e tamanho. Arquivo apagado, espera por IP e captcha viram os erros
+// que o motor entende (como no Rust, a página já pode pedir captcha ou espera).
+func (p RapidgatorProvider) FileInfo(ctx context.Context, client *http.Client, rawURL, apiBase string) (models.FileInfo, error) {
+	if client == nil {
+		client = flowClient(true)
 	}
-	if frag == "" {
-		if idx := strings.Index(rawURL, "#"); idx >= 0 {
-			frag = rawURL[idx+1:]
+	clean, html, err := rapidgatorPage(ctx, client, rawURL, apiBase)
+	if err != nil {
+		return models.FileInfo{}, err
+	}
+	if err := rapidgatorVerdict(html, clean, ""); err != nil {
+		return models.FileInfo{}, err
+	}
+	return models.FileInfo{Filename: safeDiskName(rapidgatorName(html), "arquivo_rapidgator"), Size: rapidgatorSizeOf(html)}, nil
+}
+
+// rapidgatorVerdict lê a página à procura de arquivo apagado, espera por IP e captcha pendente
+// (o captcha só conta se o token ainda não foi resolvido).
+func rapidgatorVerdict(html, page, token string) error {
+	lower := strings.ToLower(html)
+	for _, marker := range []string{"file not found", "file was removed", "download file not found", "error 404"} {
+		if strings.Contains(lower, marker) {
+			return errRemoved("Rapidgator")
 		}
 	}
-	for _, part := range strings.Split(frag, "&") {
-		if strings.HasPrefix(part, "captcha_token=") {
-			v := part[len("captcha_token="):]
-			return &v
+	if secs := rapidgatorWait(html); secs > 0 {
+		return errRateLimit(secs, fmt.Sprintf("Rapidgator: aguarde %d hora(s)", secs/3600))
+	}
+	if token == "" {
+		if sitekey, ok := firstMatch(html, rapidgatorRecaptcha); ok {
+			return errCaptcha("recaptcha2", sitekey, page)
+		}
+		if sitekey, ok := firstMatch(html, rapidgatorHcaptcha); ok {
+			return errCaptcha("hcaptcha", sitekey, page)
 		}
 	}
 	return nil
 }
 
-// DetectRecaptchaSitekey implementa detectRecaptchaSitekey no pacote providers, conforme o contrato de rapidgator.go.
-func (p RapidgatorProvider) DetectRecaptchaSitekey(html string) *string {
-	re := regexp.MustCompile(`g-recaptcha[^>]+data-sitekey=["']([^"']+)["']`)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		return &m[1]
-	}
-	return nil
-}
-
-// DetectHCaptchaSitekey implementa detectHCaptchaSitekey no pacote providers, conforme o contrato de rapidgator.go.
-func (p RapidgatorProvider) DetectHCaptchaSitekey(html string) *string {
-	re := regexp.MustCompile(`h-captcha[^>]+data-sitekey=["']([^"']+)["']`)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		return &m[1]
-	}
-	return nil
-}
-
-// ParseWaitTime interpreta wait time e devolve o valor estruturado.
-func (p RapidgatorProvider) ParseWaitTime(html string) *uint64 {
+// rapidgatorWait lê a espera pedida pela página ("please wait 2 hours", "try again in 30 minutes",
+// ou "delay":3600 num JSON). Zero se não há.
+func rapidgatorWait(html string) uint64 {
 	lower := strings.ToLower(html)
 	for _, phrase := range []string{"please wait ", "try again in ", "wait "} {
-		if pos := strings.Index(lower, phrase); pos >= 0 {
-			rest := lower[pos+len(phrase):]
-			var digits strings.Builder
-			for _, ch := range rest {
-				if ch >= '0' && ch <= '9' {
-					digits.WriteRune(ch)
-				} else if digits.Len() > 0 {
-					break
-				}
-			}
-			if digits.Len() > 0 {
-				var n uint64
-				fmt.Sscanf(digits.String(), "%d", &n)
-				after := strings.TrimSpace(rest[digits.Len():])
-				if strings.HasPrefix(after, "hour") {
-					v := n * 3600
-					return &v
-				}
-				if strings.HasPrefix(after, "minute") {
-					v := n * 60
-					return &v
-				}
-				if strings.HasPrefix(after, "second") {
-					return &n
-				}
-			}
+		position := strings.Index(lower, phrase)
+		if position < 0 {
+			continue
+		}
+		rest := lower[position+len(phrase):]
+		digits := rest[:len(rest)-len(strings.TrimLeft(rest, "0123456789"))]
+		count, err := strconv.ParseUint(digits, 10, 64)
+		if err != nil {
+			continue
+		}
+		after := strings.TrimLeft(rest[len(digits):], " \t\r\n")
+		switch {
+		case strings.HasPrefix(after, "hour"):
+			return count * 3600
+		case strings.HasPrefix(after, "minute"):
+			return count * 60
+		case strings.HasPrefix(after, "second"):
+			return count
 		}
 	}
-	if pos := strings.Index(html, `"delay":`); pos >= 0 {
-		rest := html[pos+8:]
-		var digits strings.Builder
-		for _, ch := range rest {
-			if ch >= '0' && ch <= '9' {
-				digits.WriteRune(ch)
-			} else if digits.Len() > 0 {
-				break
-			}
-		}
-		if digits.Len() > 0 {
-			var n uint64
-			fmt.Sscanf(digits.String(), "%d", &n)
-			if n > 0 {
-				return &n
-			}
-		}
-	}
-	return nil
-}
-
-// ExtractFilename lê o nome do arquivo no HTML.
-func (p RapidgatorProvider) ExtractFilename(html string) *string {
-	lower := strings.ToLower(html)
-	if pos := strings.Index(lower, "<title>"); pos >= 0 {
-		rest := html[pos+7:]
-		if end := strings.Index(rest, "</title>"); end >= 0 {
-			title := strings.TrimSpace(rest[:end])
-			cleaned := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(title, "Download file "), "Download "))
-			if cleaned != "" && !strings.Contains(strings.ToLower(cleaned), "rapidgator") {
-				return &cleaned
-			}
-		}
-	}
-	for _, tag := range []string{"<h1>", "<h1 "} {
-		if pos := strings.Index(html, tag); pos >= 0 {
-			rest := html[pos:]
-			if start := strings.Index(rest, ">"); start >= 0 {
-				rest2 := rest[start+1:]
-				if end := strings.Index(rest2, "</h1>"); end >= 0 {
-					name := strings.TrimSpace(rest2[:end])
-					if name != "" && !strings.Contains(strings.ToLower(name), "rapidgator") {
-						return &name
-					}
-				}
-			}
-		}
-	}
-	return nil
-}
-
-// ExtractSize lê o tamanho do arquivo no HTML.
-func (p RapidgatorProvider) ExtractSize(html string) uint64 {
-	lower := strings.ToLower(html)
-	if pos := strings.Index(lower, "file size:"); pos >= 0 {
-		slice := html[pos:min(pos+300, len(html))]
-		re := regexp.MustCompile(`([0-9]+(?:[.,][0-9]+)?)\s*(KB|MB|GB|TB)`)
-		if m := re.FindStringSubmatch(slice); len(m) > 2 {
-			return ParseHumanSize(m[1] + " " + m[2])
-		}
-	}
-	for _, unit := range []string{"kb", "mb", "gb", "tb"} {
-		if pos := strings.Index(lower, unit); pos >= 0 {
-			before := strings.TrimSpace(html[:pos])
-			// find start of number
-			start := -1
-			for i := len(before) - 1; i >= 0; i-- {
-				ch := before[i]
-				if (ch >= '0' && ch <= '9') || ch == '.' || ch == ',' {
-					start = i
-				} else {
-					if start != -1 {
-						break
-					}
-				}
-			}
-			if start >= 0 {
-				numStr := strings.TrimSpace(before[start:])
-				if numStr != "" {
-					return ParseHumanSize(numStr + " " + strings.ToUpper(unit))
-				}
-			}
-		}
+	if text, ok := firstMatch(html, rapidgatorDelayJSON); ok {
+		delay, _ := strconv.ParseUint(text, 10, 64)
+		return delay
 	}
 	return 0
 }
 
-// IsRemovedPage informa se a condição descrita no nome é verdadeira.
-func (p RapidgatorProvider) IsRemovedPage(html string) bool {
+// rapidgatorName lê o nome do arquivo: o título ("Download file nome.ext") ou o <h1>.
+func rapidgatorName(html string) string {
+	if title, ok := firstMatch(html, rapidgatorTitle); ok {
+		cleaned := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(title), "Download file "), "Download "))
+		if cleaned != "" && !strings.Contains(strings.ToLower(cleaned), "rapidgator") {
+			return cleaned
+		}
+	}
+	if heading, ok := firstMatch(html, rapidgatorH1); ok {
+		if name := strings.TrimSpace(heading); name != "" && !strings.Contains(strings.ToLower(name), "rapidgator") {
+			return name
+		}
+	}
+	return ""
+}
+
+// rapidgatorSizeOf lê o tamanho: logo depois de "File size:", ou o primeiro número com unidade da página.
+func rapidgatorSizeOf(html string) uint64 {
 	lower := strings.ToLower(html)
-	return strings.Contains(lower, "file not found") || strings.Contains(lower, "file was removed") || strings.Contains(lower, "download file not found") || strings.Contains(lower, "error 404")
-}
-
-// ExtractNumericFID extrai numeric f i d do conteúdo do site.
-func (p RapidgatorProvider) ExtractNumericFID(html string) *string {
-	re := regexp.MustCompile(`var\s+fid\s*=\s*(\d+)`)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		return &m[1]
+	if position := strings.Index(lower, "file size:"); position >= 0 {
+		slice := html[position:min(len(html), position+300)]
+		if match := rapidgatorSize.FindStringSubmatch(slice); match != nil {
+			return ParseHumanSize(match[1] + " " + match[2])
+		}
 	}
-	return nil
-}
-
-// ExtractJSStringVar extrai j s string var do conteúdo do site.
-func (p RapidgatorProvider) ExtractJSStringVar(html, name string) *string {
-	pattern := fmt.Sprintf(`var\s+%s\s*=\s*'([^']*)'`, regexp.QuoteMeta(name))
-	re := regexp.MustCompile(pattern)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		return &m[1]
+	if match := rapidgatorSize.FindStringSubmatch(html); match != nil {
+		return ParseHumanSize(match[1] + " " + match[2])
 	}
-	return nil
+	return 0
 }
 
-// ExtractJSNumberVar extrai j s number var do conteúdo do site.
-func (p RapidgatorProvider) ExtractJSNumberVar(html, name string) *uint64 {
-	pattern := fmt.Sprintf(`var\s+%s\s*=\s*(\d+)`, regexp.QuoteMeta(name))
-	re := regexp.MustCompile(pattern)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		var v uint64
-		fmt.Sscanf(m[1], "%d", &v)
-		return &v
+// jsString lê "var nome = 'valor'" da página.
+func jsString(html, name string) string {
+	match := regexp.MustCompile(`var\s+` + regexp.QuoteMeta(name) + `\s*=\s*'([^']*)'`).FindStringSubmatch(html)
+	if match == nil {
+		return ""
 	}
-	return nil
+	return match[1]
 }
 
-// AbsoluteURL implementa absoluteURL no pacote providers, conforme o contrato de rapidgator.go.
-func (p RapidgatorProvider) AbsoluteURL(pathOrURL string) string {
+// jsNumber lê "var nome = 123" da página.
+func jsNumber(html, name string) uint64 {
+	match := regexp.MustCompile(`var\s+` + regexp.QuoteMeta(name) + `\s*=\s*(\d+)`).FindStringSubmatch(html)
+	if match == nil {
+		return 0
+	}
+	value, _ := strconv.ParseUint(match[1], 10, 64)
+	return value
+}
+
+// Resolve percorre o fluxo gratuito e devolve o endereço final do arquivo com a sessão. O motor
+// chama isto a cada tentativa. O token do captcha resolvido vem no fragmento do link.
+func (p RapidgatorProvider) Resolve(ctx context.Context, rawURL, apiBase string) (Resolved, error) {
+	token := captchaTokenFromURL(rawURL)
+	client := flowClient(true)
+	page, html, err := rapidgatorPage(ctx, client, rawURL, apiBase)
+	if err != nil {
+		return Resolved{}, err
+	}
+	if err := rapidgatorVerdict(html, page, token); err != nil {
+		return Resolved{}, err
+	}
+	base := baseURL(apiBase, "GDL_RAPIDGATOR_API", rapidgatorDefaultBase)
+	size := rapidgatorSizeOf(html)
+	timerURL, captchaPage := jsString(html, "startTimerUrl"), jsString(html, "captchaUrl")
+	if timerURL == "" {
+		return p.withoutTimer(html, size, page, client)
+	}
+	fid, ok := firstMatch(html, rapidgatorFid)
+	if !ok {
+		return Resolved{}, fmt.Errorf("Rapidgator não expôs o identificador interno deste arquivo")
+	}
+	sid, err := rapidgatorStartTimer(ctx, client, base, timerURL, fid, page, jsNumber(html, "secs"))
+	if err != nil {
+		return Resolved{}, err
+	}
+	getURL := jsString(html, "getDownloadUrl")
+	if getURL == "" {
+		getURL = "/download/AjaxGetDownloadLink"
+	}
+	direct, err := rapidgatorLink(ctx, client, base, getURL, sid, captchaPage, page, token)
+	if err != nil {
+		return Resolved{}, err
+	}
+	return Resolved{URL: direct, Header: finalHeader(client, direct, page)}, nil
+}
+
+// withoutTimer trata a página sem temporizador: arquivo grande demais para o modo gratuito, ou o
+// link pronto já na página.
+func (p RapidgatorProvider) withoutTimer(html string, size uint64, page string, client *http.Client) (Resolved, error) {
+	if size > 1<<30 && strings.Contains(strings.ToLower(html), "download files up to 1 gb in free mode") {
+		return Resolved{}, errPremium("Rapidgator", "sem cota grátis para arquivos acima de 1 GB — precisa de conta premium")
+	}
+	if direct, ok := firstMatch(html, rapidgatorReady, rapidgatorButton); ok {
+		return Resolved{URL: direct, Header: finalHeader(client, direct, page)}, nil
+	}
+	return Resolved{}, fmt.Errorf("Rapidgator não liberou um fluxo gratuito para este arquivo. O host pode exigir premium, captcha adicional ou outro espelho.")
+}
+
+// rapidgatorAJAX faz um GET AJAX e lê a resposta como JSON.
+func rapidgatorAJAX(ctx context.Context, client *http.Client, endpoint, referer string) (map[string]any, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	setBrowserHeaders(request, referer)
+	request.Header.Set("X-Requested-With", "XMLHttpRequest")
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	var data map[string]any
+	if err := json.Unmarshal([]byte(pageText(response)), &data); err != nil {
+		return nil, fmt.Errorf("resposta inesperada do Rapidgator")
+	}
+	return data, nil
+}
+
+// rapidgatorStartTimer inicia o temporizador, espera o tempo pedido e devolve o SID da sessão de download.
+func rapidgatorStartTimer(ctx context.Context, client *http.Client, base, timerURL, fid, referer string, pageWait uint64) (string, error) {
+	data, err := rapidgatorAJAX(ctx, client, rapidgatorAbsolute(base, timerURL)+"?fid="+url.QueryEscape(fid), referer)
+	if err != nil {
+		return "", err
+	}
+	if delay, _ := data["delay"].(float64); delay > 0 {
+		return "", errRateLimit(uint64(delay), fmt.Sprintf("Rapidgator: aguarde %ds", int64(delay)))
+	}
+	if data["state"] == "error" {
+		return "", fmt.Errorf("Rapidgator recusou o início do download: %v", orDefault(data["code"], "erro desconhecido"))
+	}
+	wait := pageWait
+	for _, key := range []string{"delay", "wait", "secs"} { // o último que existir vence: secs, depois wait, depois delay
+		if value, ok := data[key].(float64); ok {
+			wait = uint64(value)
+		}
+	}
+	if wait > rapidgatorMaxWait {
+		return "", errRateLimit(wait, fmt.Sprintf("Rapidgator: aguarde %ds", wait))
+	}
+	if wait > 0 {
+		if err := sleepContext(ctx, time.Duration(wait)*time.Second); err != nil {
+			return "", err
+		}
+	}
+	sid, _ := data["sid"].(string)
+	if sid == "" {
+		return "", errPremium("Rapidgator", "o host não retornou SID de download no modo gratuito")
+	}
+	return sid, nil
+}
+
+// orDefault devolve o valor, ou o padrão quando ele é nulo.
+func orDefault(value any, fallback string) any {
+	if value == nil {
+		return fallback
+	}
+	return value
+}
+
+// rapidgatorLink pede o link final com o SID. Se o host pede captcha, passa pela página de captcha.
+func rapidgatorLink(ctx context.Context, client *http.Client, base, getURL, sid, captchaPage, referer, token string) (string, error) {
+	data, err := rapidgatorAJAX(ctx, client, rapidgatorAbsolute(base, getURL)+"?sid="+url.QueryEscape(sid), referer)
+	if err != nil {
+		return "", err
+	}
+	if data["state"] == "error" {
+		code := fmt.Sprint(orDefault(data["code"], "erro desconhecido"))
+		if strings.Contains(strings.ToLower(code), "captcha") && captchaPage != "" {
+			if direct, err := rapidgatorCaptcha(ctx, client, rapidgatorAbsolute(base, captchaPage), referer, token); err != nil || direct != "" {
+				return direct, err
+			}
+		}
+		return "", errPremium("Rapidgator", fmt.Sprintf("o host não liberou o link final (%s)", code))
+	}
+	direct, _ := data["download_link"].(string)
+	if direct == "" {
+		direct, _ = data["url"].(string)
+	}
+	if direct == "" && captchaPage != "" {
+		direct = rapidgatorAbsolute(base, captchaPage)
+	}
+	if direct == "" {
+		return "", errPremium("Rapidgator", "o host não retornou URL de download")
+	}
+	if strings.Contains(direct, "/download/captcha") {
+		resolved, err := rapidgatorCaptcha(ctx, client, direct, referer, token)
+		if err != nil {
+			return "", err
+		}
+		if resolved == "" {
+			return "", errPremium("Rapidgator", "o host ainda não liberou o link após o captcha")
+		}
+		return resolved, nil
+	}
+	return direct, nil
+}
+
+// rapidgatorAbsolute completa um caminho do site com o servidor.
+func rapidgatorAbsolute(base, pathOrURL string) string {
 	if strings.HasPrefix(pathOrURL, "http://") || strings.HasPrefix(pathOrURL, "https://") {
 		return pathOrURL
 	}
-	return "https://rapidgator.net" + pathOrURL
+	return base + pathOrURL
 }
 
-// IsFreeLimitBlock informa se a condição descrita no nome é verdadeira.
-func (p RapidgatorProvider) IsFreeLimitBlock(html string, size uint64) bool {
-	return size > 1024*1024*1024 && strings.Contains(strings.ToLower(html), "download files up to 1 gb in free mode")
-}
-
-// ExtractReadyDownloadLink extrai ready download link do conteúdo do site.
-func (p RapidgatorProvider) ExtractReadyDownloadLink(html string) *string {
-	if m := regexp.MustCompile(`download_link\s*=\s*'([^']+)'`).FindStringSubmatch(html); len(m) > 1 {
-		return &m[1]
-	}
-	re := regexp.MustCompile(`href=["'](https?://[^"']+)["'][^>]*class=["'][^"']*btn-download`)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		return &m[1]
-	}
-	return nil
-}
-
-// FetchFileInfo busca file info no servidor remoto.
-func (p RapidgatorProvider) FetchFileInfo(client *http.Client, rawURL string) (string, uint64, error) {
-	if p.FileID(rawURL) == nil {
-		return "", 0, fmt.Errorf("URL do Rapidgator inválida")
-	}
-	resp, err := client.Get(rawURL)
-	if err != nil {
-		return "", 0, err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
-	html := string(body)
-	if p.IsRemovedPage(html) {
-		return "", 0, fmt.Errorf("REMOVED:Rapidgator:Arquivo não localizado no Rapidgator")
-	}
-	if secs := p.ParseWaitTime(html); secs != nil {
-		return "", 0, fmt.Errorf("RATE_LIMIT:%d:Rapidgator: aguarde %d hora(s)", *secs, *secs/3600)
-	}
-	if sk := p.DetectRecaptchaSitekey(html); sk != nil {
-		return "", 0, fmt.Errorf("CAPTCHA_REQUIRED:recaptcha2:%s:%s", *sk, rawURL)
-	}
-	if sk := p.DetectHCaptchaSitekey(html); sk != nil {
-		return "", 0, fmt.Errorf("CAPTCHA_REQUIRED:hcaptcha:%s:%s", *sk, rawURL)
-	}
-	filename := "arquivo_rapidgator"
-	if v := p.ExtractFilename(html); v != nil {
-		filename = *v
-	}
-	size := p.ExtractSize(html)
-	return SanitizeFilename(filename, "arquivo_rapidgator"), size, nil
-}
-
-// ResolveCaptchaPage resolve captcha page até o endereço final.
-func (p RapidgatorProvider) ResolveCaptchaPage(client *http.Client, captchaPageURL, referer string, captchaToken *string) (*string, error) {
-	if captchaToken != nil {
-		// POST captcha
-		bodyStr := fmt.Sprintf("g-recaptcha-response=%s&h-captcha-response=%s&captcha_token=%s", *captchaToken, *captchaToken, *captchaToken)
-		req, _ := http.NewRequest("POST", captchaPageURL, strings.NewReader(bodyStr))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("Referer", referer)
-		resp, err := client.Do(req)
+// rapidgatorCaptcha trata a página de captcha: com token, envia a resposta e o redirecionamento (ou o
+// link da página) é o endereço final; sem token (ou sem liberar), lê a página e pede o captcha.
+func rapidgatorCaptcha(ctx context.Context, client *http.Client, captchaPage, referer, token string) (string, error) {
+	if token != "" {
+		form := url.Values{"g-recaptcha-response": {token}, "h-captcha-response": {token}, "captcha_token": {token}}
+		response, err := postForm(ctx, client, captchaPage, referer, form)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
-		defer resp.Body.Close()
-		finalURL := resp.Request.URL.String()
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
-		html := string(b)
+		finalURL := response.Request.URL.String()
 		if !strings.Contains(finalURL, "/download/captcha") {
-			return &finalURL, nil
+			response.Body.Close()
+			return finalURL, nil
 		}
-		if v := p.ExtractReadyDownloadLink(html); v != nil {
-			return v, nil
+		if direct, ok := firstMatch(pageText(response), rapidgatorReady, rapidgatorButton); ok {
+			return direct, nil
 		}
 	}
-	resp, err := client.Get(captchaPageURL)
+	html, err := getPage(ctx, client, captchaPage, referer)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
-	html := string(b)
-	if sk := p.DetectRecaptchaSitekey(html); sk != nil {
-		return nil, fmt.Errorf("CAPTCHA_REQUIRED:recaptcha2:%s:%s", *sk, captchaPageURL)
+	if sitekey, ok := firstMatch(html, rapidgatorRecaptcha); ok {
+		return "", errCaptcha("recaptcha2", sitekey, captchaPage)
 	}
-	if sk := p.DetectHCaptchaSitekey(html); sk != nil {
-		return nil, fmt.Errorf("CAPTCHA_REQUIRED:hcaptcha:%s:%s", *sk, captchaPageURL)
+	if sitekey, ok := firstMatch(html, rapidgatorHcaptcha); ok {
+		return "", errCaptcha("hcaptcha", sitekey, captchaPage)
 	}
-	return p.ExtractReadyDownloadLink(html), nil
-}
-
-// rapidgatorFetchJSON (19 linhas) implementa rapidgatorFetchJSON (19 linhas) no pacote providers, conforme o contrato de rapidgator.go.
-func rapidgatorFetchJSON(client *http.Client, url string, params map[string]string) (map[string]interface{}, error) {
-	req, _ := http.NewRequest("GET", url, nil)
-	q := req.URL.Query()
-	for k, v := range params {
-		q.Set(k, v)
-	}
-	req.URL.RawQuery = q.Encode()
-	req.Header.Set("X-Requested-With", "XMLHttpRequest")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	var out map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return nil, err
-	}
-	return out, nil
+	direct, _ := firstMatch(html, rapidgatorReady, rapidgatorButton)
+	return direct, nil
 }

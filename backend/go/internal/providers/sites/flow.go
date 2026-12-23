@@ -74,10 +74,11 @@ func postForm(ctx context.Context, client *http.Client, pageURL, referer string,
 	return client.Do(request)
 }
 
-// setBrowserHeaders põe o User-Agent e o Referer de um navegador.
+// setBrowserHeaders põe o User-Agent e o Referer de um navegador. Sem Accept-Language de propósito:
+// os sites devolvem a página no idioma padrão (inglês), que é o dos textos que os provedores leem
+// (um "Download file X" que vira "Descarregar ficheiro X" quebraria a leitura do nome).
 func setBrowserHeaders(request *http.Request, referer string) {
 	request.Header.Set("User-Agent", DefaultUserAgent)
-	request.Header.Set("Accept-Language", DefaultAcceptLanguage)
 	if referer != "" {
 		request.Header.Set("Referer", referer)
 	}

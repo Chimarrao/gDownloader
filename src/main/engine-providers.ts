@@ -16,7 +16,7 @@
  * com o cookie anônimo e a subpasta. Mega abre arquivo e pasta cifrados (AES) e decifra na gravação. TeraBox lista e prepara o arquivo pelo navegador do app (sessão logada) e o motor baixa direto do endereço dele. YouTube baixa pelo yt-dlp (vídeo, playlist, canal), com mescla, legendas, capítulos e Pack. pCloud baixa a pasta pública; o link de
  * cada arquivo é pedido na hora de gravar.
  */
-export const ENGINE_PROVIDERS: readonly string[] = ['Direct HTTP', 'PixelDrain', 'Gofile', 'MediaFire', 'Google Drive', 'OneDrive', 'pCloud', 'Mega', 'Terabox', 'YouTube', 'Internet Archive', 'Drime', 'MoonDL', 'BRFiles', 'Transfer.it']
+export const ENGINE_PROVIDERS: readonly string[] = ['Direct HTTP', 'PixelDrain', 'Gofile', 'MediaFire', 'Google Drive', 'OneDrive', 'pCloud', 'Mega', 'Terabox', 'YouTube', 'Internet Archive', 'Drime', 'MoonDL', 'BRFiles', 'Transfer.it', 'Rapidgator']
 
 /**
  * Valor de GDL_ENGINE_PROVIDERS para os backends. A variável de ambiente do

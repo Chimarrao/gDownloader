@@ -151,7 +151,6 @@ pub fn update_global_proxy(mode: String, host: String, port: u16, username: Opti
 // Em PHP seria algo como: require_once 'providers/MegaProvider.php';
 #[path = "1fichier.rs"]
 pub mod fichier;
-pub mod rapidgator;
 pub mod brupload;
 pub mod akirabox;
 pub mod katfile;
@@ -1079,9 +1078,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if sendnow::SendNowProvider::matches(url) {
         return Some(Box::new(sendnow::SendNowProvider));
-    }
-    if rapidgator::RapidgatorProvider::matches(url) {
-        return Some(Box::new(rapidgator::RapidgatorProvider));
     }
     if brupload::BruploadProvider::matches(url) {
         return Some(Box::new(brupload::BruploadProvider));
