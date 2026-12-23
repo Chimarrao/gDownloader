@@ -51,6 +51,9 @@ func probeRange(ctx context.Context, client *http.Client, rawURL string, headers
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		if err := hostWaitError(resp); err != nil {
+			return probeResult{}, err
+		}
 		return probeResult{}, fmt.Errorf("sondar %s: %s", rawURL, resp.Status)
 	}
 	return readProbe(resp), nil

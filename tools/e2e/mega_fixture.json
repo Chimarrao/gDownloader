@@ -1,0 +1,78 @@
+{
+ "folderUrl": "https://mega.nz/folder/FOLDER01#8_9NRR5CnhgiFaruBqLWSw",
+ "fileUrls": [
+  "https://mega.nz/file/FILE0000#EqpW6SjZzSmPSeETdYGZdFZiCThcZgHds_wUcriB2Zw",
+  "https://mega.nz/file/FILE0001#Y_V1xHhbMVVIg9d78JYX-EykHA1XdHfEsmFaewfY3Qo",
+  "https://mega.nz/file/FILE0002#dN-Q-cEi8ZCR2v338ikjIhwA3ZLU59WyxJTRUK0FE3E"
+ ],
+ "nodes": [
+  {
+   "a": "_jSdFdJtyv2qqBQ0wBUuo_3b02bH5nusCpotuWX2aM0",
+   "h": "FOLDER01",
+   "k": "OWNER:ZQhAO_jwaxvaUSw3P0rFNg",
+   "p": "",
+   "t": 1,
+   "u": "OWNER"
+  },
+  {
+   "a": "BnCjoC6YhK71vki-sMCI4I1CIWIu8jNPA2yVzafIGUE",
+   "h": "FILE0000",
+   "k": "OWNER:eqfqTEzEdYKcqg46eiK7Ia_TMMcKkopdDhQN3SOk9vw",
+   "p": "FOLDER01",
+   "s": 9,
+   "t": 0,
+   "u": "OWNER"
+  },
+  {
+   "a": "ISC4YdkkV8nkwhlj_a9ewN8cZfYnowp7qOVOEKDSsuQ",
+   "h": "DIR00001",
+   "k": "OWNER:RIKcQdV1Ykz_xoj6BKBBsQ",
+   "p": "FOLDER01",
+   "t": 1,
+   "u": "OWNER"
+  },
+  {
+   "a": "gk-_As0xqAmAMR-D3875M1CgiFae6p2IR0X75Gq5crY",
+   "h": "FILE0001",
+   "k": "OWNER:mbFsGcpNGMQi8DTeKxZv_yMfBVWpYBqKkzupy6iilTI",
+   "p": "DIR00001",
+   "s": 18,
+   "t": 0,
+   "u": "OWNER"
+  },
+  {
+   "a": "w--Qw3RT2THnRHaZYe48FKIr7tD7HrXYbEuCE9kty-o",
+   "h": "DIR00002",
+   "k": "OWNER:p-DK9a2Wqtr7_Agng3Nrcw",
+   "p": "DIR00001",
+   "t": 1,
+   "u": "OWNER"
+  },
+  {
+   "a": "FQedIGxsuhXVtjuHs9oqUw8kIayVhpVDG8c0RL4Kz6I",
+   "h": "FILE0002",
+   "k": "OWNER:ouPSj7f2Cs6TcM6NfFqINwRojbS38379LqqzfDVXF_k",
+   "p": "DIR00002",
+   "s": 5,
+   "t": 0,
+   "u": "OWNER"
+  }
+ ],
+ "files": {
+  "FILE0000": {
+   "at": "BnCjoC6YhK71vki-sMCI4I1CIWIu8jNPA2yVzafIGUE",
+   "size": 9,
+   "cipher": "57i0yoWa/kna"
+  },
+  "FILE0001": {
+   "at": "gk-_As0xqAmAMR-D3875M1CgiFae6p2IR0X75Gq5crY",
+   "size": 18,
+   "cipher": "YFqsJqBRxHxLHPBJUqKpdmGI"
+  },
+  "FILE0002": {
+   "at": "FQedIGxsuhXVtjuHs9oqUw8kIayVhpVDG8c0RL4Kz6I",
+   "size": 5,
+   "cipher": "zNHKv1Y="
+  }
+ }
+}

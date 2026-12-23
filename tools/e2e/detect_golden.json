@@ -101,6 +101,10 @@
     "https://exemplo.com/arquivo.zip": "Direct HTTP",
     "http://exemplo.com/a.bin": "Direct HTTP",
     "ftp://exemplo.com/a.zip": "HTTP 400",
-    "não é url": "HTTP 400"
+    "não é url": "HTTP 400",
+    "https://mega.nz/folder/AbCdEfGh#chaveDaPasta": "Mega",
+    "https://mega.nz/#F!AbCdEfGh!chaveDaPasta": "Mega",
+    "https://mega.nz/#!AbCdEfGh!chaveDoArquivo": "Mega",
+    "https://www.mega.co.nz/folder/AbCdEfGh#chave/file/XyZ12345": "Mega"
   }
 }

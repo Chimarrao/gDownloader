@@ -31,6 +31,9 @@ func applySelection(planned downloadPlan, req AddRequest) (downloadPlan, error) 
 	if planned.provider == "pCloud" && planned.folder {
 		return shapePCloud(planned, req)
 	}
+	if planned.provider == "Mega" && planned.folder {
+		return shapeMega(planned, req)
+	}
 	if !planned.folder {
 		if len(req.SelectedChildren) > 0 {
 			planned.identity = identityWith(planned.provider, req.URL, false, req.SelectedChildren)
@@ -102,6 +105,9 @@ func (s *Service) transferItem(ctx context.Context, client *http.Client, snapsho
 	if planned.provider == "Google Drive" {
 		ctx = withDriveCheck(ctx)
 	}
+	if planned.failure != nil {
+		return snapshot.BytesDownloaded, planned.failure
+	}
 	if !planned.folder {
 		if planned.provider == "Google Drive" {
 			snapshot.ParallelParts = 1
@@ -119,6 +125,7 @@ func (s *Service) transferOne(ctx context.Context, client *http.Client, snapshot
 	started := time.Now()
 	base := bytesOnDisk(snapshot.DestPath)
 	pacer := s.newPacer(snapshot.ID, started, base)
+	ctx = withBodyDecrypter(ctx, planned.decrypt)
 	return transfer(ctx, s.db, client, planned.fetchURL, snapshot.DestPath, effectiveParts(snapshot.DestPath, snapshot.ParallelParts), planned.header, func(got, total uint64) {
 		s.report(snapshot.ID, got, total, started, base)
 	}, pacer.wait, func() func() {
@@ -170,7 +177,7 @@ func (s *Service) transferChild(ctx context.Context, client *http.Client, id, di
 		return before, fmt.Errorf("criar a pasta do download: %w", err)
 	}
 	childStarted := time.Now()
-	got, err := Fetch(ctx, client, fetchURL, path, func(childGot, childTotal uint64) {
+	got, err := Fetch(withBodyDecrypter(ctx, file.decrypt), client, fetchURL, path, func(childGot, childTotal uint64) {
 		if childTotal == 0 {
 			childTotal = file.size
 		}

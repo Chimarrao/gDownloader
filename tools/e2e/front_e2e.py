@@ -20,7 +20,7 @@ Uso (da raiz do repositório):
 Variáveis: E2E_RUST_BIN e E2E_GO_BIN trocam os binários. Precisa de `node` 22+
 (WebSocket embutido). Não apaga nada fora dos diretórios temporários que cria.
 """
-import hashlib, json, os, re, shutil, signal, socket, sqlite3, subprocess, sys, tempfile, threading, time
+import base64, hashlib, json, os, re, shutil, signal, socket, sqlite3, subprocess, sys, tempfile, threading, time
 import http.server, socketserver, urllib.request, urllib.error, urllib.parse
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -111,6 +111,7 @@ class Stack:
             "GDL_GDRIVE_API": ORIGIN,
             "GDL_ONEDRIVE_API": ORIGIN,
             "GDL_PCLOUD_API": ORIGIN,
+            "GDL_MEGA_API": ORIGIN,
         })
 
     def stop_go(self):
@@ -264,8 +265,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         path = self._path()
         length = int(self.headers.get("Content-Length", "0") or 0)
-        if length:
-            self.rfile.read(length)
+        raw = self.rfile.read(length) if length else b""
+        if path == "/cs" and mega_api(self, raw):
+            return
         if path == "/accounts":
             body = json.dumps({"data": {"token": "guest-e2e"}}).encode()
             self.send_response(200)
@@ -284,6 +286,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         global rate_hits, captcha_hits
         path = self._path()
+        if mega_download(self):
+            return
         if pcloud_dispatch(self):
             return
         if onedrive_dispatch(self):
@@ -414,6 +418,77 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     time.sleep(0.008)
         except (BrokenPipeError, ConnectionResetError):
             return
+
+
+# Mega falso: o conteúdo (nós, chaves e bytes cifrados) vem de tools/e2e/mega_fixture.json, gerado
+# por `go run ./cmd/megafake` (o Python não tem AES). O Go só chega aqui com GDL_MEGA_API.
+MEGA = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mega_fixture.json"), encoding="utf-8"))
+MEGA_CIPHER = {h: base64.b64decode(f["cipher"]) for h, f in MEGA["files"].items()}
+MEGA_PLAIN = {"raiz.txt": b"mega raiz", "serie/ep1.bin": "episodio um do e2e".encode(), "serie/extras/making.bin": b"extra"}
+
+
+def _send_json(handler, payload):
+    body = json.dumps(payload).encode()
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def mega_api(handler, raw):
+    """POST /cs: comando f (listar a pasta) e g (arquivo avulso por p, arquivo da pasta por n)."""
+    try:
+        command = json.loads(raw)[0]
+    except Exception:
+        return False
+    if command.get("a") == "f":
+        _send_json(handler, [{"f": MEGA["nodes"]}])
+        return True
+    if command.get("a") == "g":
+        handle = command.get("p") or command.get("n")
+        entry = MEGA["files"].get(handle)
+        if entry is None:
+            _send_json(handler, [-9])
+            return True
+        reply = {"s": entry["size"]}
+        if command.get("g"):
+            reply["g"] = ORIGIN + "/mega-dl/" + handle
+        if command.get("p"):
+            reply["at"] = entry["at"]
+        _send_json(handler, [reply])
+        return True
+    return False
+
+
+def mega_download(handler):
+    """GET /mega-dl/<handle>: bytes cifrados, com Range (o motor usa para retomar e para partes)."""
+    path = handler._path()
+    if not path.startswith("/mega-dl/"):
+        return False
+    data = MEGA_CIPHER.get(path.rsplit("/", 1)[1])
+    if data is None:
+        handler.send_response(404)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+        return True
+    start, end, status = 0, len(data) - 1, 200
+    match = re.match(r"bytes=(\d+)-(\d*)", handler.headers.get("Range", ""))
+    if match:
+        start = int(match.group(1))
+        end = min(int(match.group(2)), len(data) - 1) if match.group(2) else len(data) - 1
+        status = 206
+    handler.send_response(status)
+    if status == 206:
+        handler.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+    handler.send_header("Content-Length", str(end - start + 1))
+    handler.send_header("Accept-Ranges", "bytes")
+    handler.end_headers()
+    try:
+        handler.wfile.write(data[start:end + 1])
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    return True
 
 
 def pcloud_dispatch(handler):
@@ -869,6 +944,21 @@ def scenario_main():
               s == 200 and isinstance(info, dict) and info.get("isFolder") is True and info.get("name") == "Album"
               and paths == {"a.bin", "extra/b.bin"},
               (s, info))
+        mg_dir = urllib.parse.quote(MEGA["folderUrl"], safe="")
+        s, info = jget(front, "/file-info?url=" + mg_dir)
+        children = info.get("children") if isinstance(info, dict) else None
+        paths = {c.get("path") for c in children} if isinstance(children, list) else set()
+        check("file-info do Mega (pasta cifrada) vem do Go com subpastas e os nomes abertos",
+              s == 200 and isinstance(info, dict) and info.get("isFolder") is True and info.get("name") == "Pasta Teste"
+              and paths == set(MEGA_PLAIN) and info.get("size") == sum(len(v) for v in MEGA_PLAIN.values())
+              and all(str(c.get("sourceUrl", "")).startswith("https://mega.nz/file/") for c in (children or [])),
+              (s, info))
+        mg_file = urllib.parse.quote(MEGA["fileUrls"][0], safe="")
+        s, info = jget(front, "/file-info?url=" + mg_file)
+        check("file-info do Mega (arquivo) vem do Go",
+              s == 200 and isinstance(info, dict) and info.get("name") == "raiz.txt" and info.get("size") == 9
+              and info.get("isFolder") is False,
+              (s, info))
         pc_dir = urllib.parse.quote("https://u.pcloud.link/publink/show?code=e2e", safe="")
         s, info = jget(front, "/file-info?url=" + pc_dir)
         children = info.get("children") if isinstance(info, dict) else None
@@ -979,6 +1069,20 @@ setTimeout(() => process.exit(0), 25000);
                 check("pasta do OneDrive baixa arquivo e subpasta",
                       od_status == "complete" and created.get("provider") == "OneDrive" and files_ok,
                       (s, od_status, created.get("provider"), files_ok, b[:240]))
+            if "Mega" in ENGINE.split(","):
+                s, b, _ = req(front, "POST", "/downloads", {"url": MEGA["folderUrl"], "dest_dir": dest})
+                created = json.loads(b) if s in (200, 201) else {}
+                mg_id = created.get("id")
+                mg_item = wait_status(front, mg_id, ("complete", "error")) if mg_id else None
+                mg_status = mg_item.get("status") if mg_item else None
+                folder = os.path.join(dest, "Pasta Teste")
+                got = {}
+                for rel in MEGA_PLAIN:
+                    path = os.path.join(folder, *rel.split("/"))
+                    got[rel] = open(path, "rb").read() if os.path.isfile(path) else None
+                check("pasta do Mega baixa, decifra e cria as subpastas",
+                      mg_status == "complete" and created.get("provider") == "Mega" and got == MEGA_PLAIN,
+                      (s, mg_status, created.get("provider"), {k: (v is not None) for k, v in got.items()}, b[:240]))
             if "pCloud" in ENGINE.split(","):
                 s, b, _ = req(front, "POST", "/downloads", {
                     "url": "https://u.pcloud.link/publink/show?code=e2e", "dest_dir": dest,

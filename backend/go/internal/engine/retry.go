@@ -64,6 +64,9 @@ func decideFailure(message string, attempt, maxRetries uint32) failureDecision {
 	if strings.HasPrefix(message, "CAPTCHA_REQUIRED:") {
 		return captchaDecision(message)
 	}
+	if bandwidthLimit.MatchString(message) {
+		return bandwidthDecision(attempt)
+	}
 	if isPermanentFailure(message) {
 		return failureDecision{status: "error", kind: permanentKind(message), message: message}
 	}

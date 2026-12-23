@@ -1082,9 +1082,6 @@ pub fn provider_id_from_name(name: &str) -> &'static str {
 pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     // Testa cada provider na ordem de prioridade
     // O primeiro que reconhecer a URL vence — sem overlap entre eles
-    if mega::MegaProvider::matches(url) {
-        return Some(Box::new(mega::MegaProvider));
-    }
     if drime::DrimeProvider::matches(url) {
         return Some(Box::new(drime::DrimeProvider));
     }

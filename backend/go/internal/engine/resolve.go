@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 
 	"gdownloader-go/internal/providers/sites"
@@ -26,6 +25,13 @@ type downloadPlan struct {
 	// dentro de uma pasta. O arquivo único deixa files vazio.
 	folder bool
 	files  []plannedFile
+	// decrypt, quando preenchido, decifra o corpo baixado (Mega): recebe o corpo e a posição do
+	// primeiro byte dentro do arquivo, e devolve o corpo em claro.
+	decrypt bodyDecrypter
+	// failure é um erro adiado: o plano saiu com nome e tamanho (o link pode ser adicionado), mas
+	// baixar agora é impossível (ex.: cota do Mega). Quem baixa devolve este erro na tentativa, e o
+	// motor o trata como qualquer falha (aqui, RATE_LIMIT: tenta de novo mais tarde).
+	failure error
 }
 
 // plannedFile é um arquivo dentro de uma pasta. pageURL é o link que a
@@ -44,6 +50,8 @@ type plannedFile struct {
 	header    http.Header
 	open      func(context.Context, *http.Client) (string, error)
 	resetHTML bool
+	// decrypt decifra o corpo deste arquivo (ver downloadPlan.decrypt).
+	decrypt bodyDecrypter
 }
 
 // plan escolhe o primeiro provider cujo Matches aceita a URL e delega a
@@ -72,6 +80,10 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 	gofile := sites.GofileProvider{}
 	if gofile.Matches(rawURL) {
 		return s.planGofile(ctx, gofile, rawURL)
+	}
+	mega := sites.MegaProvider{}
+	if mega.Matches(rawURL) {
+		return s.planMega(ctx, mega, rawURL)
 	}
 	return downloadPlan{
 		provider: "Direct HTTP",
@@ -221,55 +233,6 @@ func (s *Service) apiBaseFor(host string) string {
 		return ""
 	}
 	return s.apiBase[host]
-}
-
-// identityKey é a identidade de um arquivo sem filhos marcados. O texto fica
-// igual ao de antes (`provider::url::file::`) para os downloads que já existiam.
-func identityKey(provider, rawURL string) string {
-	return identityWith(provider, rawURL, false, nil)
-}
-
-// identityWith segue download_identity_key do Rust: id do provider, URL sem
-// fragmento, "folder" ou "file", e os links marcados em ordem. A seleção entra
-// na chave para duas escolhas da mesma lista não serem o mesmo download.
-func identityWith(provider, rawURL string, folder bool, selected []string) string {
-	kind := "file"
-	var chosen string
-	if folder || len(selected) > 0 {
-		copied := append([]string(nil), selected...)
-		sort.Strings(copied)
-		chosen = strings.Join(copied, "|")
-	}
-	if folder {
-		kind = "folder"
-	}
-	page := rawURL
-	if cut := strings.Index(page, "#"); cut >= 0 {
-		page = page[:cut]
-	}
-	return providerSlug(provider) + "::" + strings.TrimSpace(page) + "::" + kind + "::" + chosen
-}
-
-// providerSlug é o id curto que o Rust grava na identidade (pixeldrain, gofile...).
-func providerSlug(provider string) string {
-	switch provider {
-	case "PixelDrain":
-		return "pixeldrain"
-	case "Gofile":
-		return "gofile"
-	case "MediaFire":
-		return "mediafire"
-	case "Google Drive":
-		return "gdrive"
-	case "OneDrive":
-		return "onedrive"
-	case "pCloud":
-		return "pcloud"
-	case "Direct HTTP", "HTTP":
-		return "direct_http"
-	default:
-		return "unknown"
-	}
 }
 
 // onedriveHostKey escolhe o host de API do OneDrive/SharePoint: 1drv.ms fica

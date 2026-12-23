@@ -160,6 +160,8 @@ func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		info, err = sites.SharePointProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	case "pCloud":
 		info, err = sites.PCloudFileInfo(r.Context(), rawURL)
+	case "Mega":
+		info, err = sites.MegaProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	default:
 		info, err = fetchDirectHTTPInfo(rawURL)
 	}

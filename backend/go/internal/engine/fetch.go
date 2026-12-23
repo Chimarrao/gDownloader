@@ -18,6 +18,29 @@ type ProgressFunc func(done, total uint64)
 
 type downloadCheckKey struct{}
 
+// bodyDecrypter decifra um corpo de download que chega cifrado (Mega). body é a resposta HTTP e
+// offset é a posição, dentro do arquivo final, do primeiro byte dela (importa na retomada e nas
+// partes, que começam no meio do arquivo).
+type bodyDecrypter func(body io.Reader, offset uint64) io.Reader
+
+type bodyDecrypterKey struct{}
+
+// withBodyDecrypter pede ao Fetch e às partes para decifrar o que chega antes de gravar.
+func withBodyDecrypter(ctx context.Context, decrypt bodyDecrypter) context.Context {
+	if decrypt == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, bodyDecrypterKey{}, decrypt)
+}
+
+// decryptedBody devolve o corpo já decifrado (se o contexto pediu) ou o próprio corpo.
+func decryptedBody(ctx context.Context, body io.Reader, offset uint64) io.Reader {
+	if decrypt, _ := ctx.Value(bodyDecrypterKey{}).(bodyDecrypter); decrypt != nil {
+		return decrypt(body, offset)
+	}
+	return body
+}
+
 // withDownloadCheck pede ao Fetch para olhar a resposta antes de gravar.
 // O Google Drive usa isso para não salvar a página de cota como arquivo.
 func withDownloadCheck(ctx context.Context, check func(*http.Response) error) context.Context {
@@ -68,7 +91,7 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 	defer file.Close()
 
 	total := fetchTotal(resp, start)
-	done, err := copyFetchBody(file, resp.Body, dest, start, total, onProgress, pace)
+	done, err := copyFetchBody(file, decryptedBody(ctx, resp.Body, start), dest, start, total, onProgress, pace)
 	if err != nil {
 		return done, err
 	}
@@ -100,6 +123,9 @@ func newFetchRequest(ctx context.Context, rawURL string, headers http.Header, al
 // (RATE_LIMIT, CAPTCHA_REQUIRED, PREMIUM_REQUIRED, REMOVED) são repassadas como
 // estão para o classificador de falhas; o resto vira o status HTTP.
 func responseStatusError(resp *http.Response) error {
+	if err := hostWaitError(resp); err != nil {
+		return err
+	}
 	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 240))
 	text := strings.TrimSpace(string(snippet))
 	if strings.HasPrefix(text, "RATE_LIMIT:") || strings.HasPrefix(text, "CAPTCHA_REQUIRED:") || strings.HasPrefix(text, "PREMIUM_REQUIRED:") || strings.HasPrefix(text, "REMOVED:") {

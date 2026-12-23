@@ -112,7 +112,7 @@ func copyPart(ctx context.Context, client *http.Client, rawURL, path string, par
 	// Grava em blocos grandes (menos chamadas ao disco) e descarrega tudo ao terminar, pausar ou falhar,
 	// para a retomada continuar do tamanho real do arquivo.
 	buffered := newBufferedFile(file)
-	copyErr := copyPartBody(buffered, resp.Body, part.Index, already, onChunk)
+	copyErr := copyPartBody(buffered, decryptedBody(ctx, resp.Body, part.Start+already), part.Index, already, onChunk)
 	if flushErr := buffered.Flush(); copyErr == nil && flushErr != nil {
 		copyErr = fmt.Errorf("gravar parte %d: %w", part.Index, flushErr)
 	}
@@ -147,7 +147,12 @@ func requestPart(ctx context.Context, client *http.Client, rawURL, path string, 
 		return nil, fmt.Errorf("baixar parte %d: %w", part.Index, err)
 	}
 	if resp.StatusCode != http.StatusPartialContent {
-		resp.Body.Close()
+		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			if err := hostWaitError(resp); err != nil {
+				return nil, err
+			}
+		}
 		return nil, fmt.Errorf("parte %d respondeu %s", part.Index, resp.Status)
 	}
 	return resp, nil
@@ -251,33 +256,6 @@ func clearParts(ctx context.Context, database *sql.DB, key string) {
 		return
 	}
 	_, _ = database.ExecContext(ctx, `DELETE FROM direct_http_parts WHERE download_key = ?`, key)
-}
-
-// bytesOnDisk soma o que o disco já tem deste destino: as partes (.partN) e/ou o arquivo parcial
-// de fluxo único. É o ponto de partida real de uma tentativa (retomada): a velocidade e o limite de
-// banda só contam o que passa disso.
-func bytesOnDisk(dest string) uint64 {
-	var total uint64
-	for index := 0; index < maxPartScan; index++ {
-		total += existingPartSize(partFile(dest, index))
-	}
-	if info, err := os.Stat(dest); err == nil && !info.IsDir() && uint64(info.Size()) > total {
-		total = uint64(info.Size())
-	}
-	return total
-}
-
-// sumParts soma os tamanhos dos arquivos .partN existentes no disco e ignora
-// partes ainda ausentes ou diretórios, devolvendo o total já baixado.
-func sumParts(dest string, parts []sites.PartRange) uint64 {
-	var total uint64
-	for _, part := range parts {
-		info, err := os.Stat(partFile(dest, part.Index))
-		if err == nil && !info.IsDir() {
-			total += uint64(info.Size())
-		}
-	}
-	return total
 }
 
 func partFile(dest string, index int) string {

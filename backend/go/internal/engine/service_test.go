@@ -96,6 +96,15 @@ func waitStatus(t *testing.T, service *Service, id, status string) {
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
+	for _, item := range service.List() {
+		if item.ID == id {
+			e := ""
+			if item.Error != nil {
+				e = *item.Error
+			}
+			t.Fatalf("não chegou em %s: status=%s erro=%s bytes=%d", status, item.Status, e, item.BytesDownloaded)
+		}
+	}
 	t.Fatalf("não chegou em %s", status)
 }
 

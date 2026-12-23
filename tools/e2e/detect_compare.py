@@ -121,6 +121,10 @@ https://exemplo.com/arquivo.zip
 http://exemplo.com/a.bin
 ftp://exemplo.com/a.zip
 não é url
+https://mega.nz/folder/AbCdEfGh#chaveDaPasta
+https://mega.nz/#F!AbCdEfGh!chaveDaPasta
+https://mega.nz/#!AbCdEfGh!chaveDoArquivo
+https://www.mega.co.nz/folder/AbCdEfGh#chave/file/XyZ12345
 """.strip().split("\n")
 
 
