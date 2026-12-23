@@ -157,7 +157,6 @@ pub mod brupload;
 pub mod brfiles;
 pub mod moondl;
 pub mod akirabox;
-pub mod archive;
 pub mod katfile;
 pub mod mega;
 
@@ -1091,9 +1090,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if sendnow::SendNowProvider::matches(url) {
         return Some(Box::new(sendnow::SendNowProvider));
-    }
-    if archive::InternetArchiveProvider::matches(url) {
-        return Some(Box::new(archive::InternetArchiveProvider));
     }
     if rapidgator::RapidgatorProvider::matches(url) {
         return Some(Box::new(rapidgator::RapidgatorProvider));

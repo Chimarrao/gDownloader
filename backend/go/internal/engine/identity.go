@@ -3,6 +3,8 @@ package engine
 import (
 	"sort"
 	"strings"
+
+	"gdownloader-go/internal/providers/sites"
 )
 
 // identityKey é a identidade de um arquivo sem filhos marcados. O texto fica
@@ -32,30 +34,8 @@ func identityWith(provider, rawURL string, folder bool, selected []string) strin
 	return providerSlug(provider) + "::" + strings.TrimSpace(page) + "::" + kind + "::" + chosen
 }
 
-// providerSlug é o id curto que o Rust grava na identidade (pixeldrain, gofile...).
+// providerSlug é o id curto que o Rust grava na identidade (pixeldrain, gofile...). Vem do mapa
+// único de nomes do pacote sites, o mesmo do banco e das chaves de grupo.
 func providerSlug(provider string) string {
-	switch provider {
-	case "PixelDrain":
-		return "pixeldrain"
-	case "Gofile":
-		return "gofile"
-	case "MediaFire":
-		return "mediafire"
-	case "Google Drive":
-		return "gdrive"
-	case "OneDrive":
-		return "onedrive"
-	case "pCloud":
-		return "pcloud"
-	case "Mega":
-		return "mega"
-	case "Terabox":
-		return "terabox"
-	case "YouTube":
-		return "youtube"
-	case "Direct HTTP", "HTTP":
-		return "direct_http"
-	default:
-		return "unknown"
-	}
+	return sites.ProviderID(provider)
 }

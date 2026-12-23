@@ -127,6 +127,9 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 	if (sites.YouTubeProvider{}).Matches(rawURL) {
 		return s.planYouTube(rawURL)
 	}
+	if archive := (sites.ArchiveProvider{}); archive.Matches(rawURL) {
+		return s.planArchive(ctx, archive, rawURL)
+	}
 	return downloadPlan{
 		provider: "Direct HTTP",
 		identity: identityKey("Direct HTTP", rawURL),

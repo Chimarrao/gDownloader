@@ -3,6 +3,7 @@ package sites
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -153,4 +154,15 @@ func safeDiskName(name, fallback string) string {
 		return fallback
 	}
 	return safe
+}
+
+// baseURL escolhe o servidor de um site: o override dos testes, depois a variável de ambiente
+// (o e2e aponta o site para um servidor local) e por fim o endereço real. Sem barra no fim.
+func baseURL(override, envVar, fallback string) string {
+	for _, candidate := range []string{override, os.Getenv(envVar)} {
+		if base := strings.TrimRight(strings.TrimSpace(candidate), "/"); base != "" {
+			return base
+		}
+	}
+	return fallback
 }

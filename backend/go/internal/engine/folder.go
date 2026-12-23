@@ -40,6 +40,9 @@ func applySelection(planned downloadPlan, req AddRequest) (downloadPlan, error) 
 	if planned.provider == "YouTube" {
 		return shapeYouTube(planned, req)
 	}
+	if planned.provider == "Internet Archive" && planned.folder {
+		return shapeArchive(planned, req)
+	}
 	if !planned.folder {
 		if len(req.SelectedChildren) > 0 {
 			planned.identity = identityWith(planned.provider, req.URL, false, req.SelectedChildren)
