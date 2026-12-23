@@ -4,7 +4,6 @@ use gdownloader_backend::providers::{
     detect_provider,
     katfile::KatfileProvider,
     rapidgator::RapidgatorProvider,
-    transferit::TransferItProvider,
 };
 
 #[test]
@@ -14,7 +13,6 @@ fn detect_provider_recognizes_newer_hosters() {
         ("https://brupload.net/xaovuuhx2ry6", "BRUpload"),
         ("https://katfile.com/u1ifmhkgsyjx", "Katfile"),
         ("https://rapidgator.net/file/c2bd37a929081047efeff6ab088479dd/file.mp4.html", "Rapidgator"),
-        ("https://transfer.it/t/JsbpUa9X0RIC", "Transfer.it"),
     ];
 
     for (url, expected) in cases {
@@ -29,5 +27,4 @@ fn direct_matches_cover_supported_aliases() {
     assert!(BruploadProvider::matches("https://brupload.net/xaovuuhx2ry6"));
     assert!(KatfileProvider::matches("https://katfile.ws/u1ifmhkgsyjx"));
     assert!(RapidgatorProvider::matches("https://rapidgator.net/file/c2bd37a929081047efeff6ab088479dd/file.mp4.html"));
-    assert!(TransferItProvider::matches("https://transfer.it/t/JsbpUa9X0RIC"));
 }

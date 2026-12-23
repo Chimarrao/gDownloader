@@ -155,9 +155,7 @@ pub mod rapidgator;
 pub mod brupload;
 pub mod akirabox;
 pub mod katfile;
-pub mod mega;
 
-pub mod transferit;
 pub mod sendnow;
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -1078,9 +1076,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     // O primeiro que reconhecer a URL vence — sem overlap entre eles
     if fichier::FichierProvider::matches(url) {
         return Some(Box::new(fichier::FichierProvider));
-    }
-    if transferit::TransferItProvider::matches(url) {
-        return Some(Box::new(transferit::TransferItProvider));
     }
     if sendnow::SendNowProvider::matches(url) {
         return Some(Box::new(sendnow::SendNowProvider));

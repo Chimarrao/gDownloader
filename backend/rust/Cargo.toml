@@ -40,13 +40,9 @@ regex = "1"
 # SQLite embutido para persistência de downloads
 rusqlite = { version = "0.31", features = ["bundled"] }
 # Parser de HTML para extrair links (usado no MediaFire)
-scraper = "0.20"
 # Criptografia AES-128 para descriptografar arquivos do Mega
-aes = "0.8"
 # Modo de operação CTR para AES (Counter Mode — o Mega usa isso)
-ctr = "0.9"
 # Modo CBC para descriptografar os atributos públicos do Mega
-cbc = "0.1"
 # Interface de cipher (necessária para usar aes + ctr juntos)
 cipher = "0.4"
 # Encode/decode Base64 (Mega usa base64 customizado)
@@ -54,7 +50,6 @@ base64 = "0.22"
 # Utilitários para futures/streams assíncronos
 futures-util = "0.3"
 # Stream de canal tokio → SSE (mirrors search)
-tokio-stream = { version = "0.1", features = ["sync"] }
 # URL encoding/decoding (para sekey/randsk do Terabox)
 urlencoding = "2"
 # Hash streaming para verificação pós-download

@@ -154,7 +154,7 @@ func writeJSONError(w http.ResponseWriter, status int, message string) {
 // "arquivo, 0 B" com HTTP 200, e ninguém notaria o erro; por isso eles vão
 // ao Rust. Quando um host ganhar suporte completo no Go, entra nesta lista.
 var goFileInfoHosts = regexp.MustCompile(
-	`(?i)(?:^|//|\.)(youtube\.com|youtu\.be|music\.youtube\.com|gofile\.io|pixeldrain\.com|drive\.google\.com|mediafire\.com|onedrive\.live\.com|1drv\.ms|sharepoint\.com|pcloud\.link|pcloud\.com|mega\.nz|mega\.co\.nz|terabox\.com|terabox\.app|1024tera\.com|archive\.org|drime\.cloud|dri\.me|moondl\.com|brfiles\.com)`,
+	`(?i)(?:^|//|\.)(youtube\.com|youtu\.be|music\.youtube\.com|gofile\.io|pixeldrain\.com|drive\.google\.com|mediafire\.com|onedrive\.live\.com|1drv\.ms|sharepoint\.com|pcloud\.link|pcloud\.com|mega\.nz|mega\.co\.nz|terabox\.com|terabox\.app|1024tera\.com|archive\.org|drime\.cloud|dri\.me|moondl\.com|brfiles\.com|transfer\.it)`,
 )
 
 // directHTTPProvider é o nome que a detecção dá a um link http(s) de um site
