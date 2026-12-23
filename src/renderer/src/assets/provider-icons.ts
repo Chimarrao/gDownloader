@@ -12,6 +12,10 @@ import katfileSvg from './provider-icons/katfile.svg?raw'
 import pixeldrainSvg from './provider-icons/pixeldrain.svg?raw'
 import transferitSvg from './provider-icons/transferit.svg?raw'
 import youtubeSvg from './provider-icons/youtube.svg?raw'
+import bruploadSvg from './provider-icons/brupload.svg?raw'
+import pcloudSvg from './provider-icons/pcloud.svg?raw'
+import gofileSvg from './provider-icons/gofile.svg?raw'
+import moondlSvg from './provider-icons/moondl.svg?raw'
 import fichierSvg from './provider-icons/1fichier.svg?raw'
 import sendnowLogo from './provider-icons/sendnow.png'
 import internetArchiveSvg from './provider-icons/internetarchive.svg?raw'
@@ -52,11 +56,7 @@ const ICONS: Record<string, ProviderIcon> = {
   },
   brupload: {
     color: '#f97316',
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
-      <rect width="36" height="36" rx="8" fill="#f97316"/>
-      <path d="M12 22.5h12M18 10.5v12M13.5 18l4.5 4.5L22.5 18" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M11 26h14" stroke="white" stroke-width="2.2" stroke-linecap="round"/>
-    </svg>`,
+    svg: bruploadSvg,
   },
   torrent: {
     // Ímã em ferradura (vermelho + pontas prateadas) — leitura instantânea de
@@ -81,10 +81,7 @@ const ICONS: Record<string, ProviderIcon> = {
   },
   pcloud: {
     color: '#4FC3D9',
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
-      <path d="M11 27c-3.31 0-6-2.69-6-6 0-3.02 2.24-5.52 5.14-5.93C10.77 10.9 14.53 8 19 8c4.68 0 8.57 3.2 9.4 7.52C31.56 16.01 34 18.78 34 22c0 3.31-2.69 5-6 5H11z" fill="#4FC3D9"/>
-      <text x="18.5" y="23.5" font-family="Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">P</text>
-    </svg>`,
+    svg: pcloudSvg,
   },
   terabox: {
     color: '#0ea5e9',
@@ -100,10 +97,7 @@ const ICONS: Record<string, ProviderIcon> = {
   },
   gofile: {
     color: '#7b5cff',
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
-      <rect width="36" height="36" rx="8" fill="#1a1d29"/>
-      <path d="M18 9c-4.97 0-9 4.03-9 9s4.03 9 9 9c3.53 0 6.59-2.03 8.06-4.99H18v-3.6h9.6C27.86 17.9 28 18.94 28 20" stroke="#7b5cff" stroke-width="2.4" stroke-linecap="round"/>
-    </svg>`,
+    svg: gofileSvg,
   },
   transferit: {
     color: '#1D81FF',
@@ -119,11 +113,7 @@ const ICONS: Record<string, ProviderIcon> = {
   },
   moondl: {
     color: '#64748b',
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
-      <rect width="36" height="36" rx="8" fill="#64748b"/>
-      <path d="M10 22C10 16.477 14.477 12 20 12C23.732 12 26.986 14.043 28.715 17.074C27.43 16.338 25.94 15.917 24.353 15.917C19.499 15.917 15.564 19.852 15.564 24.706C15.564 25.338 15.63 25.954 15.756 26.549C12.355 24.994 10 21.557 10 22Z" fill="white"/>
-      <circle cx="23.5" cy="23.5" r="5.5" fill="#e2e8f0"/>
-    </svg>`,
+    svg: moondlSvg,
   },
   akirabox: {
     color: '#0f172a',

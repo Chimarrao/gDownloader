@@ -54,26 +54,26 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-23, HEAD 8260db4; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-23, HEAD 268b3b4; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 13058 (início 26512; já saiu 51%)
-  arquivos de site (host) no Rust: 4 (início 22; já saiu 82%)
+  linhas de Rust: 11055 (início 26512; já saiu 58%)
+  arquivos de site (host) no Rust: 0 (início 22; já saiu 100%)
   rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 42 violações (meta: 0)
+PLACAR DE LEGIBILIDADE: TOTAL 40 violações (meta: 0)
   R1: 1
   R3: 3
   R4: 9
-  R5: 7
+  R5: 6
   R9: 1
-  R10: 21
+  R10: 20
 
 Pacotes com violações (do pior para o melhor):
-    21  internal/providers/sites  (R1=1, R4=5, R5=3, R9=1, R10=11)
+    14  internal/providers/sites  (R1=1, R4=4, R5=2, R9=1, R10=6)
     12  internal/providers  (R4=2, R5=1, R10=9)
+     8  internal/engine  (R4=2, R5=2, R10=4)
      3  internal/providers/sites/transferitfake  (R3=3)
-     3  internal/engine  (R4=1, R5=2)
      3  .  (R4=1, R5=1, R10=1)
 
 Pacotes JÁ padronizados, com zero violações (29):
@@ -263,12 +263,14 @@ Rust e Go subiam os dois o proxy de interceptação em 127.0.0.1:9667; `proxy_in
 `sua chamada no main.rs`, a rota em `lib.rs` e a dependência `rcgen` foram apagados. O Go é o único
 dono do proxy e das rotas /intercept*. **Fase 2e concluída (Fase 2 inteira):** as rotas mortas
 `/providers`, `/detect` e GET `/captcha` saíram do Rust; `detect_compare.py` passou a comparar o Go
-com o golden congelado `tools/e2e/detect_golden.json`. **Fase 3, PixelDrain, Gofile, MediaFire, Google Drive, OneDrive/SharePoint e pCloud concluídos (2026-12-23):** arquivo e pasta no motor Go; `pixeldrain.rs`, `gofile.rs`, `mediafire.rs`, `gdrive.rs`, `sharepoint.rs`, `onedrive_business.rs` e `pcloud.rs` apagados. Próximo passo: Fase 3, AkiraBox.
+com o golden congelado `tools/e2e/detect_golden.json`. **Fase 3, PixelDrain, Gofile, MediaFire, Google Drive, OneDrive/SharePoint e pCloud concluídos (2026-12-23):** arquivo e pasta no motor Go; `pixeldrain.rs`, `gofile.rs`, `mediafire.rs`, `gdrive.rs`, `sharepoint.rs`, `onedrive_business.rs` e `pcloud.rs` apagados. Próximo passo: Fase 3 concluída; segue a Fase 4.
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/cmd/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 
 `routes/stats.rs` foi apagado. `pixeldrain.rs`, `gofile.rs`, `mediafire.rs`, `gdrive.rs`, `sharepoint.rs`, `onedrive_business.rs` e `pcloud.rs` também: o motor Go baixa esses hosts (arquivo e pasta). Apagar o `.rs` de um host só no commit em que esse host entra em `ENGINE_PROVIDERS`. pCloud entrou em `ENGINE_PROVIDERS`. O sidecar da porta 48653 continua de pé para as rotas `/pcloud/*`.
 
-Ainda não dá para apagar `backend/rust`. Os outros hosts ainda passam pela fila do Rust.
+**Fase 3 concluída (2026-12-23):** Mega, TeraBox, YouTube, Internet Archive, Drime, MoonDL, BRFiles, Transfer.it, Rapidgator, 1Fichier, Send.now, AkiraBox, Katfile e BRUpload também baixam pelo motor Go (um commit por site); os `.rs` de todos foram apagados e `detect_provider` do Rust devolve sempre `None`. Caixa de ferramentas dos sites de página+formulário: `sites/flow.go`; helpers do Electron: `sites/helper.go` e `sites/helperjob.go` (o motor conduz o job). Não provados ao vivo (sem link no histórico): Send.now, AkiraBox, BRFiles, MoonDL, Transfer.it e BRUpload; Drime devolve 403 do próprio site no download. Detalhes e pendências no `prompt.txt`.
 
-Próximo passo: AkiraBox (a fila conduz o helper do Electron; provar com helper local falso, sem baixar binário). Pastas dos outros hosts continuam no Rust. `POST /config/downloads` e `POST /captcha/submit` (id que não é do motor) continuam no Rust porque acordam a fila em memória.
+Ainda não dá para apagar `backend/rust`: a fila, o banco e as rotas `/downloads*` dos itens antigos continuam lá (Fase 4).
+
+Próximo passo: Fase 4 (apagar a fila e o banco do Rust), depois de fechar a prova ao vivo dos sites acima. `POST /config/downloads` e `POST /captcha/submit` (id que não é do motor) continuam no Rust porque acordam a fila em memória.

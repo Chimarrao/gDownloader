@@ -53,11 +53,13 @@ O `settings.json` legado só é lido para migração. O app atual usa SQLite com
 | <img src="src/renderer/src/assets/provider-icons/drime.svg" width="22" height="22" alt="Drime"> | Drime |
 | <img src="src/renderer/src/assets/provider-icons/onedrive.svg" width="22" height="22" alt="OneDrive"> | OneDrive / SharePoint |
 | <img src="src/renderer/src/assets/provider-icons/rapidgator.svg" width="22" height="22" alt="Rapidgator"> | Rapidgator |
+| <img src="src/renderer/src/assets/provider-icons/brfiles.svg" width="22" height="22" alt="BRFiles"> | BRFiles — arquivo e pasta |
+| <img src="src/renderer/src/assets/provider-icons/brupload.svg" width="22" height="22" alt="BRUpload"> | BRUpload — arquivo e pasta |
 | <img src="src/renderer/src/assets/provider-icons/internetarchive.svg" width="22" height="22" alt="Internet Archive"> | Internet Archive — arquivo e item/pasta |
-|  | Gofile — arquivo e pasta |
-|  | pCloud — links públicos, inclusive pastas |
+| <img src="src/renderer/src/assets/provider-icons/gofile.svg" width="22" height="22" alt="Gofile"> | Gofile — arquivo e pasta |
+| <img src="src/renderer/src/assets/provider-icons/pcloud.svg" width="22" height="22" alt="pCloud"> | pCloud — links públicos, inclusive pastas |
 | <img src="src/renderer/src/assets/provider-icons/transferit.svg" width="22" height="22" alt="Transfer.it" /> | Transfer.it |
-|  | MoonDL |
+| <img src="src/renderer/src/assets/provider-icons/moondl.svg" width="22" height="22" alt="MoonDL"> | MoonDL |
 | <img src="src/renderer/src/assets/provider-icons/youtube.svg" width="22" height="22" alt="YouTube" /> | YouTube — vídeo, áudio, legendas e capítulos (via yt-dlp) |
 
 ### Outros tipos de link
@@ -71,7 +73,6 @@ O `settings.json` legado só é lido para migração. O app atual usa SQLite com
 | Ícone | Provider |
 | --- | --- |
 | <img src="src/renderer/src/assets/provider-icons/terabox.svg" width="22" height="22" alt="TeraBox"> | TeraBox |
-| <img src="src/renderer/src/assets/provider-icons/brfiles.svg" width="22" height="22" alt="BRFiles"> | BRupload / BRFiles |
 | <img src="src/renderer/src/assets/provider-icons/akirabox.svg" width="22" height="22" alt="AkiraBox"> | AkiraBox |
 | <img src="src/renderer/src/assets/provider-icons/katfile.svg" width="22" height="22" alt="Katfile"> | Katfile |
 | <img src="src/renderer/src/assets/provider-icons/sendnow.png" width="22" height="22" alt="Send.now"> | Send.now — links unitários e pastas |
@@ -84,7 +85,7 @@ O `settings.json` legado só é lido para migração. O app atual usa SQLite com
 ### Observações por host
 
 - `TeraBox`: suporta arquivo e pasta (com subpastas e tamanhos exatos). Usa a sua conta logada no navegador integrado: salva o arquivo na sua conta só na hora de baixar, o motor baixa direto (com retomada) e a cópia temporária é apagada ao terminar, pausar ou cancelar. Arquivos que você já tinha na conta nunca são apagados.
-- `BRupload`: usa navegador integrado para contornar fluxo real do host. Conta free pode ser conectada dentro do app e a sessão fica só no SQLite local.
+- `BRUpload`: arquivo (`/<código>`) e pasta (`/users/<dono>/<id>`). O motor percorre o fluxo grátis (espera e captcha, que o solver ou a janela de captcha resolve). Limite de tamanho da conta grátis vira erro de premium, sem ficar tentando para sempre.
 - `BRFiles`: suporta arquivo e pasta. Para pasta, o app retoma de onde parou quando o host impõe espera por IP.
 - `Rapidgator`: mostra mensagens claras para arquivo removido, captcha, rate limit e premium obrigatório. Quando aparecer `Turnstile`/`reCAPTCHA`, usa o solver universal (mesmo de Katfile).
 - `AkiraBox`: usa helper de navegador por causa de Cloudflare/challenge. Agora pode chamar `turnstileService.solve` universal se o challenge virar `Turnstile`.
@@ -93,6 +94,9 @@ O `settings.json` legado só é lido para migração. O app atual usa SQLite com
 - `Gofile`: arquivo único ou pasta (`/d/<código>`); a pasta baixa em sequência e respeita os arquivos marcados. Usa uma sessão de convidado criada pelo app.
 - `pCloud`: links públicos (`pcloud.link` / `pcloud.com`), inclusive pastas inteiras, com retomada.
 - `Transfer.it`: links `transfer.it/t/<código>`.
+- `1Fichier`: arquivo e pasta. O modo grátis exige espera por IP; o app agenda a nova tentativa com o tempo que o site informa.
+- `Drime`: links de compartilhamento (`drime.cloud` / `dri.me`), com pasta e subpastas. Se o próprio Drime recusar o download ("This action is unauthorized"), o app mostra o erro do site.
+- `MoonDL`: arquivo e pasta, com o fluxo grátis (espera e captcha) conduzido pelo motor.
 - `YouTube`: usa o `yt-dlp` e o `ffmpeg` do próprio app (veja "Ferramentas do app" abaixo). Vídeo, playlist e canal; pausar e retomar continua de onde parou. Com o destino num disco externo, os arquivos intermediários ficam no disco interno e só o resultado final vai para o HD.
 - `Internet Archive`: URLs de item (`/download/<identificador>`) mostram os arquivos originais como grupo; URLs de arquivo continuam disponíveis individualmente.
 - **Novos hosters:** crie o arquivo do site em `backend/go/internal/providers/sites/`, registre a detecção em `detection.go` e, quando o motor Go assumir o download, inclua o nome em `src/main/engine-providers.ts`. Se tiver captcha, chamar `turnstileService.solve({sitekey, pageurl, type, provider})` — o manifesto `resources/solver-manifest.json` permite adicionar novo solver sem release do app.

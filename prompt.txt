@@ -290,6 +290,38 @@ JÁ FEITO e provado (não refaça):
     res,vcodec:vp9,acodec:opus quando o formato é genérico; vídeo antigo só H.264/AAC não cabe em
     WebM: erro definitivo com mensagem (sites.YouTubeWebmMessage), sem tentativas à toa.
 
+  - LOTE FINAL DE SITES (2026-12-23, feito por Claude a pedido do dono: "pode tacar ficha e fazer
+    todos os sites"; um commit por site): Internet Archive, Drime, MoonDL, BRFiles, Transfer.it,
+    Rapidgator, 1Fichier, Send.now, AkiraBox, Katfile e BRUpload. Com isso NÃO SOBRA site no Rust:
+    detect_provider devolve sempre None e backend/rust/src/providers só tem mod.rs (descritores,
+    capacidades e o cliente HTTP genérico GenericHttp que a fila ainda usa). Caixa de ferramentas
+    comum, em sites/: flow.go (cliente com cookies que herda o transporte do motor, ou seja, Tor e
+    proxy; leitura de página/formulário; erros RATE_LIMIT/CAPTCHA_REQUIRED/PREMIUM_REQUIRED/REMOVED;
+    SEM Accept-Language, senão os textos vêm em português e quebram a leitura), helper.go (cliente
+    genérico do helper do Electron + WithProxyURL), helperjob.go (HelperJob: o motor CONDUZ o job
+    do helper — AkiraBox e Katfile baixam no navegador; Go inicia, acompanha, mostra o solver como
+    waiting_captcha e cancela). engine/resolved.go (resolvedPlan/resolveAcquirer: o endereço final
+    só sai na hora de baixar) e engine/helperjob.go. Cada site tem testes com servidor falso no
+    engine (*_test.go) e variável GDL_<SITE>_API para apontar o site a um servidor local.
+    DEFEITO ACHADO E CORRIGIDO NO FIM (BRUpload): a migração do Send.now deixou de mandar o proxy do
+    Tor ao helper (o Rust mandava para o helper navegar pelo mesmo circuito do download; o host
+    amarra o link temporário ao IP de saída). Agora engine/service.go anota o SOCKS da rota no
+    contexto (sites.WithProxyURL) e o Send.now o envia em sendnow_resolve.
+    PROVA AO VIVO (só leitura): Rapidgator 21 links, 1Fichier 6 pastas + resolução, Katfile 8
+    páginas, Drime listagem, YouTube extensa (ver acima). NÃO PROVADO AO VIVO: Send.now, AkiraBox,
+    BRFiles, MoonDL, Transfer.it e BRUpload (o histórico do dono não tem link deles; o AkiraBox/Katfile
+    e o Send.now ainda precisam do app aberto por causa do helper). Pendências conhecidas: (1) Drime:
+    o download de qualquer compartilhamento devolve 403 "This action is unauthorized" também por curl
+    — é do site, não do app; (2) BRFiles: o link final "?pt=" é aberto uma vez para provar que serve o
+    arquivo e outra pelo motor — se o site gastar o token na primeira, o download falha (precisa de
+    link real para saber); (3) 1Fichier: resposta que entrega o arquivo direto ao POST do formulário
+    não é suportada (erro claro); o mesmo vale para o BRUpload; (4) BRUpload: página de arquivo
+    inexistente devolve 200 sem marcador (o app dá o nome genérico "arquivo_brupload" e segue; o Rust
+    fazia igual); (5) Send.now: o "falso completo" que o Rust restaurava (restore_sendnow_challenge_
+    false_complete) não foi portado; (6) Katfile: o download que o Electron já iniciou não é cancelado
+    por katfile_cancel (igual ao Rust). PEDIR AO DONO links de BRFiles, MoonDL, AkiraBox, Transfer.it,
+    Send.now e BRUpload para fechar a prova ao vivo.
+
 CONTRATO 16/16 — Fase 1 CONCLUÍDA (2026-12-18). O cmd/contract passa 16/16 e roda dentro do
 front_e2e.py como verificação obrigatória. O que foi corrigido:
   1. /providers e /detect: capabilities agora emitem freeCooldownSecs:null e
@@ -304,26 +336,26 @@ front_e2e.py como verificação obrigatória. O que foi corrigido:
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-23, HEAD 8260db4; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-23, HEAD 268b3b4; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 13058 (início 26512; já saiu 51%)
-  arquivos de site (host) no Rust: 4 (início 22; já saiu 82%)
+  linhas de Rust: 11055 (início 26512; já saiu 58%)
+  arquivos de site (host) no Rust: 0 (início 22; já saiu 100%)
   rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 42 violações (meta: 0)
+PLACAR DE LEGIBILIDADE: TOTAL 40 violações (meta: 0)
   R1: 1
   R3: 3
   R4: 9
-  R5: 7
+  R5: 6
   R9: 1
-  R10: 21
+  R10: 20
 
 Pacotes com violações (do pior para o melhor):
-    21  internal/providers/sites  (R1=1, R4=5, R5=3, R9=1, R10=11)
+    14  internal/providers/sites  (R1=1, R4=4, R5=2, R9=1, R10=6)
     12  internal/providers  (R4=2, R5=1, R10=9)
+     8  internal/engine  (R4=2, R5=2, R10=4)
      3  internal/providers/sites/transferitfake  (R3=3)
-     3  internal/engine  (R4=1, R5=2)
      3  .  (R4=1, R5=1, R10=1)
 
 Pacotes JÁ padronizados, com zero violações (29):
@@ -333,12 +365,8 @@ PRÓXIMO PASSO: o primeiro item da lista PENDENTE da §0 (fase e item), ou o sit
 <!-- /AUTO:PLACAR -->
 
 O QUE AINDA EXISTE NO RUST (tudo isto precisa sair; a contagem viva está no placar):
-  - 14 arquivos de SITE em backend/rust/src/providers/ (pixeldrain.rs, gofile.rs,
-    mediafire.rs e gdrive.rs saíram em 2026-12-22; sharepoint.rs,
-    onedrive_business.rs e pcloud.rs saíram em 2026-12-23) + providers/mod.rs +
-    testes em providers/tests e backend/rust/tests: 1fichier, akirabox, archive,
-    brfiles, brupload, drime, katfile, mega, moondl, rapidgator, sendnow,
-    transferit. O placar automático acima é a contagem viva.
+  - NENHUM site: todos os providers de site saíram do Rust (2026-12-23). Restam em
+    backend/rust/src/providers/ só mod.rs (descritores, capacidades, GenericHttp) e a pasta de testes.
   - A fila e o agendador: routes/downloads.rs (5.934 linhas) + ws.rs, stats.rs, integrity.rs,
     hash_verify.rs. Só dá para apagar quando TODOS os sites migrarem (eles são o que a fila baixa).
   - Dados: db.rs (1.463), models.rs (685), migrations.rs (612). (proxy_intercept.rs já foi apagado:
@@ -355,14 +383,16 @@ PENDENTE, nesta ordem:
      providers/sites sai com zero violações de legibilidade.
   ➍ FASE 4 — Apagar a fila, o banco e todo o Rust (§5).
 
-PRÓXIMO PASSO EXATO: Fase 3, PixelDrain, Gofile, MediaFire, Google Drive,
-OneDrive/SharePoint, pCloud, Mega, TeraBox e YouTube CONCLUÍDOS. Próximo: AkiraBox (o Go já tem
+PRÓXIMO PASSO EXATO: Fase 3 CONCLUÍDA (todos os sites no motor Go). Próximo: Fase 4 (apagar a fila,
+o banco e o resto do Rust, ver §5) e, antes, fechar a prova ao vivo dos sites listados em "NÃO
+PROVADO AO VIVO" acima. [Texto antigo, do tempo do AkiraBox, mantido abaixo só como histórico:
+Próximo: AkiraBox (o Go já tem
 o cliente do helper; a fila ainda não conduz o job; o desenho do TeraBox mostra um caminho:
 o helper devolve o endereço + cabeçalhos e o motor baixa, com acquire/release; se o AkiraBox
 só entrega o arquivo pelo navegador, aí sim é preciso um "conductor" de job), depois os outros
 pela tabela de dificuldade. Padrão a seguir: o do Mega e o do TeraBox (teste local com servidor
 falso + e2e + teste AO VIVO com links do dono, guardados fora do git; teste pelo app só no disco
-INTERNO e nunca deixe cópia na conta do usuário). Comando do contrato: veja a §3.
+INTERNO e nunca deixe cópia na conta do usuário).] Comando do contrato: veja a §3.
 
 
 --------------------------------------------------------------------------------
