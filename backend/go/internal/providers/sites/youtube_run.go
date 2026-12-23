@@ -16,6 +16,10 @@ import (
 // comando não adianta (gasta vaga e nunca recupera), então o motor trata como falha definitiva.
 const YouTubeAuthMessage = "O YouTube pediu uma sessão válida. Em Configurações > YouTube, informe um arquivo de cookies Netscape exportado de uma sessão privada recém-autenticada; depois use Repetir. Cookies lidos do navegador aberto podem ser rotacionadas pelo YouTube e deixar de funcionar."
 
+// YouTubeWebmMessage é o texto mostrado quando a mescla em WebM é impossível: o vídeo só existe em
+// H.264/AAC, e o WebM só guarda VP9/AV1 e Opus/Vorbis. Repetir não adianta.
+const YouTubeWebmMessage = "Este vídeo só existe em H.264/AAC e não cabe em WebM. Escolha MP4 ou MKV como formato de saída."
+
 // Run baixa o vídeo (ou os vídeos marcados) com o yt-dlp e devolve o tamanho final do que foi
 // gravado. Cancelar o ctx (pausa ou cancelamento) encerra o yt-dlp e o ffmpeg; os arquivos
 // parciais ficam e o próximo Run continua deles (-c). onProgress recebe a fase e o avanço.
@@ -87,17 +91,20 @@ func runYtdlp(ctx context.Context, args []string, link string, tracker *youtubeT
 		return ctx.Err()
 	}
 	if waitErr != nil {
-		return fmt.Errorf("%s", ytdlpFailure(stderr.String()))
+		return fmt.Errorf("%s", ytdlpFailure(stderr.String(), tracker.job))
 	}
 	return nil
 }
 
 // ytdlpFailure escolhe o motivo da falha na saída de erro do yt-dlp: o aviso de sessão vira a
 // mensagem que diz o que fazer; senão, a última linha "ERROR:" (ou o texto todo).
-func ytdlpFailure(stderr string) string {
+func ytdlpFailure(stderr string, job YouTubeJob) string {
 	text := strings.TrimSpace(stderr)
 	if IsYouTubeAuthError(text) {
 		return YouTubeAuthMessage
+	}
+	if job.MergeFormat == "webm" && job.HasSplitMedia && strings.Contains(text, "Conversion failed") {
+		return YouTubeWebmMessage
 	}
 	if text == "" {
 		return "yt-dlp falhou ao baixar o video"
@@ -123,6 +130,12 @@ func IsYouTubeAuthError(message string) bool {
 // IsYouTubeAuthMessage reconhece a mensagem que Run devolve quando o YouTube exige sessão.
 func IsYouTubeAuthMessage(message string) bool {
 	return strings.HasPrefix(message, YouTubeAuthMessage[:strings.Index(YouTubeAuthMessage, ".")]) || IsYouTubeAuthError(message)
+}
+
+// IsYouTubePermanentMessage reconhece as falhas do YouTube que repetir não resolve: sessão exigida
+// e mescla impossível em WebM.
+func IsYouTubePermanentMessage(message string) bool {
+	return IsYouTubeAuthMessage(message) || message == YouTubeWebmMessage
 }
 
 // youtubeTracker acompanha a saída do yt-dlp e converte em avisos de progresso na escala
@@ -233,13 +246,13 @@ func (t *youtubeTracker) send(stage string, speed, eta *uint64) {
 	})
 }
 
-// finishItem fecha o vídeo: soma o avanço dele ao geral, confere o Pack (precisa ter vídeo) e
+// finishItem fecha o vídeo: soma o avanço dele ao geral, confere o Pack (precisa ter o arquivo principal) e
 // avisa "Concluído".
 func (t *youtubeTracker) finishItem(destPath string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.job.Pack && !HasVideoOutput(destPath) {
-		return fmt.Errorf("yt-dlp concluiu o Pack sem produzir um arquivo de vídeo")
+	if t.job.Pack && !HasMediaOutput(destPath) {
+		return fmt.Errorf("yt-dlp concluiu o Pack sem produzir o arquivo de vídeo ou áudio")
 	}
 	t.synthetic = SyntheticProgressTotal
 	t.grandDownloaded += SyntheticProgressTotal

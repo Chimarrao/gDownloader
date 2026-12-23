@@ -4,12 +4,13 @@ case " $* " in
 *" -J "*)
   case " $* " in
   *" --flat-playlist "*)
-    echo '{"title":"Lista Teste","entries":[{"id":"v1","title":"Um","url":"https://www.youtube.com/watch?v=v1"},{"id":"v2","title":"Dois","url":"https://www.youtube.com/watch?v=v2"}]}' ;;
+    echo '{"title":"Lista Teste","entries":[{"id":"v1","title":"Um","url":"https://www.youtube.com/watch?v=v1"},{"id":"v1","title":"Um","url":"https://www.youtube.com/watch?v=v1"},{"id":"v2","title":"Dois","url":"https://www.youtube.com/watch?v=v2"}]}' ;;
   *)
     echo '{"id":"abc","title":"Video Teste","duration":10,"thumbnail":"https://i.ytimg.com/x.jpg","uploader":"Canal","formats":[{"format_id":"18","ext":"mp4","vcodec":"avc1","acodec":"mp4a","height":360,"filesize":1000},{"format_id":"137","ext":"mp4","vcodec":"avc1","acodec":"none","height":1080,"filesize":5000},{"format_id":"140","ext":"m4a","vcodec":"none","acodec":"mp4a","filesize":2000,"tbr":128}]}' ;;
   esac
   exit 0 ;;
 esac
+if [ -n "$FAKE_WEBMFAIL" ]; then echo "ERROR: Postprocessing: Conversion failed!" >&2; exit 1; fi
 if [ -n "$FAKE_AUTH" ]; then echo "ERROR: [youtube] abc: Sign in to confirm you're not a bot" >&2; exit 1; fi
 out=""; home=""; link=""
 while [ $# -gt 0 ]; do

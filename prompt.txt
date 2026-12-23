@@ -277,6 +277,18 @@ JÁ FEITO e provado (não refaça):
     tools/e2e/fake_ytdlp.sh (o mesmo script do engine/youtube_test.go). NÃO testado ao vivo:
     playlist/canal reais, cookies do navegador, proxy/Tor, legendas embutidas, capítulos, áudio
     múltiplo e o caminho do disco externo (só com o yt-dlp falso).
+    SEGUNDA RODADA AO VIVO (links do histórico do dono, 65 vídeos lidos sem erro; 10 downloads
+    simultâneos + playlist, disco interno): melhor qualidade, menor vídeo, só áudio (webm e m4a), mkv,
+    Pack com legendas, capítulos (5 + o inteiro), Shorts 1080x1920, capa, playlist real (a lista do
+    dono repete vídeos: agora cada um aparece e baixa uma vez), 3 canais lidos em ~2 s, duas pausas
+    seguidas com retomada (resultado idêntico ao sem pausa), cancelar + remover sem deixar parcial.
+    Achados e corrigidos: (1) formato que não mescla (só áudio, ou vídeo+áudio pronto) era gravado
+    com a extensão da mescla e o item virava "corrompido": o link do formato agora leva
+    &ytdlp_ext=<ext> e o nome usa a extensão do próprio formato; (2) Pack só de áudio dava erro por
+    "não ter vídeo": agora basta ter o arquivo principal (vídeo ou áudio); (3) playlist com
+    vídeo repetido deixava filho "pendente" para sempre; (4) mescla em WebM com -S
+    res,vcodec:vp9,acodec:opus quando o formato é genérico; vídeo antigo só H.264/AAC não cabe em
+    WebM: erro definitivo com mensagem (sites.YouTubeWebmMessage), sem tentativas à toa.
 
 CONTRATO 16/16 — Fase 1 CONCLUÍDA (2026-12-18). O cmd/contract passa 16/16 e roda dentro do
 front_e2e.py como verificação obrigatória. O que foi corrigido:
@@ -292,7 +304,7 @@ front_e2e.py como verificação obrigatória. O que foi corrigido:
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-23, HEAD 401cbc7; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-23, HEAD 8437c77; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
   linhas de Rust: 17110 (início 26512; já saiu 35%)

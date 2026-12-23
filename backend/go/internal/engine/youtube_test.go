@@ -31,12 +31,13 @@ case " $* " in
 *" -J "*)
   case " $* " in
   *" --flat-playlist "*)
-    echo '{"title":"Lista Teste","entries":[{"id":"v1","title":"Um","url":"https://www.youtube.com/watch?v=v1"},{"id":"v2","title":"Dois","url":"https://www.youtube.com/watch?v=v2"}]}' ;;
+    echo '{"title":"Lista Teste","entries":[{"id":"v1","title":"Um","url":"https://www.youtube.com/watch?v=v1"},{"id":"v1","title":"Um","url":"https://www.youtube.com/watch?v=v1"},{"id":"v2","title":"Dois","url":"https://www.youtube.com/watch?v=v2"}]}' ;;
   *)
     echo '{"id":"abc","title":"Video Teste","duration":10,"thumbnail":"https://i.ytimg.com/x.jpg","uploader":"Canal","formats":[{"format_id":"18","ext":"mp4","vcodec":"avc1","acodec":"mp4a","height":360,"filesize":1000},{"format_id":"137","ext":"mp4","vcodec":"avc1","acodec":"none","height":1080,"filesize":5000},{"format_id":"140","ext":"m4a","vcodec":"none","acodec":"mp4a","filesize":2000,"tbr":128}]}' ;;
   esac
   exit 0 ;;
 esac
+if [ -n "$FAKE_WEBMFAIL" ]; then echo "ERROR: Postprocessing: Conversion failed!" >&2; exit 1; fi
 if [ -n "$FAKE_AUTH" ]; then echo "ERROR: [youtube] abc: Sign in to confirm you're not a bot" >&2; exit 1; fi
 out=""; home=""; link=""
 while [ $# -gt 0 ]; do
@@ -330,5 +331,46 @@ func TestYouTubeRemoverApagaSoOsParciaisDoItem(t *testing.T) {
 	}
 	if _, err := os.Stat(others); err != nil {
 		t.Errorf("o parcial de outro download não pode ser apagado: %v", err)
+	}
+}
+
+// Faixa só de áudio: o arquivo leva a extensão do próprio formato (.m4a), não a da mescla (.mp4);
+// senão o conteúdo não bateria com a extensão e o item seria apontado como corrompido.
+func TestYouTubeSoAudioUsaAExtensaoDoFormato(t *testing.T) {
+	useFakeYtdlp(t)
+	info, err := sites.YouTubeProvider{}.InfoFor(videoLink, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var audio string
+	for _, child := range *info.Children {
+		if strings.Contains(*child.SourceURL, "ytdlp_format=140") {
+			audio = *child.SourceURL
+		}
+	}
+	item, err := New(openEngineDB(t), 1).Add(context.Background(), AddRequest{URL: videoLink, DestDir: t.TempDir(), SelectedChildren: []string{audio + "&ytdlp_merge_format=mp4"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Filename != "Video Teste.m4a" {
+		t.Fatalf("o áudio deveria sair como .m4a, saiu %q", item.Filename)
+	}
+}
+
+// Vídeo que só existe em H.264/AAC não cabe em WebM: erro definitivo (sem tentativas à toa) com a
+// mensagem que diz o que fazer.
+func TestYouTubeWebmImpossivelEErroDefinitivo(t *testing.T) {
+	useFakeYtdlp(t)
+	t.Setenv("FAKE_WEBMFAIL", "1")
+	service := New(openEngineDB(t), 1)
+	chosen := videoLink + "#ytdlp_format=bestvideo%2Bbestaudio%2Fbest&ytdlp_merge_format=webm"
+	item, err := service.Add(context.Background(), AddRequest{URL: videoLink, DestDir: t.TempDir(), SelectedChildren: []string{chosen}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, service, item.ID, "error")
+	got := mustItem(t, service, item.ID)
+	if got.Error == nil || *got.Error != sites.YouTubeWebmMessage || got.RetryCount != 0 {
+		t.Fatalf("erro=%v tentativas=%d", got.Error, got.RetryCount)
 	}
 }

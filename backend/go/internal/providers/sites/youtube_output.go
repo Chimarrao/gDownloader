@@ -9,12 +9,16 @@ import (
 	"gdownloader-go/internal/models"
 )
 
-// videoExtensions são as extensões que contam como o vídeo do download.
-var videoExtensions = map[string]bool{"mp4": true, "mkv": true, "webm": true, "mov": true, "avi": true, "m4v": true}
+// mediaExtensions são as extensões que contam como o arquivo principal do download: vídeo, ou
+// áudio quando o formato escolhido é só de áudio.
+var mediaExtensions = map[string]bool{
+	"mp4": true, "mkv": true, "webm": true, "mov": true, "avi": true, "m4v": true,
+	"m4a": true, "mp3": true, "opus": true, "ogg": true, "flac": true, "aac": true, "wav": true,
+}
 
-// isVideoFile diz se o nome do arquivo é de um vídeo.
-func isVideoFile(name string) bool {
-	return videoExtensions[strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))]
+// isMediaFile diz se o nome do arquivo é de vídeo ou áudio.
+func isMediaFile(name string) bool {
+	return mediaExtensions[strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))]
 }
 
 // OutputSize é o tamanho do que o yt-dlp gravou. Arquivo: o tamanho dele. Pasta (Pack e
@@ -69,18 +73,18 @@ func newestSibling(destPath string, startedAt time.Time) uint64 {
 	return size
 }
 
-// HasVideoOutput diz se o destino tem um arquivo de vídeo (o próprio arquivo, ou um dentro da pasta).
-func HasVideoOutput(destPath string) bool {
+// HasMediaOutput diz se o destino tem o arquivo principal (vídeo ou áudio): o próprio arquivo, ou um dentro da pasta.
+func HasMediaOutput(destPath string) bool {
 	info, err := os.Stat(destPath)
 	if err == nil && !info.IsDir() {
-		return isVideoFile(destPath)
+		return isMediaFile(destPath)
 	}
 	entries, err := os.ReadDir(destPath)
 	if err != nil {
 		return false
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() && isVideoFile(entry.Name()) {
+		if !entry.IsDir() && isMediaFile(entry.Name()) {
 			return true
 		}
 	}

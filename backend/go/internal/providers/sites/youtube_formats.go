@@ -171,13 +171,19 @@ func bestVideoFormat(formats []YtdlpFormat, durationSecs uint64) *YtdlpFormat {
 
 // formatChild monta uma linha da lista de formatos. O link da linha leva o formato escolhido no
 // fragmento: é com ele que a interface marca o formato e o motor sabe o que baixar.
-func formatChild(name string, size uint64, mime, id, clean, selector string) models.FileChildInfo {
+func formatChild(name string, size uint64, mime, id, clean, selector, ext string) models.FileChildInfo {
+	link := clean + "#ytdlp_format=" + encodeFragment(selector)
+	if ext != "" && !strings.Contains(selector, "+") {
+		// Formato que não passa por mescla: o arquivo sai no contêiner do próprio formato (um .webm
+		// de áudio gravado como .mp4 seria apontado como corrompido).
+		link += "&ytdlp_ext=" + encodeFragment(ext)
+	}
 	return models.FileChildInfo{
 		Filename:        name,
 		Size:            size,
 		MimeType:        strPtr(mime),
 		Path:            strPtr(id),
-		SourceURL:       strPtr(clean + "#ytdlp_format=" + encodeFragment(selector)),
+		SourceURL:       strPtr(link),
 		BytesDownloaded: u64Ptr(0),
 		SpeedBps:        u64Ptr(0),
 		EtaSecs:         u64Ptr(0),
@@ -201,7 +207,7 @@ func buildFormatChildren(rawURL string, formats []YtdlpFormat, durationSecs uint
 		bestSize += formatSize(*bestAudio, durationSecs)
 	}
 	children := []models.FileChildInfo{
-		formatChild("Melhor qualidade - "+bestResolution, bestSize, "video/*", "bestvideo+bestaudio", clean, "bestvideo+bestaudio/best"),
+		formatChild("Melhor qualidade - "+bestResolution, bestSize, "video/*", "bestvideo+bestaudio", clean, "bestvideo+bestaudio/best", ""),
 	}
 	for _, f := range usableFormats(formats, durationSecs) {
 		id := "best"
@@ -216,7 +222,11 @@ func buildFormatChildren(rawURL string, formats []YtdlpFormat, durationSecs uint
 		if hasAudio && !hasVideo {
 			mime = "audio/*"
 		}
-		children = append(children, formatChild(formatLabel(f), formatSize(f, durationSecs), mime, id, clean, selector))
+		ext := ""
+		if f.Ext != nil {
+			ext = *f.Ext
+		}
+		children = append(children, formatChild(formatLabel(f), formatSize(f, durationSecs), mime, id, clean, selector, ext))
 	}
 	return children
 }

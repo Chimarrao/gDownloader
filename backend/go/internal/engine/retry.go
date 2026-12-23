@@ -184,7 +184,7 @@ func isPermanentFailure(message string) bool {
 	if strings.HasPrefix(message, "PREMIUM_REQUIRED:") || strings.HasPrefix(message, "REMOVED:") || strings.HasPrefix(message, "UNSUPPORTED:") {
 		return true
 	}
-	if sites.IsYouTubeAuthMessage(message) {
+	if sites.IsYouTubePermanentMessage(message) {
 		return true
 	}
 	lower := strings.ToLower(message)

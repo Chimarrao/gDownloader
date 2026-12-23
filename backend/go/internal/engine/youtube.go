@@ -124,7 +124,10 @@ func shapeYouTubeCollection(planned downloadPlan, info models.FileInfo, req AddR
 func shapeYouTubeVideo(planned downloadPlan, info models.FileInfo, settings sites.DownloadContext, req AddRequest) downloadPlan {
 	job := sites.YouTubeProvider{}.NewJob(req.URL, req.SelectedChildren, settings)
 	name := info.Filename
-	if job.SelectedMergeFormat != nil {
+	switch {
+	case job.SelectedExt != nil:
+		name = strings.TrimSuffix(name, filepath.Ext(name)) + "." + *job.SelectedExt
+	case job.SelectedMergeFormat != nil:
 		name = strings.TrimSuffix(name, filepath.Ext(name)) + "." + *job.SelectedMergeFormat
 	}
 	var chosen []models.FileChildInfo

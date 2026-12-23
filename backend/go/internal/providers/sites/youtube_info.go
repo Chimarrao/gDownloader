@@ -61,10 +61,15 @@ func playlistInfo(rawURL, clean string, isChannel bool, dctx *DownloadContext) (
 		entries = *info.Entries
 	}
 	var children []models.FileChildInfo
+	seen := map[string]bool{}
 	for _, entry := range entries {
-		if child, ok := playlistChild(entry, isChannel); ok {
-			children = append(children, child)
+		child, ok := playlistChild(entry, isChannel)
+		// Uma playlist pode repetir o mesmo vídeo; ele aparece (e baixa) uma vez só.
+		if !ok || seen[*child.SourceURL] {
+			continue
 		}
+		seen[*child.SourceURL] = true
+		children = append(children, child)
 	}
 	title, mime := "YouTube Playlist", "application/vnd.youtube.playlist"
 	if isChannel {

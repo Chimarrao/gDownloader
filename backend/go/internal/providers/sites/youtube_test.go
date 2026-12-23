@@ -2,6 +2,7 @@ package sites
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -453,5 +454,62 @@ func TestIntegrationAll11Links(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Formato que não passa por mescla (só áudio, ou vídeo+áudio já pronto) leva a extensão do próprio
+// formato no link; formato que mescla (vídeo + melhor áudio) não leva, e vale o contêiner da mescla.
+func TestFormatoSemMesclaCarregaAExtensaoDoFormato(t *testing.T) {
+	str := func(s string) *string { return &s }
+	formats := []YtdlpFormat{
+		{FormatID: str("140"), Ext: str("m4a"), VCodec: str("none"), ACodec: str("mp4a"), Filesize: u64Ptr(100)},
+		{FormatID: str("137"), Ext: str("mp4"), VCodec: str("avc1"), ACodec: str("none"), Height: u64Ptr(1080), Filesize: u64Ptr(900)},
+		{FormatID: str("18"), Ext: str("webm"), VCodec: str("vp9"), ACodec: str("opus"), Height: u64Ptr(360), Filesize: u64Ptr(500)},
+	}
+	links := map[string]string{}
+	for _, child := range buildFormatChildren("https://youtu.be/x", formats, 10) {
+		links[*child.Path] = *child.SourceURL
+	}
+	if !strings.Contains(links["140"], "&ytdlp_ext=m4a") || !strings.Contains(links["18"], "&ytdlp_ext=webm") {
+		t.Errorf("faltou a extensão: %v", links)
+	}
+	if strings.Contains(links["137"], "ytdlp_ext") || strings.Contains(links["bestvideo+bestaudio"], "ytdlp_ext") {
+		t.Errorf("formato que mescla não deve levar extensão: %v", links)
+	}
+	job := YouTubeProvider{}.NewJob("https://youtu.be/x", []string{links["140"]}, DefaultDownloadContext())
+	if job.SelectedExt == nil || *job.SelectedExt != "m4a" {
+		t.Errorf("o job deveria ler a extensão: %v", job.SelectedExt)
+	}
+	if bad := (YouTubeProvider{}).NewJob("https://youtu.be/x", []string{"https://youtu.be/x#ytdlp_format=18&ytdlp_ext=../../etc"}, DefaultDownloadContext()); bad.SelectedExt != nil {
+		t.Errorf("extensão suspeita não pode passar: %v", bad.SelectedExt)
+	}
+}
+
+// Mesclar em webm sem escolher o codec falha quando o yt-dlp pega H.264: a linha de comando prefere VP9 + Opus.
+func TestMesclaEmWebmPrefereVP9EOpus(t *testing.T) {
+	ctx := DefaultDownloadContext()
+	selected := []string{"https://youtu.be/x#ytdlp_format=bestvideo%2Bbestaudio%2Fbest&ytdlp_merge_format=webm"}
+	args, _, _, _, _ := YouTubeProvider{}.BuildDownloadArgs("https://youtu.be/x", "/tmp/a.webm", &selected, ctx, 0, "")
+	if !strings.Contains(strings.Join(args, " "), "-S res,vcodec:vp9,acodec:opus") {
+		t.Errorf("faltou a preferência de codec: %v", args)
+	}
+	selected = []string{"https://youtu.be/x#ytdlp_format=bestvideo%2Bbestaudio%2Fbest&ytdlp_merge_format=mp4"}
+	args, _, _, _, _ = YouTubeProvider{}.BuildDownloadArgs("https://youtu.be/x", "/tmp/a.mp4", &selected, ctx, 0, "")
+	if strings.Contains(strings.Join(args, " "), "-S ") {
+		t.Errorf("mp4 não precisa da preferência: %v", args)
+	}
+}
+
+// O Pack só de áudio (formato sem vídeo) também conta como concluído: o arquivo principal é o áudio.
+func TestPackSoDeAudioTemArquivoPrincipal(t *testing.T) {
+	dir := t.TempDir()
+	if HasMediaOutput(dir) {
+		t.Fatal("pasta vazia não tem arquivo principal")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Titulo.m4a"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !HasMediaOutput(dir) {
+		t.Fatal("o áudio é o arquivo principal do Pack")
 	}
 }

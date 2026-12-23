@@ -20,12 +20,16 @@ type YouTubeJob struct {
 	MergeFormat string
 	// SelectedMergeFormat é o contêiner escolhido na tela; nil quando vale o das configurações.
 	SelectedMergeFormat *string
-	Pack                bool
-	SplitChapters       bool
-	Thumbnail           bool
-	Subs                bool
-	MultiAudio          bool
-	SubLangs            string
+	// SelectedExt é o contêiner do formato escolhido quando ele não passa por mescla (ex.: o webm
+	// de uma faixa só de áudio); nil quando há mescla. Vale mais que o contêiner de mescla no nome
+	// do arquivo: um áudio webm gravado como .mp4 seria apontado como corrompido.
+	SelectedExt   *string
+	Pack          bool
+	SplitChapters bool
+	Thumbnail     bool
+	Subs          bool
+	MultiAudio    bool
+	SubLangs      string
 	// OutputIsFolder: Pack e capítulos geram vários arquivos, então o destino é uma pasta.
 	OutputIsFolder bool
 	// ProgressKey identifica o item nos avisos de progresso: o primeiro link marcado, ou o formato.
@@ -82,6 +86,10 @@ func (p YouTubeProvider) NewJob(rawURL string, selected []string, ctx DownloadCo
 		job.MergeFormat = *normalizeMergeFormat(ctx.YoutubeMergeFormat)
 	}
 
+	if chosen := optionValue(rawURL, children, "ytdlp_ext"); chosen != nil && validContainerExt(*chosen) {
+		job.SelectedExt = chosen
+	}
+
 	job.SubLangs = "pt,en"
 	if chosen := optionValue(rawURL, children, "ytdlp_sub_langs"); chosen != nil && !blank(*chosen) {
 		job.SubLangs = *chosen
@@ -94,6 +102,20 @@ func (p YouTubeProvider) NewJob(rawURL string, selected []string, ctx DownloadCo
 		job.ProgressKey = selected[0]
 	}
 	return job
+}
+
+// validContainerExt aceita só extensões simples (letras e números, até 5): o valor vem de um link
+// e vira parte do nome do arquivo.
+func validContainerExt(ext string) bool {
+	if len(ext) < 2 || len(ext) > 5 {
+		return false
+	}
+	for _, r := range ext {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // BuildDownloadArgs devolve os argumentos do yt-dlp (sem o link do vídeo), os vídeos a baixar e o
@@ -123,6 +145,7 @@ func (j YouTubeJob) Args(destPath string, ctx DownloadContext, options YouTubeRu
 		"--fragment-retries", "3",
 		"-c",
 	)
+	args = append(args, j.codecPreferenceArgs()...)
 	args = append(args, j.outputArgs(destPath, options)...)
 	if options.SpeedLimitBps > 0 {
 		args = append(args, "--limit-rate", fmt.Sprintf("%d", options.SpeedLimitBps))
@@ -138,6 +161,16 @@ func (j YouTubeJob) Args(destPath string, ctx DownloadContext, options YouTubeRu
 		args = append(args, "--ffmpeg-location", options.FFmpegBin)
 	}
 	return args
+}
+
+// codecPreferenceArgs, ao mesclar em webm, prefere vídeo VP9 e áudio Opus entre os de mesma
+// resolução: o webm não guarda H.264, e a mescla falharia ("Conversion failed"). Só vale para os
+// seletores genéricos (melhor vídeo + melhor áudio); um formato escolhido pelo número fica como está.
+func (j YouTubeJob) codecPreferenceArgs() []string {
+	if j.MergeFormat != "webm" || !j.HasSplitMedia {
+		return nil
+	}
+	return []string{"-S", "res,vcodec:vp9,acodec:opus"}
 }
 
 // outputArgs diz onde o yt-dlp grava. Sem pasta temporária, o caminho final vai direto no -o. Com
