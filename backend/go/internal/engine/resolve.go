@@ -150,6 +150,9 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 	if brfiles := (sites.BrfilesProvider{}); brfiles.Matches(rawURL) {
 		return s.planBrfiles(ctx, brfiles, rawURL)
 	}
+	if brupload := (sites.BruploadProvider{}); brupload.Matches(rawURL) {
+		return s.planBrupload(ctx, brupload, rawURL)
+	}
 	if moondl := (sites.MoonDLProvider{}); moondl.Matches(rawURL) {
 		return s.planMoonDL(ctx, moondl, rawURL)
 	}

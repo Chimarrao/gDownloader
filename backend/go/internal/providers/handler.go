@@ -178,6 +178,8 @@ func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		info, err = sites.TransferItProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	case "BRFiles":
 		info, err = sites.BrfilesProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+	case "BRUpload":
+		info, err = sites.BruploadProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	case "MoonDL":
 		info, err = sites.MoonDLProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	case "Drime":

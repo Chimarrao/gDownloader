@@ -1,176 +1,210 @@
 package sites
 
 import (
+	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
+
+	"gdownloader-go/internal/models"
 )
 
-// Portado de backend/src/providers/brupload.rs
-
-// BruploadProvider é o tipo de dados de providers usado por brupload.go.
+// BruploadProvider baixa do BRUpload (brupload.net/<código> é um arquivo; /users/<dono>/<id> é uma
+// pasta). O site é do tipo "XFileSharing": o botão grátis envia o passo download1, a página devolve
+// uma contagem regressiva (e às vezes um captcha), e o passo download2 revela o link do arquivo.
 type BruploadProvider struct{}
 
-// BruploadFolderEntry é o tipo de dados de providers usado por brupload.go.
-type BruploadFolderEntry struct {
-	Filename  string `json:"filename"`
-	Path      string `json:"path"`
-	Size      uint64 `json:"size"`
-	SourceURL string `json:"sourceUrl"`
+// BruploadFile é um arquivo de uma pasta do BRUpload (nome e tamanho vêm da página do arquivo).
+type BruploadFile struct {
+	Name      string
+	Size      uint64
+	SourceURL string
 }
 
-// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
+// BruploadFolder é uma pasta compartilhada.
+type BruploadFolder struct {
+	Name  string
+	Files []BruploadFile
+}
+
+const (
+	bruploadPlaceholder = "arquivo_brupload"
+	bruploadParallel    = 4
+	// bruploadMaxWait é a maior contagem regressiva que vale esperar dentro do download.
+	bruploadMaxWait = 180
+)
+
+// Padrões de leitura das páginas.
+var (
+	bruploadEntry      = regexp.MustCompile(`(?is)href=["'](?:https?://(?:www\.)?brupload\.net)?/(?:d/)?([A-Za-z0-9]{8,})["']`)
+	bruploadTitle      = regexp.MustCompile(`(?is)<title>\s*([^<]+?)\s*</title>`)
+	bruploadFileTitle  = regexp.MustCompile(`(?is)<title>\s*Download\s+([^<]+?)\s*</title>`)
+	bruploadSizeStat   = regexp.MustCompile(`(?is)<span class="statd">\s*(?:tamanho|size)\s*</span>\s*<span>\s*([^<]+)\s*</span>`)
+	bruploadSizeTag    = regexp.MustCompile(`(?is)(?:tamanho|size)\s*:\s*</[^>]+>\s*<[^>]+>\s*([^<]+)\s*<`)
+	bruploadSizeInline = regexp.MustCompile(`(?is)(?:tamanho|size)\s*:\s*([0-9][0-9.,]*\s*[KMGT]?B)`)
+	bruploadError      = regexp.MustCompile(`(?is)<div class="err">\s*(.*?)\s*</div>`)
+	bruploadWait       = []*regexp.Regexp{
+		regexp.MustCompile(`class="seconds">\s*(\d+)\s*<`),
+		regexp.MustCompile(`var\s+estimated_time\s*=\s*(\d+)`),
+		regexp.MustCompile(`var\s+seconds\s*=\s*(\d+)`),
+	}
+	bruploadRecaptcha = regexp.MustCompile(`g-recaptcha[^>]+data-sitekey=["']([^"']+)["']`)
+	bruploadHcaptcha  = regexp.MustCompile(`h-captcha[^>]+data-sitekey=["']([^"']+)["']`)
+	bruploadDirect    = []*regexp.Regexp{
+		regexp.MustCompile(`(?is)href=["'](https?://[^"']+)["'][^>]*class=["'][^"']*downloadbtn`),
+		regexp.MustCompile(`(?is)href=["'](https?://[^"']+)["'][^>]*id=["']downloadbtn`),
+		regexp.MustCompile(`(?is)window\.location\s*=\s*["'](https?://[^"']+)["']`),
+		regexp.MustCompile(`(?is)document\.location\s*=\s*["'](https?://[^"']+)["']`),
+	}
+	bruploadCode = regexp.MustCompile(`^[A-Za-z0-9]{8,}$`)
+)
+
+// Matches aceita brupload.net/<código>, brupload.net/d/<código> e as pastas /users/<dono>/<id>.
 func (p BruploadProvider) Matches(rawURL string) bool {
 	if !HostMatches(rawURL, []string{"brupload.net", "www.brupload.net"}) {
 		return false
 	}
-	return p.FileCode(rawURL) != nil || p.IsFolderURL(rawURL)
+	return bruploadFileCode(rawURL) != "" || p.IsFolderURL(rawURL)
 }
 
-// IsFolderURL informa se a condição descrita no nome é verdadeira.
+// IsFolderURL diz se o link é de uma pasta (/users/<dono>/<id>).
 func (p BruploadProvider) IsFolderURL(rawURL string) bool {
-	segs := PathSegments(rawURL)
-	if len(segs) < 3 {
-		return false
-	}
-	return segs[0] == "users"
+	segments := PathSegments(rawURL)
+	return len(segments) >= 3 && segments[0] == "users"
 }
 
-// ExtractFolderEntries lê os arquivos de uma página de pasta.
-func (p BruploadProvider) ExtractFolderEntries(html string) []BruploadFolderEntry {
-	re := regexp.MustCompile(`(?is)href=["'](?:https?://(?:www\.)?brupload\.net)?/(?:d/)?([A-Za-z0-9]{8,})["']`)
-	if re == nil {
-		return nil
+// bruploadFileCode lê o código do arquivo (8+ letras e números) de /<código> ou /d/<código>.
+// Vazio se o caminho não for de um arquivo.
+func bruploadFileCode(rawURL string) string {
+	segments := PathSegments(rawURL)
+	switch {
+	case len(segments) == 1 && bruploadCode.MatchString(segments[0]):
+		return segments[0]
+	case len(segments) == 2 && segments[0] == "d" && bruploadCode.MatchString(segments[1]):
+		return segments[1]
 	}
+	return ""
+}
+
+// bruploadPage é o endereço da página já sem o fragmento, com o servidor trocado quando há override.
+func bruploadPage(rawURL, apiBase string) string {
+	return rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_BRUPLOAD_API", ""))
+}
+
+// Folder lê a pasta: o nome e, para cada arquivo, o nome e o tamanho da página dele (4 em paralelo).
+// Uma página que falha deixa o arquivo com o código como nome e tamanho zero (o download ainda
+// funciona).
+func (p BruploadProvider) Folder(ctx context.Context, client *http.Client, rawURL, apiBase string) (BruploadFolder, error) {
+	client = flowClient(client)
+	page := bruploadPage(rawURL, apiBase)
+	html, err := getPage(ctx, client, page, "")
+	if err != nil {
+		return BruploadFolder{}, err
+	}
+	folder := BruploadFolder{Name: safeDiskName(bruploadFolderName(html, rawURL), "pasta_brupload")}
 	seen := map[string]bool{}
-	var entries []BruploadFolderEntry
-	for _, m := range re.FindAllStringSubmatch(html, -1) {
-		code := strings.TrimSpace(m[1])
-		sourceURL := fmt.Sprintf("https://brupload.net/%s", code)
-		if seen[sourceURL] {
+	for _, match := range bruploadEntry.FindAllStringSubmatch(html, -1) {
+		code := strings.TrimSpace(match[1])
+		if seen[code] {
 			continue
 		}
-		seen[sourceURL] = true
-		entries = append(entries, BruploadFolderEntry{
-			Path:      code,
-			Filename:  code,
-			Size:      0,
-			SourceURL: sourceURL,
-		})
+		seen[code] = true
+		folder.Files = append(folder.Files, BruploadFile{Name: code, SourceURL: "https://brupload.net/" + code})
 	}
-	return entries
+	if len(folder.Files) == 0 {
+		return BruploadFolder{}, fmt.Errorf("Pasta do BRUpload vazia ou sem arquivos acessíveis")
+	}
+	bruploadFillDetails(ctx, client, folder.Files, apiBase)
+	return folder, nil
 }
 
-// ExtractFolderName lê o nome da pasta a partir do HTML.
-func (p BruploadProvider) ExtractFolderName(html, rawURL string) string {
-	re := regexp.MustCompile(`(?is)<title>\s*([^<]+?)\s*</title>`)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		title := bruploadDecodeHTML(m[1])
-		if title != "" && !strings.Contains(strings.ToLower(title), "brupload") {
-			return title
+// bruploadFolderName lê o <title> da pasta; sem título útil, usa o último pedaço do endereço.
+func bruploadFolderName(html, rawURL string) string {
+	if title, ok := firstMatch(html, bruploadTitle); ok {
+		if name := decodeEntities(title); name != "" && !strings.Contains(strings.ToLower(name), "brupload") {
+			return name
 		}
 	}
-	segs := PathSegments(rawURL)
-	if len(segs) > 0 {
-		return segs[len(segs)-1]
+	if segments := PathSegments(rawURL); len(segments) > 0 {
+		return segments[len(segments)-1]
 	}
 	return "pasta_brupload"
 }
 
-// FileCode implementa fileCode no pacote providers, conforme o contrato de brupload.go.
-func (p BruploadProvider) FileCode(rawURL string) *string {
-	u := ParseURL(rawURL)
-	if u == nil {
-		return nil
+// bruploadFillDetails completa nome e tamanho de cada arquivo lendo a página dele.
+func bruploadFillDetails(ctx context.Context, client *http.Client, files []BruploadFile, apiBase string) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, bruploadParallel)
+	for i := range files {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func(file *BruploadFile) {
+			defer wg.Done()
+			defer func() { <-slots }()
+			name, size, err := bruploadDetails(ctx, client, bruploadPage(file.SourceURL, apiBase), file.Name)
+			if err != nil {
+				return
+			}
+			file.Name, file.Size = safeDiskName(name, file.Name), size
+		}(&files[i])
 	}
-	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	var clean []string
-	for _, p := range parts {
-		if p != "" {
-			clean = append(clean, p)
+	wg.Wait()
+}
+
+// bruploadDetails lê nome e tamanho de um arquivo. A página inicial nem sempre traz o tamanho; o
+// passo download1 (o mesmo clique do modo grátis) o revela, e só é pedido quando o tamanho veio zero.
+func bruploadDetails(ctx context.Context, client *http.Client, page, fallbackName string) (string, uint64, error) {
+	html, err := getPage(ctx, client, page, "")
+	if err != nil {
+		return "", 0, err
+	}
+	name, ok := bruploadName(html)
+	if !ok {
+		name = fallbackName
+	}
+	size := bruploadSizeOf(html)
+	if size > 0 {
+		return name, size, nil
+	}
+	response, err := postForm(ctx, client, page, page, bruploadStep1(html, page))
+	if err != nil || response.StatusCode >= 400 {
+		if response != nil {
+			response.Body.Close()
+		}
+		return name, 0, nil
+	}
+	next := pageText(response)
+	if name == bruploadPlaceholder || name == fallbackName {
+		if fromStep, ok := bruploadName(next); ok {
+			name = fromStep
 		}
 	}
-	if len(clean) == 1 && bruploadLooksLikeCode(clean[0]) {
-		return &clean[0]
-	}
-	if len(clean) == 2 && clean[0] == "d" && bruploadLooksLikeCode(clean[1]) {
-		return &clean[1]
-	}
-	return nil
+	return name, bruploadSizeOf(next), nil
 }
 
-// bruploadLooksLikeCode (11 linhas) implementa bruploadLooksLikeCode (11 linhas) no pacote providers, conforme o contrato de brupload.go.
-func bruploadLooksLikeCode(value string) bool {
-	if len(value) < 8 {
-		return false
+// bruploadName lê o nome do arquivo: o campo escondido "fname" ou o título "Download <nome>".
+func bruploadName(html string) (string, bool) {
+	if value, ok := hiddenInput(html, "fname"); ok && strings.TrimSpace(value) != "" {
+		return value, true
 	}
-	for _, ch := range value {
-		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) {
-			return false
+	if title, ok := firstMatch(html, bruploadFileTitle); ok {
+		if name := decodeEntities(title); name != "" {
+			return name, true
 		}
 	}
-	return true
+	return "", false
 }
 
-func bruploadDecodeHTML(value string) string {
-	replacer := strings.NewReplacer("&gt;", ">", "&lt;", "<", "&amp;", "&", "&quot;", "\"", "&#039;", "'", "&#39;", "'", "&#133;", "...")
-	return strings.TrimSpace(replacer.Replace(value))
-}
-
-// bruploadParseHiddenInputs (11 linhas) implementa bruploadParseHiddenInputs (11 linhas) no pacote providers, conforme o contrato de brupload.go.
-func bruploadParseHiddenInputs(html string) [][2]string {
-	re := regexp.MustCompile(`(?is)<input[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["'][^>]*>`)
-	if re == nil {
-		return nil
-	}
-	var out [][2]string
-	for _, m := range re.FindAllStringSubmatch(html, -1) {
-		out = append(out, [2]string{strings.TrimSpace(m[1]), bruploadDecodeHTML(strings.TrimSpace(m[2]))})
-	}
-	return out
-}
-
-// bruploadHiddenInput (9 linhas) implementa bruploadHiddenInput (9 linhas) no pacote providers, conforme o contrato de brupload.go.
-func bruploadHiddenInput(html, name string) *string {
-	for _, kv := range bruploadParseHiddenInputs(html) {
-		if kv[0] == name {
-			v := kv[1]
-			return &v
-		}
-	}
-	return nil
-}
-
-// ExtractFilename lê o nome do arquivo no HTML.
-func (p BruploadProvider) ExtractFilename(html string) *string {
-	if v := bruploadHiddenInput(html, "fname"); v != nil && strings.TrimSpace(*v) != "" {
-		return v
-	}
-	re := regexp.MustCompile(`(?is)<title>\s*Download\s+([^<]+?)\s*</title>`)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		title := bruploadDecodeHTML(m[1])
-		if title != "" {
-			return &title
-		}
-	}
-	return nil
-}
-
-// ExtractSize lê o tamanho do arquivo no HTML.
-func (p BruploadProvider) ExtractSize(html string) uint64 {
-	patterns := []string{
-		`(?is)<span class="statd">\s*(?:tamanho|size)\s*</span>\s*<span>\s*([^<]+)\s*</span>`,
-		`(?is)(?:tamanho|size)\s*:\s*</[^>]+>\s*<[^>]+>\s*([^<]+)\s*<`,
-		`(?is)(?:tamanho|size)\s*:\s*([0-9][0-9.,]*\s*[KMGT]?B)`,
-	}
-	for _, pat := range patterns {
-		re := regexp.MustCompile(pat)
-		if m := re.FindStringSubmatch(html); len(m) > 1 {
-			size := ParseHumanSize(bruploadDecodeHTML(m[1]))
-			if size > 0 {
+// bruploadSizeOf lê o tamanho ("1,5 GB") da página; zero se não achar.
+func bruploadSizeOf(html string) uint64 {
+	for _, pattern := range []*regexp.Regexp{bruploadSizeStat, bruploadSizeTag, bruploadSizeInline} {
+		if text, ok := firstMatch(html, pattern); ok {
+			if size := ParseHumanSize(decodeEntities(text)); size > 0 {
 				return size
 			}
 		}
@@ -178,213 +212,159 @@ func (p BruploadProvider) ExtractSize(html string) uint64 {
 	return 0
 }
 
-// ExtractError lê a mensagem de erro que o site devolveu.
-func (p BruploadProvider) ExtractError(html string) *string {
-	re := regexp.MustCompile(`(?is)<div class="err">\s*(.*?)\s*</div>`)
-	m := re.FindStringSubmatch(html)
-	if len(m) < 2 {
-		return nil
-	}
-	raw := m[1]
-	brRe := regexp.MustCompile(`(?is)<br\s*/?>`)
-	cleaned := brRe.ReplaceAllString(raw, " ")
-	tagRe := regexp.MustCompile(`(?is)<[^>]+>`)
-	text := tagRe.ReplaceAllString(cleaned, "")
-	msg := bruploadDecodeHTML(text)
-	if msg == "" {
-		return nil
-	}
-	return &msg
-}
-
-// ExtractWaitSeconds lê o tempo de espera pedido pelo site.
-func (p BruploadProvider) ExtractWaitSeconds(html string) *uint64 {
-	patterns := []string{`class="seconds">\s*(\d+)\s*<`, `var\s+estimated_time\s*=\s*(\d+)`, `var\s+seconds\s*=\s*(\d+)`}
-	for _, pat := range patterns {
-		re := regexp.MustCompile(pat)
-		if m := re.FindStringSubmatch(html); len(m) > 1 {
-			var v uint64
-			fmt.Sscanf(m[1], "%d", &v)
-			return &v
-		}
-	}
-	return nil
-}
-
-// DetectRecaptchaSitekey implementa detectRecaptchaSitekey no pacote providers, conforme o contrato de brupload.go.
-func (p BruploadProvider) DetectRecaptchaSitekey(html string) *string {
-	re := regexp.MustCompile(`g-recaptcha[^>]+data-sitekey=["']([^"']+)["']`)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		return &m[1]
-	}
-	return nil
-}
-
-// DetectHCaptchaSitekey implementa detectHCaptchaSitekey no pacote providers, conforme o contrato de brupload.go.
-func (p BruploadProvider) DetectHCaptchaSitekey(html string) *string {
-	re := regexp.MustCompile(`h-captcha[^>]+data-sitekey=["']([^"']+)["']`)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		return &m[1]
-	}
-	return nil
-}
-
-// ExtractCaptchaToken lê o token de captcha já presente na URL.
-func (p BruploadProvider) ExtractCaptchaToken(rawURL string) *string {
-	u := ParseURL(rawURL)
-	if u == nil {
-		return nil
-	}
-	frag := u.Fragment
-	// also handle raw fragment without ParseURL fragment (since ParseURL strips #)
-	if frag == "" {
-		if idx := strings.Index(rawURL, "#"); idx >= 0 {
-			frag = rawURL[idx+1:]
-		}
-	}
-	for _, part := range strings.Split(frag, "&") {
-		if strings.HasPrefix(part, "captcha_token=") {
-			v := part[len("captcha_token="):]
-			return &v
-		}
-	}
-	return nil
-}
-
-// ExtractDirectDownloadURL extrai direct download u r l do conteúdo do site.
-func (p BruploadProvider) ExtractDirectDownloadURL(html string) *string {
-	patterns := []string{
-		`(?is)href=["'](https?://[^"']+)["'][^>]*class=["'][^"']*downloadbtn`,
-		`(?is)href=["'](https?://[^"']+)["'][^>]*id=["']downloadbtn`,
-		`(?is)window\.location\s*=\s*["'](https?://[^"']+)["']`,
-		`(?is)document\.location\s*=\s*["'](https?://[^"']+)["']`,
-	}
-	for _, pat := range patterns {
-		re := regexp.MustCompile(pat)
-		if m := re.FindStringSubmatch(html); len(m) > 1 {
-			return &m[1]
-		}
-	}
-	return nil
-}
-
-// IsBinaryDownloadResponse informa se a condição descrita no nome é verdadeira.
-func (p BruploadProvider) IsBinaryDownloadResponse(resp *http.Response) bool {
-	if resp.Header.Get("Content-Disposition") != "" {
-		return true
-	}
-	ct := strings.ToLower(resp.Header.Get("Content-Type"))
-	if ct == "" {
-		return false
-	}
-	return !strings.HasPrefix(ct, "text/html") && !strings.HasPrefix(ct, "text/plain") && !strings.HasPrefix(ct, "application/json")
-}
-
-// BuildDownload1Payload monta download1 payload a partir dos dados recebidos.
-func (p BruploadProvider) BuildDownload1Payload(html, code, referer string) map[string]string {
-	payload := map[string]string{
-		"op":      "download1",
-		"id":      code,
-		"referer": referer,
-	}
-	if v := bruploadHiddenInput(html, "usr_login"); v != nil && *v != "" {
-		payload["usr_login"] = *v
-	}
-	if v := bruploadHiddenInput(html, "fname"); v != nil && *v != "" {
-		payload["fname"] = *v
-	} else {
-		payload["fname"] = "arquivo_brupload"
-	}
-	if v := bruploadHiddenInput(html, "method_free"); v != nil && *v != "" {
-		payload["method_free"] = *v
-	} else {
-		payload["method_free"] = "Download Gratuito >>"
-	}
-	return payload
-}
-
-// BuildDownload2Payload monta download2 payload a partir dos dados recebidos.
-func (p BruploadProvider) BuildDownload2Payload(html, referer string, captchaToken *string) map[string]string {
-	payload := map[string]string{}
-	for _, kv := range bruploadParseHiddenInputs(html) {
-		switch kv[0] {
-		case "op", "id", "rand", "referer", "method_free", "method_premium", "usr_login", "fname":
-			payload[kv[0]] = kv[1]
-		}
-	}
-	if _, ok := payload["referer"]; !ok {
-		payload["referer"] = referer
-	}
-	if _, ok := payload["adblock_detected"]; !ok {
-		payload["adblock_detected"] = "0"
-	}
-	if captchaToken != nil {
-		payload["g-recaptcha-response"] = *captchaToken
-		payload["h-captcha-response"] = *captchaToken
-	}
-	return payload
-}
-
-// FetchFileInfo busca file info no servidor remoto.
-func (p BruploadProvider) FetchFileInfo(client *http.Client, rawURL string) (string, uint64, bool, []BruploadFolderEntry, error) {
+// FileInfo descreve o link: o arquivo (nome e tamanho da página) ou a pasta com um filho por arquivo.
+func (p BruploadProvider) FileInfo(ctx context.Context, client *http.Client, rawURL, apiBase string) (models.FileInfo, error) {
 	if p.IsFolderURL(rawURL) {
-		resp, err := client.Get(rawURL)
+		folder, err := p.Folder(ctx, client, rawURL, apiBase)
 		if err != nil {
-			return "", 0, false, nil, err
+			return models.FileInfo{}, err
 		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
-		html := string(body)
-		folderName := p.ExtractFolderName(html, rawURL)
-		entries := p.ExtractFolderEntries(html)
-		return SanitizeFilename(folderName, "pasta_brupload"), 0, true, entries, nil
+		var total uint64
+		children := make([]models.FileChildInfo, 0, len(folder.Files))
+		for _, file := range folder.Files {
+			source, path := file.SourceURL, file.Name
+			children = append(children, models.FileChildInfo{Filename: file.Name, Size: file.Size, Path: &path, SourceURL: &source})
+			total += file.Size
+		}
+		return models.FileInfo{Filename: folder.Name, Size: total, IsFolder: true, Children: &children}, nil
 	}
-	code := p.FileCode(rawURL)
-	if code == nil {
-		return "", 0, false, nil, fmt.Errorf("URL do BRUpload inválida")
+	if bruploadFileCode(rawURL) == "" {
+		return models.FileInfo{}, fmt.Errorf("URL do BRUpload inválida")
 	}
-	resp, err := client.Get(rawURL)
+	name, size, err := bruploadDetails(ctx, flowClient(client), bruploadPage(rawURL, apiBase), bruploadPlaceholder)
 	if err != nil {
-		return "", 0, false, nil, err
+		return models.FileInfo{}, err
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
-	html := string(body)
-	filename := "arquivo_brupload"
-	if v := p.ExtractFilename(html); v != nil {
-		filename = *v
-	}
-	size := p.ExtractSize(html)
-	// fallback via download1 if size==0
-	if size == 0 {
-		payload := p.BuildDownload1Payload(html, *code, rawURL)
-		form := encodeForm(payload)
-		req, _ := http.NewRequest("POST", rawURL, strings.NewReader(form))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("Referer", rawURL)
-		if resp2, err := client.Do(req); err == nil {
-			defer resp2.Body.Close()
-			b2, _ := io.ReadAll(io.LimitReader(resp2.Body, 512*1024))
-			html2 := string(b2)
-			if filename == "arquivo_brupload" {
-				if v := p.ExtractFilename(html2); v != nil {
-					filename = *v
-				}
-			}
-			if s := p.ExtractSize(html2); s > size {
-				size = s
-			}
-		}
-	}
-	return SanitizeFilename(filename, "arquivo_brupload"), size, false, nil, nil
+	return models.FileInfo{Filename: safeDiskName(name, bruploadPlaceholder), Size: size}, nil
 }
 
-// helpers
-
-func encodeForm(m map[string]string) string {
-	vals := url.Values{}
-	for k, v := range m {
-		vals.Set(k, v)
+// bruploadStep1 monta o formulário do passo download1 (o clique no botão grátis). Campos vazios
+// ficam de fora, como o site espera.
+func bruploadStep1(html, referer string) url.Values {
+	id := bruploadFileCode(referer)
+	login, _ := hiddenInput(html, "usr_login")
+	name, ok := hiddenInput(html, "fname")
+	if !ok || name == "" {
+		name = bruploadPlaceholder
 	}
-	return vals.Encode()
+	method, ok := hiddenInput(html, "method_free")
+	if !ok || method == "" {
+		method = "Download Gratuito >>"
+	}
+	form := url.Values{"op": {"download1"}, "id": {id}, "fname": {name}, "referer": {referer}, "method_free": {method}}
+	if login != "" {
+		form.Set("usr_login", login)
+	}
+	return form
+}
+
+// bruploadStep2 monta o formulário do passo download2 com os campos escondidos do passo anterior e,
+// quando há, a resposta do captcha (serve para reCAPTCHA e hCaptcha).
+func bruploadStep2(html, referer, token string) url.Values {
+	form := url.Values{}
+	for _, field := range hiddenInputs(html) {
+		switch field.Name {
+		case "op", "id", "rand", "referer", "method_free", "method_premium", "usr_login", "fname":
+			form.Set(field.Name, field.Value)
+		}
+	}
+	if form.Get("referer") == "" {
+		form.Set("referer", referer)
+	}
+	if !form.Has("adblock_detected") {
+		form.Set("adblock_detected", "0")
+	}
+	if token != "" {
+		form.Set("g-recaptcha-response", token)
+		form.Set("h-captcha-response", token)
+	}
+	return form
+}
+
+// bruploadVerdict lê a página de um passo à procura do erro do site (conta grátis com limite de
+// tamanho vira PREMIUM_REQUIRED, definitivo) e do captcha pendente (só conta sem token).
+func bruploadVerdict(html, page, token, blocked string) error {
+	if text, ok := firstMatch(html, bruploadError); ok {
+		if message := plainText(text); message != "" {
+			lower := strings.ToLower(message)
+			if strings.Contains(lower, "download files up to") && strings.Contains(lower, "only") {
+				return errPremium("BRUpload", message)
+			}
+			return fmt.Errorf("BRUpload %s: %s", blocked, message)
+		}
+	}
+	if token == "" {
+		if sitekey, ok := firstMatch(html, bruploadRecaptcha); ok {
+			return errCaptcha("recaptcha2", sitekey, page)
+		}
+		if sitekey, ok := firstMatch(html, bruploadHcaptcha); ok {
+			return errCaptcha("hcaptcha", sitekey, page)
+		}
+	}
+	return nil
+}
+
+// Resolve percorre o modo gratuito: download1, a contagem regressiva, download2 e o link do
+// arquivo. O token do captcha resolvido vem no fragmento do link (#captcha_token=...). O motor
+// baixa do endereço devolvido, com a sessão (cookies) do navegador de mentira.
+func (p BruploadProvider) Resolve(ctx context.Context, base *http.Client, rawURL, apiBase string) (Resolved, error) {
+	if bruploadFileCode(rawURL) == "" {
+		return Resolved{}, fmt.Errorf("URL do BRUpload inválida")
+	}
+	token := captchaTokenFromURL(rawURL)
+	page := bruploadPage(rawURL, apiBase)
+	client := flowClient(base)
+	initial, err := getPage(ctx, client, page, "")
+	if err != nil {
+		return Resolved{}, err
+	}
+	response, err := postForm(ctx, client, page, page, bruploadStep1(initial, page))
+	if err != nil {
+		return Resolved{}, err
+	}
+	if response.StatusCode >= 400 {
+		response.Body.Close()
+		return Resolved{}, fmt.Errorf("HTTP %d em %s", response.StatusCode, page)
+	}
+	step1 := pageText(response)
+	if err := bruploadVerdict(step1, page, token, "bloqueou o download gratuito"); err != nil {
+		return Resolved{}, err
+	}
+	if text, ok := firstMatch(step1, bruploadWait...); ok {
+		seconds, _ := strconv.ParseUint(text, 10, 64)
+		if err := sleepContext(ctx, time.Duration(min(seconds, bruploadMaxWait)+1)*time.Second); err != nil {
+			return Resolved{}, err
+		}
+	}
+	return bruploadFinish(ctx, client, page, step1, token)
+}
+
+// bruploadFinish envia o passo download2 e lê o link do arquivo na resposta: o endereço da página
+// ("downloadbtn" ou um redirecionamento por script) ou o Location de um redirecionamento.
+func bruploadFinish(ctx context.Context, base *http.Client, page, step1, token string) (Resolved, error) {
+	response, err := postForm(ctx, noRedirect(base), page, page, bruploadStep2(step1, page, token))
+	if err != nil {
+		return Resolved{}, err
+	}
+	if target, ok := redirectTarget(response); ok {
+		response.Body.Close()
+		return Resolved{URL: target, Header: finalHeader(base, target, page)}, nil
+	}
+	if isFileResponse(response) {
+		response.Body.Close()
+		return Resolved{}, fmt.Errorf("O BRUpload entregou o arquivo direto na resposta do formulário, que o app ainda não sabe baixar")
+	}
+	if response.StatusCode >= 400 {
+		response.Body.Close()
+		return Resolved{}, fmt.Errorf("HTTP %d em %s", response.StatusCode, page)
+	}
+	step2 := pageText(response)
+	if err := bruploadVerdict(step2, page, token, "rejeitou o download"); err != nil {
+		return Resolved{}, err
+	}
+	direct, ok := firstMatch(step2, bruploadDirect...)
+	if !ok {
+		return Resolved{}, errPremium("BRUpload", "o host pode exigir premium, captcha adicional ou outro limite")
+	}
+	return Resolved{URL: direct, Header: finalHeader(base, direct, page)}, nil
 }

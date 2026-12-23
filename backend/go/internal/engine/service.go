@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"sync"
+
+	"gdownloader-go/internal/providers/sites"
 )
 
 // Service guarda a fila na memória e no SQLite.
@@ -160,6 +162,6 @@ func (s *Service) run(id string) {
 	// A transferência (arquivo ou pasta) mede a base no disco. O banco fica
 	// defasado entre uma mudança de status e outra; usar o banco na retomada
 	// mostrava centenas de MB/s que não tinham sido baixados agora.
-	done, err := s.transferItem(ctx, client, snapshot)
+	done, err := s.transferItem(sites.WithProxyURL(ctx, s.proxyURLFor(id)), client, snapshot)
 	s.finish(id, done, ctx, err)
 }

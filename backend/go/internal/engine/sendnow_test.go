@@ -11,8 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"gdownloader-go/internal/providers/sites"
 )
 
 // sendNowFake junta o helper do Electron (sendnow_resolve), o site (pasta, título e o POST
@@ -20,6 +23,7 @@ import (
 type sendNowFake struct {
 	*httptest.Server
 	mode     string // "", "manual", "post"
+	lastBody atomic.Value
 	contents map[string][]byte
 }
 
@@ -62,6 +66,7 @@ func (f *sendNowFake) serve(w http.ResponseWriter, r *http.Request) {
 func (f *sendNowFake) helper(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	f.lastBody.Store(body)
 	id := strings.TrimPrefix(fmt.Sprint(body["url"]), "https://send.now/")
 	switch f.mode {
 	case "manual":
@@ -147,5 +152,31 @@ func TestSendNowVerificacaoManualEsperaComAPagina(t *testing.T) {
 	}
 	if got.Error == nil || !strings.Contains(*got.Error, "confirmação na página do host") {
 		t.Fatalf("mensagem: %v", got.Error)
+	}
+}
+
+// Com o Tor ligado para o download, o helper navega pelo mesmo circuito que vai baixar (o host
+// amarra o link temporário ao IP de saída): o motor repassa o SOCKS isolado da rota.
+func TestSendNowRepassaOProxyDaRotaAoHelper(t *testing.T) {
+	fake := newSendNowFake(t, "")
+	service := New(openEngineDB(t), 1)
+	service.setAPIBase("send.now", fake.URL)
+	user, pass := "gdl-abcd1234-0", "segredo"
+	service.seed(Item{ID: "tor-1", Provider: "Send.now", Status: "downloading", NetworkRoute: &NetworkRoute{
+		Mode: "tor", ProxyHost: "127.0.0.1", ProxyPort: 9050, ProxyUsername: &user, ProxyPassword: &pass,
+	}})
+	proxy := service.proxyURLFor("tor-1")
+	if proxy != "socks5://gdl-abcd1234-0:segredo@127.0.0.1:9050" {
+		t.Fatalf("proxy = %q", proxy)
+	}
+	if _, err := (sites.SendNowProvider{}).Resolve(sites.WithProxyURL(context.Background(), proxy), nil, "abc123def", fake.URL); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := fake.lastBody.Load().(map[string]any); body["proxy"] != proxy {
+		t.Fatalf("o helper recebeu %v", body)
+	}
+	service.seed(Item{ID: "direto", Provider: "Send.now", Status: "downloading"})
+	if got := service.proxyURLFor("direto"); got != "" {
+		t.Fatalf("download direto não tem proxy: %q", got)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	"golang.org/x/net/proxy"
 )
@@ -106,6 +108,27 @@ func socksClient(route *NetworkRoute) (*http.Client, error) {
 		},
 	}
 	return &http.Client{Transport: transport}, nil
+}
+
+// proxyURLFor devolve o proxy SOCKS (socks5://usuario:senha@host:porta) da rota Tor do download, ou
+// "" se ele vai direto. É o que os helpers de navegador recebem para navegar pelo mesmo circuito.
+func (s *Service) proxyURLFor(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item := s.items[id]
+	if item == nil || item.NetworkRoute == nil || item.NetworkRoute.Mode != "tor" {
+		return ""
+	}
+	route := item.NetworkRoute
+	address := net.JoinHostPort(route.ProxyHost, strconv.Itoa(int(route.ProxyPort)))
+	if route.ProxyUsername == nil || *route.ProxyUsername == "" {
+		return "socks5://" + address
+	}
+	password := ""
+	if route.ProxyPassword != nil {
+		password = *route.ProxyPassword
+	}
+	return "socks5://" + url.UserPassword(*route.ProxyUsername, password).String() + "@" + address
 }
 
 func shortID(id string) string {

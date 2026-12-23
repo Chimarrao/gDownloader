@@ -31,7 +31,11 @@ type sendNowResolution struct {
 // que o motor transforma num pedido de verificação manual, em vez de repetir à toa.
 func (p SendNowProvider) Resolve(ctx context.Context, client *http.Client, id, apiBase string) (Resolved, error) {
 	source := "https://send.now/" + id
-	reply, helperErr := helperAction(ctx, "Send.now", "SENDNOW_PROXY_PORT", map[string]any{"action": "sendnow_resolve", "url": source}, sendNowHelperTimeout)
+	request := map[string]any{"action": "sendnow_resolve", "url": source}
+	if proxy := proxyURLOf(ctx); proxy != "" {
+		request["proxy"] = proxy
+	}
+	reply, helperErr := helperAction(ctx, "Send.now", "SENDNOW_PROXY_PORT", request, sendNowHelperTimeout)
 	if helperErr != nil && strings.Contains(helperErr.Error(), sendNowManualMarker) {
 		return Resolved{}, fmt.Errorf("%s:%s", sendNowManualMarker, source)
 	}

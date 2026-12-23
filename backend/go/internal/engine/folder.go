@@ -52,6 +52,9 @@ func applySelection(planned downloadPlan, req AddRequest) (downloadPlan, error) 
 	if planned.provider == "BRFiles" && planned.folder {
 		return shapeBrfiles(planned, req)
 	}
+	if planned.provider == "BRUpload" && planned.folder {
+		return shapeBrupload(planned, req)
+	}
 	if planned.provider == "Drime" && planned.folder {
 		return shapeDrime(planned, req)
 	}

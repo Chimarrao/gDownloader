@@ -12,6 +12,24 @@ import (
 	"time"
 )
 
+type proxyKey struct{}
+
+// WithProxyURL anota no contexto o proxy (SOCKS do Tor) por onde o download passa. Os helpers de
+// navegador que resolvem um link temporário precisam navegar pelo MESMO circuito que baixará os
+// bytes: o host amarra o link ao IP de saída e serve uma página de verificação a outro IP.
+func WithProxyURL(ctx context.Context, proxyURL string) context.Context {
+	if proxyURL == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, proxyKey{}, proxyURL)
+}
+
+// proxyURLOf lê o proxy do download anotado por WithProxyURL ("" quando é conexão direta).
+func proxyURLOf(ctx context.Context) string {
+	value, _ := ctx.Value(proxyKey{}).(string)
+	return value
+}
+
 // helperAction manda uma ação JSON ao helper de navegador do Electron (um servidor local na porta
 // de portEnv, autenticado pelo token compartilhado) e devolve o corpo da resposta. O helper
 // responde {"error": "..."} com HTTP 500 quando falha; a mensagem volta como erro em português.
