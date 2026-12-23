@@ -62,9 +62,7 @@ func rapidgatorPage(ctx context.Context, client *http.Client, rawURL, apiBase st
 // FileInfo lê a página: nome e tamanho. Arquivo apagado, espera por IP e captcha viram os erros
 // que o motor entende (como no Rust, a página já pode pedir captcha ou espera).
 func (p RapidgatorProvider) FileInfo(ctx context.Context, client *http.Client, rawURL, apiBase string) (models.FileInfo, error) {
-	if client == nil {
-		client = flowClient(true)
-	}
+	client = flowClient(client)
 	clean, html, err := rapidgatorPage(ctx, client, rawURL, apiBase)
 	if err != nil {
 		return models.FileInfo{}, err
@@ -182,9 +180,9 @@ func jsNumber(html, name string) uint64 {
 
 // Resolve percorre o fluxo gratuito e devolve o endereço final do arquivo com a sessão. O motor
 // chama isto a cada tentativa. O token do captcha resolvido vem no fragmento do link.
-func (p RapidgatorProvider) Resolve(ctx context.Context, rawURL, apiBase string) (Resolved, error) {
+func (p RapidgatorProvider) Resolve(ctx context.Context, base *http.Client, rawURL, apiBase string) (Resolved, error) {
 	token := captchaTokenFromURL(rawURL)
-	client := flowClient(true)
+	client := flowClient(base)
 	page, html, err := rapidgatorPage(ctx, client, rawURL, apiBase)
 	if err != nil {
 		return Resolved{}, err
@@ -192,7 +190,7 @@ func (p RapidgatorProvider) Resolve(ctx context.Context, rawURL, apiBase string)
 	if err := rapidgatorVerdict(html, page, token); err != nil {
 		return Resolved{}, err
 	}
-	base := baseURL(apiBase, "GDL_RAPIDGATOR_API", rapidgatorDefaultBase)
+	site := baseURL(apiBase, "GDL_RAPIDGATOR_API", rapidgatorDefaultBase)
 	size := rapidgatorSizeOf(html)
 	timerURL, captchaPage := jsString(html, "startTimerUrl"), jsString(html, "captchaUrl")
 	if timerURL == "" {
@@ -202,7 +200,7 @@ func (p RapidgatorProvider) Resolve(ctx context.Context, rawURL, apiBase string)
 	if !ok {
 		return Resolved{}, fmt.Errorf("Rapidgator não expôs o identificador interno deste arquivo")
 	}
-	sid, err := rapidgatorStartTimer(ctx, client, base, timerURL, fid, page, jsNumber(html, "secs"))
+	sid, err := rapidgatorStartTimer(ctx, client, site, timerURL, fid, page, jsNumber(html, "secs"))
 	if err != nil {
 		return Resolved{}, err
 	}
@@ -210,7 +208,7 @@ func (p RapidgatorProvider) Resolve(ctx context.Context, rawURL, apiBase string)
 	if getURL == "" {
 		getURL = "/download/AjaxGetDownloadLink"
 	}
-	direct, err := rapidgatorLink(ctx, client, base, getURL, sid, captchaPage, page, token)
+	direct, err := rapidgatorLink(ctx, client, site, getURL, sid, captchaPage, page, token)
 	if err != nil {
 		return Resolved{}, err
 	}

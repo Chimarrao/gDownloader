@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"gdownloader-go/internal/providers/sites"
 )
@@ -16,8 +17,8 @@ var errBrfilesEmpty = fmt.Errorf("Pasta do BRFiles vazia ou sem arquivos acessí
 func (s *Service) planBrfiles(ctx context.Context, brfiles sites.BrfilesProvider, rawURL string) (downloadPlan, error) {
 	apiBase := s.apiBaseFor("brfiles")
 	acquirer := func(link string) fileAcquirer {
-		return resolveAcquirer(func(ctx context.Context) (sites.Resolved, error) {
-			return brfiles.Resolve(ctx, link, apiBase)
+		return resolveAcquirer(func(ctx context.Context, client *http.Client) (sites.Resolved, error) {
+			return brfiles.Resolve(ctx, client, link, apiBase)
 		})
 	}
 	if !brfiles.IsFolderURL(rawURL) {

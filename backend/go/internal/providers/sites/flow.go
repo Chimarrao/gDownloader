@@ -26,15 +26,24 @@ type Resolved struct {
 // maxPageBytes limita a leitura de uma página HTML.
 const maxPageBytes = 2 << 20
 
-// flowClient é o navegador de mentira de um fluxo: guarda os cookies entre as chamadas e, quando
-// follow é falso, devolve o redirecionamento em vez de segui-lo (o Location é o endereço final).
-func flowClient(follow bool) *http.Client {
+// flowClient é o navegador de mentira de um fluxo: guarda os cookies entre as chamadas e herda a
+// conexão do cliente do motor (base): é por ela que passam o Tor e o proxy que o usuário escolheu.
+// base nil usa a conexão padrão (consultas feitas na hora de adicionar o link).
+func flowClient(base *http.Client) *http.Client {
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar, Timeout: 60 * time.Second}
-	if !follow {
-		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	if base != nil {
+		client.Transport = base.Transport
 	}
 	return client
+}
+
+// noRedirect devolve uma cópia do cliente que não segue redirecionamentos: o Location da resposta é
+// o endereço final do arquivo.
+func noRedirect(client *http.Client) *http.Client {
+	copied := *client
+	copied.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &copied
 }
 
 // pageText lê o corpo de uma resposta como texto (até maxPageBytes).

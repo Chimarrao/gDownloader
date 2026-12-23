@@ -149,8 +149,6 @@ pub fn update_global_proxy(mode: String, host: String, port: u16, username: Opti
 
 // Declara os sub-módulos de cada provedor de download
 // Em PHP seria algo como: require_once 'providers/MegaProvider.php';
-#[path = "1fichier.rs"]
-pub mod fichier;
 pub mod brupload;
 pub mod akirabox;
 pub mod katfile;
@@ -1073,9 +1071,6 @@ pub fn provider_id_from_name(name: &str) -> &'static str {
 pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     // Testa cada provider na ordem de prioridade
     // O primeiro que reconhecer a URL vence — sem overlap entre eles
-    if fichier::FichierProvider::matches(url) {
-        return Some(Box::new(fichier::FichierProvider));
-    }
     if sendnow::SendNowProvider::matches(url) {
         return Some(Box::new(sendnow::SendNowProvider));
     }

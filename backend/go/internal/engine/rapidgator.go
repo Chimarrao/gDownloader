@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"net/http"
 
 	"gdownloader-go/internal/providers/sites"
 )
@@ -14,7 +15,7 @@ func (s *Service) planRapidgator(ctx context.Context, rapidgator sites.Rapidgato
 	if err != nil {
 		return downloadPlan{}, err
 	}
-	return resolvedPlan("Rapidgator", rawURL, info, func(ctx context.Context) (sites.Resolved, error) {
-		return rapidgator.Resolve(ctx, rawURL, apiBase)
+	return resolvedPlan("Rapidgator", rawURL, info, func(ctx context.Context, client *http.Client) (sites.Resolved, error) {
+		return rapidgator.Resolve(ctx, client, rawURL, apiBase)
 	}), nil
 }

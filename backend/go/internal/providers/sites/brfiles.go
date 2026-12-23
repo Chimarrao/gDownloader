@@ -71,9 +71,7 @@ func (p BrfilesProvider) IsFolderURL(rawURL string) bool {
 
 // Folder lê a pasta: o nome e, para cada arquivo, o nome e o tamanho da página dele (4 em paralelo).
 func (p BrfilesProvider) Folder(ctx context.Context, client *http.Client, rawURL, apiBase string) (BrfilesFolder, error) {
-	if client == nil {
-		client = flowClient(true)
-	}
+	client = flowClient(client)
 	page := rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_BRFILES_API", ""))
 	html, err := getPage(ctx, client, page, "")
 	if err != nil {
@@ -148,10 +146,7 @@ func (p BrfilesProvider) FileInfo(ctx context.Context, client *http.Client, rawU
 		}
 		return models.FileInfo{Filename: folder.Name, Size: total, IsFolder: true, Children: &children}, nil
 	}
-	if client == nil {
-		client = flowClient(true)
-	}
-	html, err := getPage(ctx, client, rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_BRFILES_API", "")), "")
+	html, err := getPage(ctx, flowClient(client), rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_BRFILES_API", "")), "")
 	if err != nil {
 		return models.FileInfo{}, err
 	}
@@ -163,9 +158,9 @@ func (p BrfilesProvider) FileInfo(ctx context.Context, client *http.Client, rawU
 // e repete (até 6 vezes) enquanto a página pedir mais espera ou trouxer outro botão. Quando o
 // servidor responde com o arquivo, devolve esse endereço com os cookies da sessão. Se o site
 // impõe espera por IP ou limite de download simultâneo, devolve RATE_LIMIT com o tempo certo.
-func (p BrfilesProvider) Resolve(ctx context.Context, rawURL, apiBase string) (Resolved, error) {
+func (p BrfilesProvider) Resolve(ctx context.Context, base *http.Client, rawURL, apiBase string) (Resolved, error) {
 	page := rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_BRFILES_API", ""))
-	client := flowClient(true)
+	client := flowClient(base)
 	html, err := getPage(ctx, client, page, "")
 	if err != nil {
 		return Resolved{}, err

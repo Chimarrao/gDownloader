@@ -67,10 +67,7 @@ func (p MoonDLProvider) FileCode(rawURL string) string {
 
 // FileInfo lê a página do arquivo: nome e tamanho. Arquivo apagado é falha definitiva.
 func (p MoonDLProvider) FileInfo(ctx context.Context, client *http.Client, rawURL, apiBase string) (models.FileInfo, error) {
-	if client == nil {
-		client = flowClient(true)
-	}
-	html, err := getPage(ctx, client, rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_MOONDL_API", "")), "")
+	html, err := getPage(ctx, flowClient(client), rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_MOONDL_API", "")), "")
 	if err != nil {
 		return models.FileInfo{}, err
 	}
@@ -144,14 +141,14 @@ func moondlWait(html string) (uint64, bool) {
 // cookies da sessão. O motor chama isto a cada tentativa. Devolve RATE_LIMIT (contagem longa ou
 // limite do modo gratuito), PREMIUM_REQUIRED, REMOVED ou CAPTCHA_REQUIRED conforme a página; o
 // token do captcha resolvido vem no fragmento do link (#captcha_token=...).
-func (p MoonDLProvider) Resolve(ctx context.Context, rawURL, apiBase string) (Resolved, error) {
+func (p MoonDLProvider) Resolve(ctx context.Context, base *http.Client, rawURL, apiBase string) (Resolved, error) {
 	code := p.FileCode(rawURL)
 	if code == "" {
 		return Resolved{}, fmt.Errorf("URL do MoonDL inválida")
 	}
 	page := rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_MOONDL_API", ""))
 	token := captchaTokenFromURL(rawURL)
-	client := flowClient(true)
+	client := flowClient(base)
 	initial, err := getPage(ctx, client, page, "")
 	if err != nil {
 		return Resolved{}, err
@@ -233,9 +230,7 @@ func (p MoonDLProvider) download2(ctx context.Context, page, html, token string,
 		form.Set("g-recaptcha-response", token)
 		form.Set("h-captcha-response", token)
 	}
-	noFollow := *client
-	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	response, err := postForm(ctx, &noFollow, page, page, form)
+	response, err := postForm(ctx, noRedirect(client), page, page, form)
 	if err != nil {
 		return Resolved{}, err
 	}

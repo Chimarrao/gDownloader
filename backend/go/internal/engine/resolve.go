@@ -127,6 +127,9 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 	if (sites.YouTubeProvider{}).Matches(rawURL) {
 		return s.planYouTube(rawURL)
 	}
+	if fichier := (sites.FichierProvider{}); fichier.Matches(rawURL) {
+		return s.planFichier(ctx, fichier, rawURL)
+	}
 	if rapidgator := (sites.RapidgatorProvider{}); rapidgator.Matches(rawURL) {
 		return s.planRapidgator(ctx, rapidgator, rawURL)
 	}

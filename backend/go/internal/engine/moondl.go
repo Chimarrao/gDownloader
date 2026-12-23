@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"net/http"
 
 	"gdownloader-go/internal/providers/sites"
 )
@@ -14,7 +15,7 @@ func (s *Service) planMoonDL(ctx context.Context, moondl sites.MoonDLProvider, r
 	if err != nil {
 		return downloadPlan{}, err
 	}
-	return resolvedPlan("MoonDL", rawURL, info, func(ctx context.Context) (sites.Resolved, error) {
-		return moondl.Resolve(ctx, rawURL, apiBase)
+	return resolvedPlan("MoonDL", rawURL, info, func(ctx context.Context, client *http.Client) (sites.Resolved, error) {
+		return moondl.Resolve(ctx, client, rawURL, apiBase)
 	}), nil
 }

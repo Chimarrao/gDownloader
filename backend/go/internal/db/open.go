@@ -8,13 +8,15 @@ import (
 )
 
 // Open abre o SQLite em modo WAL, igual ao Rust (rusqlite bundled), para que
-// Rust e Go possam usar o mesmo arquivo ao mesmo tempo. Os parâmetros vão no
-// DSN e são repetidos como PRAGMA logo depois, porque alguns drivers ignoram
-// opções do DSN; um PRAGMA que falhe é ignorado de propósito, para não impedir
-// a abertura. Faz um Ping para devolver o erro já na conexão, e não só no
+// Rust e Go possam usar o mesmo arquivo ao mesmo tempo. Os PRAGMAs vão no DSN
+// (_pragma=...), que o driver aplica a CADA conexão do pool: o PRAGMA rodado
+// por db.Exec vale só para uma conexão, e as outras ficavam sem espera por
+// banco ocupado e davam "database is locked" na hora (duas gravações juntas).
+// Os PRAGMAs repetidos depois cobrem o que é do arquivo (WAL, checkpoint); um
+// que falhe é ignorado de propósito, para não impedir a abertura. Faz um Ping para devolver o erro já na conexão, e não só no
 // primeiro SELECT. Quem chama deve fechar o *sql.DB no fim do processo.
 func Open(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path+"?_journal_mode=WAL&_synchronous=NORMAL&_busy_timeout=5000&_foreign_keys=ON")
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)")
 	if err != nil {
 		return nil, err
 	}

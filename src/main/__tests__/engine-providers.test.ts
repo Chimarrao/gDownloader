@@ -15,8 +15,8 @@ describe('engineProvidersEnv', () => {
     expect(engineProvidersEnv({ GDL_ENGINE_PROVIDERS: '' })).toBe('')
   })
 
-  it('liga o Direct HTTP, o PixelDrain, o Gofile, o MediaFire, o Google Drive, o OneDrive, o pCloud, o Mega, o TeraBox, o YouTube e o Internet Archive o Drime, o MoonDL, o BRFiles, o Transfer.it e o Rapidgator no motor Go', () => {
-    expect(ENGINE_PROVIDERS).toEqual(['Direct HTTP', 'PixelDrain', 'Gofile', 'MediaFire', 'Google Drive', 'OneDrive', 'pCloud', 'Mega', 'Terabox', 'YouTube', 'Internet Archive', 'Drime', 'MoonDL', 'BRFiles', 'Transfer.it', 'Rapidgator'])
-    expect(engineProvidersEnv({})).toBe('Direct HTTP,PixelDrain,Gofile,MediaFire,Google Drive,OneDrive,pCloud,Mega,Terabox,YouTube,Internet Archive,Drime,MoonDL,BRFiles,Transfer.it,Rapidgator')
+  it('liga o Direct HTTP, o PixelDrain, o Gofile, o MediaFire, o Google Drive, o OneDrive, o pCloud, o Mega, o TeraBox, o YouTube e o Internet Archive o Drime, o MoonDL, o BRFiles, o Transfer.it, o Rapidgator e o 1Fichier no motor Go', () => {
+    expect(ENGINE_PROVIDERS).toEqual(['Direct HTTP', 'PixelDrain', 'Gofile', 'MediaFire', 'Google Drive', 'OneDrive', 'pCloud', 'Mega', 'Terabox', 'YouTube', 'Internet Archive', 'Drime', 'MoonDL', 'BRFiles', 'Transfer.it', 'Rapidgator', '1Fichier'])
+    expect(engineProvidersEnv({})).toBe('Direct HTTP,PixelDrain,Gofile,MediaFire,Google Drive,OneDrive,pCloud,Mega,Terabox,YouTube,Internet Archive,Drime,MoonDL,BRFiles,Transfer.it,Rapidgator,1Fichier')
   })
 })
