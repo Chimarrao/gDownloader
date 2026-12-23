@@ -127,6 +127,9 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 	if (sites.YouTubeProvider{}).Matches(rawURL) {
 		return s.planYouTube(rawURL)
 	}
+	if sendnow := (sites.SendNowProvider{}); sendnow.Matches(rawURL) {
+		return s.planSendNow(ctx, sendnow, rawURL)
+	}
 	if fichier := (sites.FichierProvider{}); fichier.Matches(rawURL) {
 		return s.planFichier(ctx, fichier, rawURL)
 	}

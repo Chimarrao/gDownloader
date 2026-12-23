@@ -66,6 +66,9 @@ func decideFailure(message string, attempt, maxRetries uint32) failureDecision {
 	if strings.HasPrefix(message, "CAPTCHA_REQUIRED:") {
 		return captchaDecision(message)
 	}
+	if page, ok := sites.SendNowManualVerification(message); ok {
+		return manualVerificationDecision(page)
+	}
 	if bandwidthLimit.MatchString(message) {
 		return bandwidthDecision(attempt)
 	}
@@ -108,6 +111,19 @@ func captchaDecision(message string) failureDecision {
 		message:        "Aguardando o captcha",
 		captchaType:    kind,
 		captchaSiteKey: site,
+		captchaPageURL: page,
+	}
+}
+
+// manualVerificationDecision é o pedido de uma confirmação humana na página do host (o Send.now,
+// atrás do Cloudflare, às vezes exige). Não há token de captcha: o item espera até a pessoa
+// concluir a página e pedir uma nova tentativa.
+func manualVerificationDecision(page string) failureDecision {
+	return failureDecision{
+		status:         "waiting_captcha",
+		kind:           "captcha",
+		message:        "Send.now requer confirmação na página do host antes de liberar este download. Conclua a verificação na janela aberta e tente novamente.",
+		captchaType:    "manual",
 		captchaPageURL: page,
 	}
 }

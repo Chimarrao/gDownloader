@@ -153,7 +153,6 @@ pub mod brupload;
 pub mod akirabox;
 pub mod katfile;
 
-pub mod sendnow;
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1071,9 +1070,6 @@ pub fn provider_id_from_name(name: &str) -> &'static str {
 pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     // Testa cada provider na ordem de prioridade
     // O primeiro que reconhecer a URL vence — sem overlap entre eles
-    if sendnow::SendNowProvider::matches(url) {
-        return Some(Box::new(sendnow::SendNowProvider));
-    }
     if brupload::BruploadProvider::matches(url) {
         return Some(Box::new(brupload::BruploadProvider));
     }

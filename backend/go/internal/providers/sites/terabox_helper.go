@@ -1,13 +1,11 @@
 package sites
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -50,44 +48,9 @@ type TeraboxPrepared struct {
 	Filename string
 }
 
-// teraboxHelperAction manda uma ação JSON ao helper (autenticada com o token) e devolve o corpo.
-// O helper responde {"error": "..."} com HTTP 500; a mensagem volta como erro em português.
+// teraboxHelperAction manda uma ação ao helper do TeraBox (ver helperAction).
 func teraboxHelperAction(ctx context.Context, payload map[string]any, timeout time.Duration) ([]byte, error) {
-	port := os.Getenv("TERABOX_PROXY_PORT")
-	token := strings.TrimSpace(os.Getenv("GDOWNLOADER_HELPER_TOKEN"))
-	if port == "" || token == "" {
-		return nil, fmt.Errorf("Helper local do TeraBox não disponível")
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	body, _ := json.Marshal(payload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:"+port+"/", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-GDownloader-Token", token)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	reply, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("%s", teraboxHelperMessage(reply, resp.StatusCode))
-	}
-	return reply, nil
-}
-
-// teraboxHelperMessage extrai o texto do erro do helper ({"error":"Error: ..."}).
-func teraboxHelperMessage(reply []byte, status int) string {
-	var failure struct {
-		Error string `json:"error"`
-	}
-	if json.Unmarshal(reply, &failure) == nil && failure.Error != "" {
-		return strings.TrimPrefix(failure.Error, "Error: ")
-	}
-	return fmt.Sprintf("Helper local do TeraBox respondeu HTTP %d", status)
+	return helperAction(ctx, "TeraBox", "TERABOX_PROXY_PORT", payload, timeout)
 }
 
 // TeraboxAcquire prepara UM arquivo do TeraBox para baixar: salva na conta (se preciso) e devolve
