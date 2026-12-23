@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto'
 import { existsSync, mkdirSync, rmSync } from 'fs'
 import { dirname } from 'path'
 
-import { BrowserWindow, session } from 'electron'
+import { BrowserWindow, session, type DownloadItem } from 'electron'
 import {
   createExclusiveRunner,
   delay,
@@ -61,6 +61,8 @@ interface AkiraboxDownloadJob {
   lastProgressAt: number
   smoothedSpeedBps: number
   challengeAutoSolveAttempted: boolean
+  /** O download do navegador em andamento (para a pausa/cancelamento do motor poder encerrá-lo). */
+  item?: DownloadItem
 }
 
 function fallbackNameFromUrl(url: string): string {
@@ -558,6 +560,7 @@ export function createAkiraboxService(options: AkiraboxServiceOptions = {}) {
       mkdirSync(dirname(job.destPath), { recursive: true })
       item.setSavePath(job.destPath)
 
+      job.item = item
       job.status = 'downloading'
       refreshHelperThrottling()
       job.filename = item.getFilename() || job.filename
@@ -918,6 +921,28 @@ export function createAkiraboxService(options: AkiraboxServiceOptions = {}) {
         filename: job.filename,
         error: job.error,
       }
+    }
+
+    if (body.action === 'akirabox_cancel') {
+      // O motor pausou ou cancelou: encerra o download do navegador e libera a janela compartilhada,
+      // senão o job seguiria gravando no disco e travaria os outros itens do AkiraBox.
+      const destPath = typeof body.destPath === 'string' ? body.destPath : ''
+      const job = [...jobs.values()].find((candidate) => candidate.destPath === destPath)
+      if (job) {
+        logMain('akirabox', 'akirabox_cancel recebido', { jobId: job.id, destPath })
+        clearJobTimers(job)
+        if (pendingDownloadJobId === job.id) {
+          pendingDownloadJobId = null
+        }
+        job.startReject?.(new Error('Cancelado pelo usuário.'))
+        job.startResolve = undefined
+        job.startReject = undefined
+        job.status = 'cancelled'
+        job.item?.cancel()
+        jobs.delete(job.id)
+        refreshHelperThrottling()
+      }
+      return { cancelled: Boolean(job) }
     }
 
     throw new Error('Ação do proxy AkiraBox não suportada.')

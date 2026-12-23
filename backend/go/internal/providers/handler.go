@@ -164,6 +164,10 @@ func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		info, err = sites.MegaProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	case "Terabox":
 		info, err = sites.TeraboxProvider{}.FileInfo(r.Context(), rawURL)
+	case "AkiraBox":
+		info, err = sites.AkiraboxProvider{}.FileInfo(r.Context(), rawURL)
+	case "Katfile":
+		info, err = sites.KatfileProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	case "Send.now":
 		info, err = sites.SendNowProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	case "1Fichier":

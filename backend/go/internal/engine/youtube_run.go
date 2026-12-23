@@ -33,7 +33,7 @@ func (s *Service) transferYouTube(ctx context.Context, snapshot Item) (uint64, e
 	if options.TempDir != "" {
 		_ = os.RemoveAll(options.TempDir)
 	}
-	s.settleYouTubeSize(snapshot.ID, size)
+	s.settleSize(snapshot.ID, size)
 	return size, nil
 }
 
@@ -154,19 +154,6 @@ func youtubeSameChild(childURL, key string) bool {
 	}
 	format := sites.YouTubeFragment(key, "ytdlp_format")
 	return format != "" && format == sites.YouTubeFragment(childURL, "ytdlp_format")
-}
-
-// settleYouTubeSize grava o tamanho real do que foi baixado (o tamanho do item era uma estimativa
-// pelo formato) e põe a barra em 100%.
-func (s *Service) settleYouTubeSize(id string, size uint64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	current := s.items[id]
-	if current == nil || size == 0 {
-		return
-	}
-	current.Size = size
-	current.BytesDownloaded = size
 }
 
 // ptrOr devolve o valor apontado ou zero.

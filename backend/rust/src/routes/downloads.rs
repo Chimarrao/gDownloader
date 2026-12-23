@@ -58,12 +58,9 @@ async fn attempt_reconnect_via_go(
         .unwrap_or(false))
 }
 
-async fn cancel_provider_sidecar_download(provider: &str, url: &str, dest_path: &str) {
-    let _ = url;
-    if provider == "Katfile" {
-        let _ = crate::providers::katfile::KatfileProvider::cancel(dest_path).await;
-    }
-}
+/// O Katfile saiu do Rust (o motor Go conduz o helper e o cancela sozinho): não há mais sidecar
+/// de provider para avisar daqui.
+async fn cancel_provider_sidecar_download(_provider: &str, _url: &str, _dest_path: &str) {}
 
 #[derive(Debug, Deserialize)]
 pub struct PriorityRequest {
@@ -3404,7 +3401,7 @@ async fn rotate_download_tor_route(
 async fn refresh_download_tor_exit(state: AppState, id: String, route: DownloadNetworkRoute) {
     let result = tokio::time::timeout(std::time::Duration::from_secs(15), async {
         // O helper HTTP é o mesmo para qualquer provider que implemente ProviderDefaults.
-        let client = <crate::providers::katfile::KatfileProvider as crate::providers::ProviderDefaults>::http_client_with_proxy(
+        let client = <crate::providers::GenericHttp as crate::providers::ProviderDefaults>::http_client_with_proxy(
             &route.mode,
             &route.proxy_host,
             route.proxy_port,

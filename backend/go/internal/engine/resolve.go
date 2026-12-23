@@ -37,6 +37,8 @@ type downloadPlan struct {
 	fixedName bool
 	// meta é o que a lista mostra além do nome: miniatura, canal e duração.
 	meta itemMeta
+	// job, quando preenchido, entrega o download inteiro ao helper do Electron (AkiraBox, Katfile).
+	job *helperJobPlan
 	// acquire, quando preenchido, entrega a URL e os cabeçalhos do arquivo único só na hora de
 	// baixar (TeraBox: salva na conta e pede o endereço). O plano do Add não o chama: preparar
 	// tem efeito na conta do usuário.
@@ -126,6 +128,12 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 	}
 	if (sites.YouTubeProvider{}).Matches(rawURL) {
 		return s.planYouTube(rawURL)
+	}
+	if akirabox := (sites.AkiraboxProvider{}); akirabox.Matches(rawURL) {
+		return s.planAkirabox(ctx, akirabox, rawURL)
+	}
+	if katfile := (sites.KatfileProvider{}); katfile.Matches(rawURL) {
+		return s.planKatfile(ctx, katfile, rawURL)
 	}
 	if sendnow := (sites.SendNowProvider{}); sendnow.Matches(rawURL) {
 		return s.planSendNow(ctx, sendnow, rawURL)

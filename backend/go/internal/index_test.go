@@ -169,7 +169,7 @@ func TestFileInfoEscolheOBackendPeloHost(t *testing.T) {
 		wantRust   bool
 		wantStatus int
 	}{
-		{"host que o Go não completa vai ao Rust", "/file-info?url=https://katfile.com/abcd1234efgh", 200, `{"go":1}`, true, 200},
+		{"host que o Go não completa vai ao Rust", "/file-info?url=https://brupload.net/abcd1234efgh", 200, `{"go":1}`, true, 200},
 		{"host do Go fica no Go", "/file-info?url=https://pixeldrain.com/u/a", 200, `{"go":1}`, false, 200},
 		{"link direto de host desconhecido vai ao Go (o Rust não conhece mais)", "/file-info?url=https://dl.jubaget.com/download/5fb7/filme.mkv", 200, `{"go":1}`, false, 200},
 		{"link direto http sem tls também vai ao Go", "/file-info?url=http://servidor.exemplo.com/arquivo.zip", 200, `{"go":1}`, false, 200},

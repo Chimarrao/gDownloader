@@ -140,6 +140,9 @@ func (s *Service) transferItem(ctx context.Context, client *http.Client, snapsho
 			snapshot.ParallelParts = 1
 			removeHTMLPartial(snapshot.DestPath)
 		}
+		if planned.job != nil {
+			return s.transferHelperJob(ctx, snapshot, planned.job)
+		}
 		if planned.acquire != nil {
 			// Um fluxo só: o TeraBox limita a banda por conta, e mais conexões não aceleram.
 			snapshot.ParallelParts = 1

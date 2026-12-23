@@ -150,8 +150,6 @@ pub fn update_global_proxy(mode: String, host: String, port: u16, username: Opti
 // Declara os sub-módulos de cada provedor de download
 // Em PHP seria algo como: require_once 'providers/MegaProvider.php';
 pub mod brupload;
-pub mod akirabox;
-pub mod katfile;
 
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -381,6 +379,12 @@ pub fn provider_descriptor_from_name(name: &str) -> ProviderDescriptor {
             account_state: None,
         })
 }
+
+/// Cliente HTTP genérico: dá o `ProviderDefaults` (proxy, User-Agent) a quem precisa de um cliente
+/// sem ser um provider (a checagem do circuito Tor, por exemplo).
+pub struct GenericHttp;
+
+impl ProviderDefaults for GenericHttp {}
 
 pub trait ProviderDefaults {
     fn safe_filename(name: &str, fallback: &str) -> String
@@ -1072,12 +1076,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     // O primeiro que reconhecer a URL vence — sem overlap entre eles
     if brupload::BruploadProvider::matches(url) {
         return Some(Box::new(brupload::BruploadProvider));
-    }
-    if akirabox::AkiraboxProvider::matches(url) {
-        return Some(Box::new(akirabox::AkiraboxProvider));
-    }
-    if katfile::KatfileProvider::matches(url) {
-        return Some(Box::new(katfile::KatfileProvider));
     }
     // URL não reconhecida por nenhum provider suportado
     None
