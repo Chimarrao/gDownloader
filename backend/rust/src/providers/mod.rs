@@ -154,7 +154,6 @@ pub mod fichier;
 pub mod rapidgator;
 pub mod brupload;
 pub mod brfiles;
-pub mod moondl;
 pub mod akirabox;
 pub mod katfile;
 pub mod mega;
@@ -1095,9 +1094,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if brfiles::BrfilesProvider::matches(url) {
         return Some(Box::new(brfiles::BrfilesProvider));
-    }
-    if moondl::MoonDLProvider::matches(url) {
-        return Some(Box::new(moondl::MoonDLProvider));
     }
     if akirabox::AkiraboxProvider::matches(url) {
         return Some(Box::new(akirabox::AkiraboxProvider));

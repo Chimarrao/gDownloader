@@ -1,108 +1,107 @@
 package sites
 
 import (
+	"context"
 	"fmt"
-	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
+
+	"gdownloader-go/internal/models"
 )
 
-// Portado de backend/src/providers/moondl.rs
-
-// MoonDLProvider é o tipo de dados de providers usado por moondl.go.
+// MoonDLProvider baixa do MoonDL (moondl.com/<código>), um site no estilo XFileSharing: a página
+// do arquivo tem um formulário (op=download1), depois uma contagem regressiva e um captcha
+// (op=download2) que termina num redirecionamento para o arquivo.
 type MoonDLProvider struct{}
 
-// Matches diz se a URL pertence a este provider, validando host e formato do caminho.
+// Padrões de leitura da página (compilados uma vez).
+var (
+	moondlTitle      = regexp.MustCompile(`(?is)<title>\s*Download\s+(.+?)\s*-\s*MoonDL\s*</title>`)
+	moondlSizeLabel  = regexp.MustCompile(`(?is)File size[^0-9]{0,40}([0-9]+(?:[.,][0-9]+)?\s*(?:KB|MB|GB|TB))`)
+	moondlSizeParens = regexp.MustCompile(`(?is)\(([0-9]+(?:[.,][0-9]+)?\s*(?:KB|MB|GB|TB))\)`)
+	moondlErrorBox   = regexp.MustCompile(`(?is)<div class="err">\s*(.*?)\s*</div>`)
+	moondlSitekey    = regexp.MustCompile(`g-recaptcha[^>]+data-sitekey=["']([^"']+)["']`)
+	moondlWaitClass  = regexp.MustCompile(`class=["']seconds["'][^>]*>\s*(\d+)\s*<`)
+	moondlWaitVars   = []*regexp.Regexp{
+		regexp.MustCompile(`var\s+countdown\s*=\s*(\d+)`),
+		regexp.MustCompile(`var\s+seconds\s*=\s*(\d+)`),
+		regexp.MustCompile(`estimated_time\s*=\s*(\d+)`),
+	}
+	moondlDirectLink = []*regexp.Regexp{
+		regexp.MustCompile(`(?is)href=["'](https?://[^"']+)["'][^>]*id=["']downloadbtn`),
+		regexp.MustCompile(`(?is)href=["'](https?://[^"']+)["'][^>]*class=["'][^"']*downloadbtn`),
+		regexp.MustCompile(`(?is)window\.location\s*=\s*["'](https?://[^"']+)["']`),
+		regexp.MustCompile(`(?is)document\.location\s*=\s*["'](https?://[^"']+)["']`),
+	}
+)
+
+// moondlMaxWait é a maior contagem que vale esperar dentro do download; acima disso o motor
+// reagenda a tentativa (RATE_LIMIT) em vez de ficar parado.
+const moondlMaxWait = 300
+
+// Matches aceita moondl.com/<código> (8 ou mais letras e números).
 func (p MoonDLProvider) Matches(rawURL string) bool {
+	return p.FileCode(rawURL) != ""
+}
+
+// FileCode é o código do arquivo no link, ou "" se o link não tem um.
+func (p MoonDLProvider) FileCode(rawURL string) string {
 	if !HostMatches(rawURL, []string{"moondl.com", "www.moondl.com"}) {
-		return false
+		return ""
 	}
-	segs := PathSegments(rawURL)
-	if len(segs) == 0 {
-		return false
+	segments := PathSegments(rawURL)
+	if len(segments) == 0 || len(segments[0]) < 8 {
+		return ""
 	}
-	return moondlLooksLikeCode(segs[0])
-}
-
-// moondlLooksLikeCode (11 linhas) implementa moondlLooksLikeCode (11 linhas) no pacote providers, conforme o contrato de moondl.go.
-func moondlLooksLikeCode(value string) bool {
-	if len(value) < 8 {
-		return false
-	}
-	for _, ch := range value {
-		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) {
-			return false
+	for _, ch := range segments[0] {
+		if (ch < 'a' || ch > 'z') && (ch < 'A' || ch > 'Z') && (ch < '0' || ch > '9') {
+			return ""
 		}
 	}
-	return true
+	return segments[0]
 }
 
-// FileCode implementa fileCode no pacote providers, conforme o contrato de moondl.go.
-func (p MoonDLProvider) FileCode(rawURL string) *string {
-	segs := PathSegments(rawURL)
-	if len(segs) > 0 && moondlLooksLikeCode(segs[0]) {
-		v := segs[0]
-		return &v
+// FileInfo lê a página do arquivo: nome e tamanho. Arquivo apagado é falha definitiva.
+func (p MoonDLProvider) FileInfo(ctx context.Context, client *http.Client, rawURL, apiBase string) (models.FileInfo, error) {
+	if client == nil {
+		client = flowClient(true)
 	}
-	return nil
+	html, err := getPage(ctx, client, rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_MOONDL_API", "")), "")
+	if err != nil {
+		return models.FileInfo{}, err
+	}
+	if moondlRemoved(html) {
+		return models.FileInfo{}, errRemoved("MoonDL")
+	}
+	return models.FileInfo{Filename: safeDiskName(moondlFilename(html), "arquivo_moondl"), Size: moondlSize(html)}, nil
 }
 
-func moondlDecodeHTML(value string) string {
-	replacer := strings.NewReplacer("&gt;", ">", "&lt;", "<", "&amp;", "&", "&quot;", "\"", "&#039;", "'", "&#133;", "...")
-	return strings.TrimSpace(replacer.Replace(value))
+// moondlRemoved reconhece a página de arquivo apagado.
+func moondlRemoved(html string) bool {
+	lower := strings.ToLower(html)
+	return strings.Contains(lower, "file was deleted") || strings.Contains(lower, "file not found") || strings.Contains(lower, "404 not found")
 }
 
-// moondlParseHiddenInputs (11 linhas) implementa moondlParseHiddenInputs (11 linhas) no pacote providers, conforme o contrato de moondl.go.
-func moondlParseHiddenInputs(html string) [][2]string {
-	re := regexp.MustCompile(`(?is)<input[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["'][^>]*>`)
-	if re == nil {
-		return nil
+// moondlFilename lê o nome do arquivo: o campo fname do formulário, ou o título da página.
+func moondlFilename(html string) string {
+	if name, ok := hiddenInput(html, "fname"); ok && name != "" {
+		return name
 	}
-	var out [][2]string
-	for _, m := range re.FindAllStringSubmatch(html, -1) {
-		out = append(out, [2]string{strings.TrimSpace(m[1]), moondlDecodeHTML(strings.TrimSpace(m[2]))})
+	if title, ok := firstMatch(html, moondlTitle); ok {
+		return decodeEntities(title)
 	}
-	return out
+	return ""
 }
 
-// moondlHiddenInput (9 linhas) implementa moondlHiddenInput (9 linhas) no pacote providers, conforme o contrato de moondl.go.
-func moondlHiddenInput(html, name string) *string {
-	for _, kv := range moondlParseHiddenInputs(html) {
-		if kv[0] == name {
-			v := kv[1]
-			return &v
-		}
-	}
-	return nil
-}
-
-// ExtractFilename lê o nome do arquivo no HTML.
-func (p MoonDLProvider) ExtractFilename(html string) *string {
-	if v := moondlHiddenInput(html, "fname"); v != nil && strings.TrimSpace(*v) != "" {
-		return v
-	}
-	re := regexp.MustCompile(`(?is)<title>\s*Download\s+(.+?)\s*-\s*MoonDL\s*</title>`)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		title := moondlDecodeHTML(m[1])
-		if title != "" {
-			return &title
-		}
-	}
-	return nil
-}
-
-// ExtractSize lê o tamanho do arquivo no HTML.
-func (p MoonDLProvider) ExtractSize(html string) uint64 {
-	patterns := []string{
-		`(?is)File size[^0-9]{0,40}([0-9]+(?:[.,][0-9]+)?\s*(?:KB|MB|GB|TB))`,
-		`(?is)\(([0-9]+(?:[.,][0-9]+)?\s*(?:KB|MB|GB|TB))\)`,
-	}
-	for _, pat := range patterns {
-		re := regexp.MustCompile(pat)
-		if m := re.FindStringSubmatch(html); len(m) > 1 {
-			size := ParseHumanSize(moondlDecodeHTML(m[1]))
-			if size > 0 {
+// moondlSize lê o tamanho ("File size: 1.2 GB" ou "(1.2 GB)"); zero se não achar.
+func moondlSize(html string) uint64 {
+	for _, pattern := range []*regexp.Regexp{moondlSizeLabel, moondlSizeParens} {
+		if text, ok := firstMatch(html, pattern); ok {
+			if size := ParseHumanSize(decodeEntities(text)); size > 0 {
 				return size
 			}
 		}
@@ -110,173 +109,161 @@ func (p MoonDLProvider) ExtractSize(html string) uint64 {
 	return 0
 }
 
-// ExtractError lê a mensagem de erro que o site devolveu.
-func (p MoonDLProvider) ExtractError(html string) *string {
-	re := regexp.MustCompile(`(?is)<div class="err">\s*(.*?)\s*</div>`)
-	m := re.FindStringSubmatch(html)
-	if len(m) < 2 {
-		return nil
+// moondlError lê a mensagem da caixa de erro da página, sem marcas HTML.
+func moondlError(html string) string {
+	if raw, ok := firstMatch(html, moondlErrorBox); ok {
+		return plainText(raw)
 	}
-	raw := m[1]
-	brRe := regexp.MustCompile(`(?is)<br\s*/?>`)
-	cleaned := brRe.ReplaceAllString(raw, " ")
-	tagRe := regexp.MustCompile(`(?is)<[^>]+>`)
-	text := tagRe.ReplaceAllString(cleaned, "")
-	msg := moondlDecodeHTML(text)
-	if msg == "" {
-		return nil
-	}
-	return &msg
+	return ""
 }
 
-// IsPremiumRequiredMessage informa se a condição descrita no nome é verdadeira.
-func (p MoonDLProvider) IsPremiumRequiredMessage(msg string) bool {
-	lower := strings.ToLower(msg)
-	return strings.Contains(lower, "upgrade your account") || strings.Contains(lower, "premium") || strings.Contains(lower, "1000 mb only") || strings.Contains(lower, "download files up to 1000 mb only")
-}
-
-// ExtractWaitSeconds lê o tempo de espera pedido pelo site.
-func (p MoonDLProvider) ExtractWaitSeconds(html string) *uint64 {
-	patterns := []string{
-		`class=["']seconds["'][^>]*>\s*(\d+)\s*<`,
-		`var\s+countdown\s*=\s*(\d+)`,
-		`var\s+seconds\s*=\s*(\d+)`,
-		`estimated_time\s*=\s*(\d+)`,
-	}
-	for _, pat := range patterns {
-		re := regexp.MustCompile(pat)
-		if m := re.FindStringSubmatch(html); len(m) > 1 {
-			var v uint64
-			fmt.Sscanf(m[1], "%d", &v)
-			return &v
+// moondlPremium reconhece o erro de quem só a conta paga baixa (arquivo grande, upgrade).
+func moondlPremium(message string) bool {
+	lower := strings.ToLower(message)
+	for _, marker := range []string{"upgrade your account", "premium", "1000 mb only"} {
+		if strings.Contains(lower, marker) {
+			return true
 		}
+	}
+	return false
+}
+
+// moondlWait lê a contagem regressiva da página, em segundos (0 e false se não há).
+func moondlWait(html string) (uint64, bool) {
+	if text, ok := firstMatch(html, append([]*regexp.Regexp{moondlWaitClass}, moondlWaitVars...)...); ok {
+		seconds, _ := strconv.ParseUint(text, 10, 64)
+		return seconds, true
 	}
 	if strings.Contains(html, "countdown('#countdown .seconds')") {
-		v := uint64(60)
-		return &v
+		return 60, true
 	}
-	return nil
+	return 0, false
 }
 
-// DetectRecaptchaSitekey implementa detectRecaptchaSitekey no pacote providers, conforme o contrato de moondl.go.
-func (p MoonDLProvider) DetectRecaptchaSitekey(html string) *string {
-	re := regexp.MustCompile(`g-recaptcha[^>]+data-sitekey=["']([^"']+)["']`)
-	if m := re.FindStringSubmatch(html); len(m) > 1 {
-		return &m[1]
+// Resolve percorre as duas etapas do formulário e devolve o endereço final do arquivo, com os
+// cookies da sessão. O motor chama isto a cada tentativa. Devolve RATE_LIMIT (contagem longa ou
+// limite do modo gratuito), PREMIUM_REQUIRED, REMOVED ou CAPTCHA_REQUIRED conforme a página; o
+// token do captcha resolvido vem no fragmento do link (#captcha_token=...).
+func (p MoonDLProvider) Resolve(ctx context.Context, rawURL, apiBase string) (Resolved, error) {
+	code := p.FileCode(rawURL)
+	if code == "" {
+		return Resolved{}, fmt.Errorf("URL do MoonDL inválida")
 	}
-	return nil
-}
-
-// ExtractDirectDownloadURL extrai direct download u r l do conteúdo do site.
-func (p MoonDLProvider) ExtractDirectDownloadURL(html string) *string {
-	patterns := []string{
-		`(?is)href=["'](https?://[^"']+)["'][^>]*id=["']downloadbtn`,
-		`(?is)href=["'](https?://[^"']+)["'][^>]*class=["'][^"']*downloadbtn`,
-		`(?is)window\.location\s*=\s*["'](https?://[^"']+)["']`,
-		`(?is)document\.location\s*=\s*["'](https?://[^"']+)["']`,
-	}
-	for _, pat := range patterns {
-		re := regexp.MustCompile(pat)
-		if m := re.FindStringSubmatch(html); len(m) > 1 {
-			return &m[1]
-		}
-	}
-	return nil
-}
-
-// ExtractCaptchaToken lê o token de captcha já presente na URL.
-func (p MoonDLProvider) ExtractCaptchaToken(rawURL string) *string {
-	u := ParseURL(rawURL)
-	frag := ""
-	if u != nil {
-		frag = u.Fragment
-	}
-	if frag == "" {
-		if idx := strings.Index(rawURL, "#"); idx >= 0 {
-			frag = rawURL[idx+1:]
-		}
-	}
-	for _, part := range strings.Split(frag, "&") {
-		if strings.HasPrefix(part, "captcha_token=") {
-			v := part[len("captcha_token="):]
-			return &v
-		}
-	}
-	return nil
-}
-
-// BuildDownload1Payload monta download1 payload a partir dos dados recebidos.
-func (p MoonDLProvider) BuildDownload1Payload(html, code, referer string) map[string]string {
-	payload := map[string]string{
-		"op":          "download1",
-		"id":          code,
-		"referer":     referer,
-		"method_free": "1",
-	}
-	if v := moondlHiddenInput(html, "usr_login"); v != nil && *v != "" {
-		payload["usr_login"] = *v
-	}
-	if v := moondlHiddenInput(html, "fname"); v != nil && *v != "" {
-		payload["fname"] = *v
-	} else {
-		payload["fname"] = "arquivo_moondl"
-	}
-	return payload
-}
-
-// BuildDownload2Payload monta download2 payload a partir dos dados recebidos.
-func (p MoonDLProvider) BuildDownload2Payload(html, referer string, captchaToken *string) map[string]string {
-	payload := map[string]string{}
-	for _, kv := range moondlParseHiddenInputs(html) {
-		switch kv[0] {
-		case "op", "id", "rand", "referer", "method_free", "method_premium", "usr_login", "fname":
-			payload[kv[0]] = kv[1]
-		}
-	}
-	if _, ok := payload["referer"]; !ok {
-		payload["referer"] = referer
-	}
-	if captchaToken != nil {
-		payload["g-recaptcha-response"] = *captchaToken
-		payload["h-captcha-response"] = *captchaToken
-	}
-	return payload
-}
-
-// IsBinaryDownloadResponse informa se a condição descrita no nome é verdadeira.
-func (p MoonDLProvider) IsBinaryDownloadResponse(resp *http.Response) bool {
-	if resp.Header.Get("Content-Disposition") != "" {
-		return true
-	}
-	ct := strings.ToLower(resp.Header.Get("Content-Type"))
-	if ct == "" {
-		return false
-	}
-	return !strings.HasPrefix(ct, "text/html") && !strings.HasPrefix(ct, "text/plain") && !strings.HasPrefix(ct, "application/json")
-}
-
-// IsRemovedPage informa se a condição descrita no nome é verdadeira.
-func (p MoonDLProvider) IsRemovedPage(html string) bool {
-	lower := strings.ToLower(html)
-	return strings.Contains(lower, "file was deleted") || strings.Contains(lower, "file not found") || strings.Contains(lower, "404 not found")
-}
-
-// FetchFileInfo busca file info no servidor remoto.
-func (p MoonDLProvider) FetchFileInfo(client *http.Client, rawURL string) (string, uint64, error) {
-	resp, err := client.Get(rawURL)
+	page := rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_MOONDL_API", ""))
+	token := captchaTokenFromURL(rawURL)
+	client := flowClient(true)
+	initial, err := getPage(ctx, client, page, "")
 	if err != nil {
-		return "", 0, err
+		return Resolved{}, err
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
-	html := string(body)
-	if p.IsRemovedPage(html) {
-		return "", 0, fmt.Errorf("REMOVED:MoonDL:Arquivo não localizado no MoonDL")
+	if moondlRemoved(initial) {
+		return Resolved{}, errRemoved("MoonDL")
 	}
-	filename := "arquivo_moondl"
-	if v := p.ExtractFilename(html); v != nil {
-		filename = *v
+	step1, err := p.download1(ctx, client, page, code, initial)
+	if err != nil {
+		return Resolved{}, err
 	}
-	size := p.ExtractSize(html)
-	return SanitizeFilename(filename, "arquivo_moondl"), size, nil
+	if err := moondlStep1Verdict(ctx, step1, page, token); err != nil {
+		return Resolved{}, err
+	}
+	return p.download2(ctx, page, step1, token, client)
+}
+
+// download1 envia o primeiro formulário (escolha do modo gratuito) e devolve a página seguinte.
+func (p MoonDLProvider) download1(ctx context.Context, client *http.Client, page, code, html string) (string, error) {
+	form := url.Values{"op": {"download1"}, "id": {code}, "referer": {page}, "method_free": {"1"}}
+	if login, ok := hiddenInput(html, "usr_login"); ok && login != "" {
+		form.Set("usr_login", login)
+	}
+	name, ok := hiddenInput(html, "fname")
+	if !ok || name == "" {
+		name = "arquivo_moondl"
+	}
+	form.Set("fname", name)
+	response, err := postForm(ctx, client, page, page, form)
+	if err != nil {
+		return "", err
+	}
+	if response.StatusCode >= 400 {
+		response.Body.Close()
+		return "", fmt.Errorf("MoonDL HTTP %d", response.StatusCode)
+	}
+	return pageText(response), nil
+}
+
+// moondlStep1Verdict lê a página do primeiro passo: erro de conta paga ou de limite, contagem
+// regressiva (espera) e captcha pendente.
+func moondlStep1Verdict(ctx context.Context, html, page, token string) error {
+	if message := moondlError(html); message != "" {
+		lower := strings.ToLower(message)
+		if moondlPremium(message) {
+			return errPremium("MoonDL", message)
+		}
+		if strings.Contains(lower, "wait") || strings.Contains(lower, "limit") {
+			return errRateLimit(3600, message)
+		}
+	}
+	if wait, ok := moondlWait(html); ok {
+		if wait > moondlMaxWait {
+			return errRateLimit(wait, "MoonDL ainda está contando o tempo do modo gratuito")
+		}
+		if err := sleepContext(ctx, time.Duration(wait+1)*time.Second); err != nil {
+			return err
+		}
+	}
+	if sitekey, ok := firstMatch(html, moondlSitekey); ok && token == "" {
+		return errCaptcha("recaptcha2", sitekey, page)
+	}
+	return nil
+}
+
+// download2 envia o segundo formulário (com o token do captcha) e lê o redirecionamento para o arquivo.
+func (p MoonDLProvider) download2(ctx context.Context, page, html, token string, client *http.Client) (Resolved, error) {
+	form := url.Values{}
+	for _, field := range hiddenInputs(html) {
+		switch field.Name {
+		case "op", "id", "rand", "referer", "method_free", "method_premium", "usr_login", "fname":
+			form.Set(field.Name, field.Value)
+		}
+	}
+	if form.Get("referer") == "" {
+		form.Set("referer", page)
+	}
+	if token != "" {
+		form.Set("g-recaptcha-response", token)
+		form.Set("h-captcha-response", token)
+	}
+	noFollow := *client
+	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := postForm(ctx, &noFollow, page, page, form)
+	if err != nil {
+		return Resolved{}, err
+	}
+	if target, ok := redirectTarget(response); ok {
+		response.Body.Close()
+		return Resolved{URL: target, Header: finalHeader(client, target, page)}, nil
+	}
+	if response.StatusCode >= 400 {
+		response.Body.Close()
+		return Resolved{}, fmt.Errorf("MoonDL HTTP %d", response.StatusCode)
+	}
+	return moondlStep2Page(pageText(response), page, client)
+}
+
+// moondlStep2Page lê a página que o segundo formulário devolveu em vez do redirecionamento: erro,
+// espera, captcha ou o link direto do arquivo.
+func moondlStep2Page(html, page string, client *http.Client) (Resolved, error) {
+	if message := moondlError(html); message != "" && moondlPremium(message) {
+		return Resolved{}, errPremium("MoonDL", message)
+	}
+	if wait, ok := moondlWait(html); ok {
+		return Resolved{}, errRateLimit(wait, "MoonDL ainda não liberou o download gratuito")
+	}
+	if sitekey, ok := firstMatch(html, moondlSitekey); ok {
+		return Resolved{}, errCaptcha("recaptcha2", sitekey, page)
+	}
+	if direct, ok := firstMatch(html, moondlDirectLink...); ok {
+		return Resolved{URL: direct, Header: finalHeader(client, direct, page)}, nil
+	}
+	return Resolved{}, fmt.Errorf("MoonDL não expôs um link final de download")
 }

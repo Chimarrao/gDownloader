@@ -127,6 +127,9 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 	if (sites.YouTubeProvider{}).Matches(rawURL) {
 		return s.planYouTube(rawURL)
 	}
+	if moondl := (sites.MoonDLProvider{}); moondl.Matches(rawURL) {
+		return s.planMoonDL(ctx, moondl, rawURL)
+	}
 	if drime := (sites.DrimeProvider{}); drime.Matches(rawURL) {
 		return s.planDrime(ctx, drime, rawURL)
 	}
