@@ -9,7 +9,8 @@
 // forma https://<hosts[0]><path>. Esse link final aceita Range requests (206).
 //
 // Arquivos: client.go (link, publinkData, listagem e resolução da URL de
-// download); job.go (estado dos jobs e StartDownload); download.go
-// (runDownload, retomada por Range e gravação); handler.go (rotas HTTP
-// /pcloud/* no mux compartilhado dos motores de nuvem).
+// download); resolve.go (a mesma lista para a fila principal, com o link
+// temporário pedido na hora de gravar); job.go (estado dos jobs e
+// StartDownload); download.go (runDownload do sidecar, que grava sozinho);
+// handler.go (rotas HTTP /pcloud/* no mux compartilhado dos motores de nuvem).
 package pcloudengine

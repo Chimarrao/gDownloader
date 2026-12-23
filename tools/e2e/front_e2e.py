@@ -110,6 +110,7 @@ class Stack:
             "GDL_MEDIAFIRE_API": ORIGIN,
             "GDL_GDRIVE_API": ORIGIN,
             "GDL_ONEDRIVE_API": ORIGIN,
+            "GDL_PCLOUD_API": ORIGIN,
         })
 
     def stop_go(self):
@@ -283,6 +284,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         global rate_hits, captcha_hits
         path = self._path()
+        if pcloud_dispatch(self):
+            return
         if onedrive_dispatch(self):
             return
         gdrive = gdrive_body(self.path)
@@ -411,6 +414,55 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     time.sleep(0.008)
         except (BrokenPipeError, ConnectionResetError):
             return
+
+
+def pcloud_dispatch(handler):
+    """Pasta pública falsa. O Go só chega aqui com GDL_PCLOUD_API."""
+    path = urllib.parse.unquote(handler._path())
+    if path == "/publink/show":
+        code = urllib.parse.parse_qs(urllib.parse.urlparse(handler.path).query).get("code", [""])[0]
+        if code != "e2e":
+            return False
+        html = (
+            '<html><script>var publinkData = {"result":0,"metadata":{"name":"PCloudAlbum",'
+            '"isfolder":true,"contents":[{"name":"c.bin","isfolder":false,"fileid":1,"size":4},'
+            '{"name":"extra","isfolder":true,"contents":[{"name":"d.bin","isfolder":false,'
+            '"fileid":2,"size":4}]}]}};</script></html>'
+        )
+        body = html.encode()
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/html")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+        return True
+    if path == "/getpublinkdownload":
+        file_id = urllib.parse.parse_qs(urllib.parse.urlparse(handler.path).query).get("fileid", [""])[0]
+        host = ORIGIN.split("://", 1)[1]
+        body = json.dumps({"result": 0, "hosts": [host], "path": "/pcloud-bytes/" + file_id}).encode()
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+        return True
+    if path == "/pcloud-bytes/1":
+        body = b"cccc"
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/octet-stream")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+        return True
+    if path == "/pcloud-bytes/2":
+        body = b"dddd"
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/octet-stream")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+        return True
+    return False
 
 
 ONEDRIVE_ROOT = "/personal/e2e/Documents/Album"
@@ -817,6 +869,15 @@ def scenario_main():
               s == 200 and isinstance(info, dict) and info.get("isFolder") is True and info.get("name") == "Album"
               and paths == {"a.bin", "extra/b.bin"},
               (s, info))
+        pc_dir = urllib.parse.quote("https://u.pcloud.link/publink/show?code=e2e", safe="")
+        s, info = jget(front, "/file-info?url=" + pc_dir)
+        children = info.get("children") if isinstance(info, dict) else None
+        paths = {c.get("path") for c in children} if isinstance(children, list) else set()
+        check("file-info do pCloud (pasta) vem do Go com subpasta",
+              s == 200 and isinstance(info, dict) and info.get("isFolder") is True and info.get("name") == "PCloudAlbum"
+              and paths == {"c.bin", "extra/d.bin"}
+              and any(c.get("sourceUrl") == "1" for c in (children or [])),
+              (s, info))
 
         if ENGINE:
             print("== download ponta a ponta pela fila, WebSocket aberto")
@@ -918,6 +979,19 @@ setTimeout(() => process.exit(0), 25000);
                 check("pasta do OneDrive baixa arquivo e subpasta",
                       od_status == "complete" and created.get("provider") == "OneDrive" and files_ok,
                       (s, od_status, created.get("provider"), files_ok, b[:240]))
+            if "pCloud" in ENGINE.split(","):
+                s, b, _ = req(front, "POST", "/downloads", {
+                    "url": "https://u.pcloud.link/publink/show?code=e2e", "dest_dir": dest,
+                })
+                created = json.loads(b) if s in (200, 201) else {}
+                pc_id = created.get("id")
+                pc_item = wait_status(front, pc_id, ("complete", "error")) if pc_id else None
+                pc_status = pc_item.get("status") if pc_item else None
+                folder = os.path.join(dest, "PCloudAlbum")
+                files_ok = os.path.isfile(os.path.join(folder, "c.bin")) and os.path.isfile(os.path.join(folder, "extra", "d.bin"))
+                check("pasta do pCloud baixa arquivo e subpasta",
+                      pc_status == "complete" and created.get("provider") == "pCloud" and files_ok,
+                      (s, pc_status, created.get("provider"), files_ok, b[:240]))
         else:
             print("== motor desligado: o Rust não reconhece mais Direct HTTP (fica com o motor Go)")
             s, _, _ = req(front, "POST", "/downloads", {"url": ORIGIN + "/video.bin", "dest_dir": dest, "filename": "video.bin"})

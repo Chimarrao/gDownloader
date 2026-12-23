@@ -158,6 +158,8 @@ func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		info, err = fetchGDriveInfo(rawURL)
 	case "OneDrive":
 		info, err = sites.SharePointProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+	case "pCloud":
+		info, err = sites.PCloudFileInfo(r.Context(), rawURL)
 	default:
 		info, err = fetchDirectHTTPInfo(rawURL)
 	}

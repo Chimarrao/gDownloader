@@ -161,8 +161,6 @@ pub mod archive;
 pub mod katfile;
 pub mod mega;
 
-pub mod pcloud;
-
 pub mod terabox;
 pub mod transferit;
 pub mod sendnow;
@@ -1107,9 +1105,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if youtube::YouTubeProvider::matches(url) {
         return Some(Box::new(youtube::YouTubeProvider));
-    }
-    if pcloud::PCloudProvider::matches(url) {
-        return Some(Box::new(pcloud::PCloudProvider));
     }
     if rapidgator::RapidgatorProvider::matches(url) {
         return Some(Box::new(rapidgator::RapidgatorProvider));

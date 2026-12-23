@@ -9,6 +9,7 @@ import (
 
 	"gdownloader-go/internal/providers/sites"
 	"gdownloader-go/internal/providers/sites/engines/onedriveengine"
+	"gdownloader-go/internal/providers/sites/engines/pcloudengine"
 )
 
 // downloadPlan é o que a fila precisa antes de gravar o item.
@@ -64,6 +65,9 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 	onedrive := sites.SharePointProvider{}
 	if onedrive.Matches(rawURL) {
 		return s.planOneDrive(ctx, onedrive, rawURL)
+	}
+	if pcloudengine.Matches(rawURL) {
+		return s.planPCloud(ctx, rawURL)
 	}
 	gofile := sites.GofileProvider{}
 	if gofile.Matches(rawURL) {
@@ -259,6 +263,8 @@ func providerSlug(provider string) string {
 		return "gdrive"
 	case "OneDrive":
 		return "onedrive"
+	case "pCloud":
+		return "pcloud"
 	case "Direct HTTP", "HTTP":
 		return "direct_http"
 	default:
