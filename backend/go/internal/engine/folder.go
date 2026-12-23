@@ -34,6 +34,9 @@ func applySelection(planned downloadPlan, req AddRequest) (downloadPlan, error) 
 	if planned.provider == "Mega" && planned.folder {
 		return shapeMega(planned, req)
 	}
+	if planned.provider == "Terabox" && planned.folder {
+		return shapeTerabox(planned, req)
+	}
 	if !planned.folder {
 		if len(req.SelectedChildren) > 0 {
 			planned.identity = identityWith(planned.provider, req.URL, false, req.SelectedChildren)
@@ -113,6 +116,16 @@ func (s *Service) transferItem(ctx context.Context, client *http.Client, snapsho
 			snapshot.ParallelParts = 1
 			removeHTMLPartial(snapshot.DestPath)
 		}
+		if planned.acquire != nil {
+			// Um fluxo só: o TeraBox limita a banda por conta, e mais conexões não aceleram.
+			snapshot.ParallelParts = 1
+			got, err := planned.acquire(ctx, client)
+			if err != nil {
+				return snapshot.BytesDownloaded, err
+			}
+			defer got.release()
+			planned.fetchURL, planned.header = got.url, got.header
+		}
 		return s.transferOne(ctx, client, snapshot, planned)
 	}
 	s.rememberFolder(snapshot.ID, planned)
@@ -172,6 +185,14 @@ func (s *Service) transferChild(ctx context.Context, client *http.Client, id, di
 	fetchURL, err := fileFetchURL(ctx, client, file)
 	if err != nil {
 		return before, err
+	}
+	if file.acquire != nil {
+		got, err := file.acquire(ctx, client)
+		if err != nil {
+			return before, err
+		}
+		defer got.release()
+		fetchURL, file.header = got.url, got.header
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return before, fmt.Errorf("criar a pasta do download: %w", err)

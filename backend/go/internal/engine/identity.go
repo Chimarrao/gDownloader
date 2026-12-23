@@ -49,6 +49,8 @@ func providerSlug(provider string) string {
 		return "pcloud"
 	case "Mega":
 		return "mega"
+	case "Terabox":
+		return "terabox"
 	case "Direct HTTP", "HTTP":
 		return "direct_http"
 	default:

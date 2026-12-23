@@ -103,7 +103,7 @@ func megaFolderName(root *megaNode, target MegaTarget) string {
 	}
 	nodeKey := megaOwnKey(root.Key, target.Key)
 	name := MegaDecryptName(root.Attr, megaAttrKey(nodeKey, false))
-	return megaSafeName(name, fallback)
+	return safeDiskName(name, fallback)
 }
 
 // megaOwnKey abre a chave do nó. O campo k é "<dono>:<chave cifrada>"; vale o que vem depois do
@@ -113,15 +113,6 @@ func megaOwnKey(field string, sharedKey []byte) []byte {
 		field = field[at+1:]
 	}
 	return MegaDecryptNodeKey(sharedKey, MegaBase64Decode(field))
-}
-
-// megaSafeName deixa o nome seguro para o disco: troca caracteres proibidos e recusa "." e "..".
-func megaSafeName(name, fallback string) string {
-	safe := SanitizeFilename(name, fallback)
-	if safe == "" || safe == "." || safe == ".." {
-		return fallback
-	}
-	return safe
 }
 
 // megaCollectFiles percorre os nós e devolve os arquivos que estão sob rootHandle (todos, se
@@ -155,7 +146,7 @@ func megaBuildFile(node megaNode, rootHandle string, directories map[string]mega
 		return MegaFile{}, false
 	}
 	fallback := "mega_" + node.Handle
-	name := megaSafeName(MegaDecryptName(node.Attr, attrKey), fallback)
+	name := safeDiskName(MegaDecryptName(node.Attr, attrKey), fallback)
 	path := name
 	if segments := megaSegments(node.Parent, rootHandle, directories); len(segments) > 0 {
 		path = strings.Join(segments, "/") + "/" + name
@@ -175,7 +166,7 @@ func megaDirectories(nodes []megaNode, sharedKey []byte) map[string]megaDirector
 			continue
 		}
 		name := MegaDecryptName(node.Attr, megaAttrKey(megaOwnKey(node.Key, sharedKey), false))
-		directories[node.Handle] = megaDirectory{parent: node.Parent, name: megaSafeName(name, "pasta_mega")}
+		directories[node.Handle] = megaDirectory{parent: node.Parent, name: safeDiskName(name, "pasta_mega")}
 	}
 	return directories
 }

@@ -161,7 +161,6 @@ pub mod archive;
 pub mod katfile;
 pub mod mega;
 
-pub mod terabox;
 pub mod transferit;
 pub mod sendnow;
 pub mod youtube;
@@ -1087,9 +1086,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if fichier::FichierProvider::matches(url) {
         return Some(Box::new(fichier::FichierProvider));
-    }
-    if terabox::TeraboxProvider::matches(url) {
-        return Some(Box::new(terabox::TeraboxProvider));
     }
     if transferit::TransferItProvider::matches(url) {
         return Some(Box::new(transferit::TransferItProvider));

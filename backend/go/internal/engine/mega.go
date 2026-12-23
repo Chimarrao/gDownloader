@@ -71,6 +71,13 @@ func megaPlannedFile(mega sites.MegaProvider, folderHandle string, file sites.Me
 // shapeMega aplica selected_children (links individuais dos filhos). Sem marcas baixa a pasta
 // inteira; marcas que não casam nenhum arquivo, ou pasta vazia, dão o erro do Rust.
 func shapeMega(planned downloadPlan, req AddRequest) (downloadPlan, error) {
+	return shapeByChildLink(planned, req, errMegaEmpty)
+}
+
+// shapeByChildLink mantém na pasta só os arquivos cujo link individual (pageURL) o pedido marcou.
+// É a seleção dos providers que listam a pasta inteira e dão a cada arquivo o seu próprio link
+// (Mega, TeraBox). Sem marcas fica a pasta inteira; sem arquivo nenhum no fim, devolve empty.
+func shapeByChildLink(planned downloadPlan, req AddRequest, empty error) (downloadPlan, error) {
 	files := planned.files
 	if len(req.SelectedChildren) > 0 {
 		want := make(map[string]bool, len(req.SelectedChildren))
@@ -86,7 +93,7 @@ func shapeMega(planned downloadPlan, req AddRequest) (downloadPlan, error) {
 		files = kept
 	}
 	if len(files) == 0 {
-		return downloadPlan{}, errMegaEmpty
+		return downloadPlan{}, empty
 	}
 	planned.files = files
 	planned.size = 0

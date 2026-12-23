@@ -83,7 +83,7 @@ O `settings.json` legado só é lido para migração. O app atual usa SQLite com
 
 ### Observações por host
 
-- `TeraBox`: suporta arquivo e pasta. Usa navegador integrado quando o host exige sessão real. Se o host criar uma cópia temporária na conta para liberar o download, o app tenta limpar depois.
+- `TeraBox`: suporta arquivo e pasta (com subpastas e tamanhos exatos). Usa a sua conta logada no navegador integrado: salva o arquivo na sua conta só na hora de baixar, o motor baixa direto (com retomada) e a cópia temporária é apagada ao terminar, pausar ou cancelar. Arquivos que você já tinha na conta nunca são apagados.
 - `BRupload`: usa navegador integrado para contornar fluxo real do host. Conta free pode ser conectada dentro do app e a sessão fica só no SQLite local.
 - `BRFiles`: suporta arquivo e pasta. Para pasta, o app retoma de onde parou quando o host impõe espera por IP.
 - `Rapidgator`: mostra mensagens claras para arquivo removido, captcha, rate limit e premium obrigatório. Quando aparecer `Turnstile`/`reCAPTCHA`, usa o solver universal (mesmo de Katfile).

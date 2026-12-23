@@ -162,6 +162,8 @@ func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		info, err = sites.PCloudFileInfo(r.Context(), rawURL)
 	case "Mega":
 		info, err = sites.MegaProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+	case "Terabox":
+		info, err = sites.TeraboxProvider{}.FileInfo(r.Context(), rawURL)
 	default:
 		info, err = fetchDirectHTTPInfo(rawURL)
 	}

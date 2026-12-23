@@ -145,3 +145,12 @@ func ExtractWaitSecondsFromText(value string) *uint64 {
 	}
 	return nil
 }
+
+// safeDiskName deixa o nome seguro para o disco: troca caracteres proibidos e recusa "." e "..".
+func safeDiskName(name, fallback string) string {
+	safe := SanitizeFilename(name, fallback)
+	if safe == "" || safe == "." || safe == ".." {
+		return fallback
+	}
+	return safe
+}

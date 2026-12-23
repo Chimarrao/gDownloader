@@ -112,6 +112,7 @@ class Stack:
             "GDL_ONEDRIVE_API": ORIGIN,
             "GDL_PCLOUD_API": ORIGIN,
             "GDL_MEGA_API": ORIGIN,
+            "TERABOX_PROXY_PORT": ORIGIN.rsplit(":", 1)[1],
         })
 
     def stop_go(self):
@@ -268,6 +269,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         raw = self.rfile.read(length) if length else b""
         if path == "/cs" and mega_api(self, raw):
             return
+        if path == "/" and terabox_helper(self, raw):
+            return
         if path == "/accounts":
             body = json.dumps({"data": {"token": "guest-e2e"}}).encode()
             self.send_response(200)
@@ -287,6 +290,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         global rate_hits, captcha_hits
         path = self._path()
         if mega_download(self):
+            return
+        if terabox_files(self):
             return
         if pcloud_dispatch(self):
             return
@@ -469,6 +474,98 @@ def mega_download(handler):
     data = MEGA_CIPHER.get(path.rsplit("/", 1)[1])
     if data is None:
         handler.send_response(404)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+        return True
+    start, end, status = 0, len(data) - 1, 200
+    match = re.match(r"bytes=(\d+)-(\d*)", handler.headers.get("Range", ""))
+    if match:
+        start = int(match.group(1))
+        end = min(int(match.group(2)), len(data) - 1) if match.group(2) else len(data) - 1
+        status = 206
+    handler.send_response(status)
+    if status == 206:
+        handler.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+    handler.send_header("Content-Length", str(end - start + 1))
+    handler.send_header("Accept-Ranges", "bytes")
+    handler.end_headers()
+    try:
+        handler.wfile.write(data[start:end + 1])
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    return True
+
+
+# TeraBox falso: o helper do Electron (POST / com o token) e o servidor de arquivos. O Go chega aqui
+# com TERABOX_PROXY_PORT. /tb-file/N exige o cookie da sessão e responde 302 para /tb-data/N (que
+# aceita Range), como o d.terabox.com. TB_STATE conta o que foi salvo na conta e o que foi apagado.
+TERABOX_URL = "https://www.terabox.com/portuguese/sharing/link?surl=E2E"
+TERABOX_PLAIN = {"raiz.bin": b"terabox raiz", "Medio/ep1.bin": "episodio um do terabox".encode(), "Medio/extras/making.bin": b"extra"}
+TERABOX_NAMES = list(TERABOX_PLAIN)
+TERABOX_COOKIE = "ndus=sessao-e2e"
+TB_STATE = {"prepared": 0, "released": 0, "leases": {}}
+
+
+def terabox_child_url(rel):
+    folder, _, name = rel.rpartition("/")
+    return ("https://www.terabox.com/portuguese/sharing/link?surl=E2E&path="
+            + urllib.parse.quote("/Compartilhado" + ("/" + folder if folder else ""), safe="")
+            + "&gdl_file=" + urllib.parse.quote(name, safe=""))
+
+
+def terabox_helper(handler, raw):
+    """POST /: ações do helper (terabox_file_info, terabox_prepare_file, terabox_release_file)."""
+    if handler.headers.get("X-GDownloader-Token") != TOKEN:
+        return False
+    try:
+        body = json.loads(raw)
+    except Exception:
+        return False
+    action = body.get("action")
+    if action == "terabox_file_info":
+        children = [{"filename": rel.rsplit("/", 1)[-1], "size": len(data), "isFolder": False, "path": rel,
+                     "sourceUrl": terabox_child_url(rel)} for rel, data in TERABOX_PLAIN.items()]
+        _send_json(handler, {"filename": "Compartilhado", "size": sum(len(v) for v in TERABOX_PLAIN.values()),
+                             "is_folder": True, "children": children})
+        return True
+    if action == "terabox_prepare_file":
+        index = next((i for i, rel in enumerate(TERABOX_NAMES) if terabox_child_url(rel) == body.get("url")), -1)
+        if index < 0:
+            _send_json(handler, {"error": "Error: arquivo não encontrado"})
+            return True
+        with state_lock:
+            TB_STATE["prepared"] += 1
+            TB_STATE["leases"][body.get("lease")] = TB_STATE["leases"].get(body.get("lease"), 0) + 1
+        rel = TERABOX_NAMES[index]
+        _send_json(handler, {"url": f"{ORIGIN}/tb-file/{index}", "headers": {"Cookie": TERABOX_COOKIE, "User-Agent": "e2e"},
+                             "size": len(TERABOX_PLAIN[rel]), "filename": rel.rsplit("/", 1)[-1], "fsId": str(index), "owned": True})
+        return True
+    if action == "terabox_release_file":
+        with state_lock:
+            released = TB_STATE["leases"].pop(body.get("lease"), 0)
+            TB_STATE["released"] += released
+        _send_json(handler, {"released": released})
+        return True
+    return False
+
+
+def terabox_files(handler):
+    """GET /tb-file/N (pede o cookie, redireciona) e /tb-data/N (bytes, com Range)."""
+    path = handler._path()
+    if not path.startswith(("/tb-file/", "/tb-data/")):
+        return False
+    index = int(path.rsplit("/", 1)[1])
+    data = TERABOX_PLAIN[TERABOX_NAMES[index]]
+    if path.startswith("/tb-file/"):
+        if handler.headers.get("Cookie") != TERABOX_COOKIE:
+            body = b'{"error_code":31045}'
+            handler.send_response(403)
+            handler.send_header("Content-Length", str(len(body)))
+            handler.end_headers()
+            handler.wfile.write(body)
+            return True
+        handler.send_response(302)
+        handler.send_header("Location", f"/tb-data/{index}")
         handler.send_header("Content-Length", "0")
         handler.end_headers()
         return True
@@ -959,6 +1056,15 @@ def scenario_main():
               s == 200 and isinstance(info, dict) and info.get("name") == "raiz.txt" and info.get("size") == 9
               and info.get("isFolder") is False,
               (s, info))
+        tb_dir = urllib.parse.quote(TERABOX_URL, safe="")
+        s, info = jget(front, "/file-info?url=" + tb_dir)
+        children = info.get("children") if isinstance(info, dict) else None
+        paths = {c.get("path") for c in children} if isinstance(children, list) else set()
+        check("file-info do TeraBox (pasta) vem do Go, pelo helper, com subpastas e tamanhos",
+              s == 200 and isinstance(info, dict) and info.get("isFolder") is True and info.get("name") == "Compartilhado"
+              and paths == set(TERABOX_PLAIN) and info.get("size") == sum(len(v) for v in TERABOX_PLAIN.values())
+              and all(str(c.get("sourceUrl", "")).startswith("https://www.terabox.com/") for c in (children or [])),
+              (s, info))
         pc_dir = urllib.parse.quote("https://u.pcloud.link/publink/show?code=e2e", safe="")
         s, info = jget(front, "/file-info?url=" + pc_dir)
         children = info.get("children") if isinstance(info, dict) else None
@@ -1083,6 +1189,24 @@ setTimeout(() => process.exit(0), 25000);
                 check("pasta do Mega baixa, decifra e cria as subpastas",
                       mg_status == "complete" and created.get("provider") == "Mega" and got == MEGA_PLAIN,
                       (s, mg_status, created.get("provider"), {k: (v is not None) for k, v in got.items()}, b[:240]))
+            if "Terabox" in ENGINE.split(","):
+                s, b, _ = req(front, "POST", "/downloads", {"url": TERABOX_URL, "dest_dir": dest})
+                created = json.loads(b) if s in (200, 201) else {}
+                tb_id = created.get("id")
+                tb_item = wait_status(front, tb_id, ("complete", "error")) if tb_id else None
+                tb_status = tb_item.get("status") if tb_item else None
+                folder = os.path.join(dest, "Compartilhado")
+                got = {}
+                for rel in TERABOX_PLAIN:
+                    path = os.path.join(folder, *rel.split("/"))
+                    got[rel] = open(path, "rb").read() if os.path.isfile(path) else None
+                check("pasta do TeraBox baixa com a sessão do helper e cria as subpastas",
+                      tb_status == "complete" and created.get("provider") == "Terabox" and got == TERABOX_PLAIN,
+                      (s, tb_status, created.get("provider"), {k: (v is not None) for k, v in got.items()}, b[:240]))
+                wait_until(lambda: TB_STATE["released"] == len(TERABOX_PLAIN), timeout=10)
+                check("o TeraBox apaga da conta cada cópia temporária (uma por arquivo)",
+                      TB_STATE["prepared"] == len(TERABOX_PLAIN) and TB_STATE["released"] == len(TERABOX_PLAIN),
+                      dict(TB_STATE))
             if "pCloud" in ENGINE.split(","):
                 s, b, _ = req(front, "POST", "/downloads", {
                     "url": "https://u.pcloud.link/publink/show?code=e2e", "dest_dir": dest,

@@ -5,7 +5,6 @@ use gdownloader_backend::providers::{
     detect_provider,
     katfile::KatfileProvider,
     rapidgator::RapidgatorProvider,
-    terabox::TeraboxProvider,
     transferit::TransferItProvider,
 };
 
@@ -17,7 +16,6 @@ fn detect_provider_recognizes_newer_hosters() {
         ("https://brfiles.com/f/MoQFnG5r/Hannibal.S02e01.1080P.WEB-DL.DUAL.DUBLASERIES.TV.mkv", "BRFiles"),
         ("https://katfile.com/u1ifmhkgsyjx", "Katfile"),
         ("https://rapidgator.net/file/c2bd37a929081047efeff6ab088479dd/file.mp4.html", "Rapidgator"),
-        ("https://www.terabox.com/sharing/link?surl=fDbunOb9Y25CRnZdn1l1GQ", "Terabox"),
         ("https://transfer.it/t/JsbpUa9X0RIC", "Transfer.it"),
     ];
 
@@ -34,6 +32,5 @@ fn direct_matches_cover_supported_aliases() {
     assert!(BrfilesProvider::matches("https://brfiles.com/d/kAZST1Am/"));
     assert!(KatfileProvider::matches("https://katfile.ws/u1ifmhkgsyjx"));
     assert!(RapidgatorProvider::matches("https://rapidgator.net/file/c2bd37a929081047efeff6ab088479dd/file.mp4.html"));
-    assert!(TeraboxProvider::matches("https://www.1024tera.com/sharing/link?surl=abc"));
     assert!(TransferItProvider::matches("https://transfer.it/t/JsbpUa9X0RIC"));
 }

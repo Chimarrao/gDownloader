@@ -28,6 +28,10 @@ type downloadPlan struct {
 	// decrypt, quando preenchido, decifra o corpo baixado (Mega): recebe o corpo e a posição do
 	// primeiro byte dentro do arquivo, e devolve o corpo em claro.
 	decrypt bodyDecrypter
+	// acquire, quando preenchido, entrega a URL e os cabeçalhos do arquivo único só na hora de
+	// baixar (TeraBox: salva na conta e pede o endereço). O plano do Add não o chama: preparar
+	// tem efeito na conta do usuário.
+	acquire fileAcquirer
 	// failure é um erro adiado: o plano saiu com nome e tamanho (o link pode ser adicionado), mas
 	// baixar agora é impossível (ex.: cota do Mega). Quem baixa devolve este erro na tentativa, e o
 	// motor o trata como qualquer falha (aqui, RATE_LIMIT: tenta de novo mais tarde).
@@ -52,7 +56,21 @@ type plannedFile struct {
 	resetHTML bool
 	// decrypt decifra o corpo deste arquivo (ver downloadPlan.decrypt).
 	decrypt bodyDecrypter
+	// acquire prepara o arquivo na hora de gravar e devolve URL e cabeçalhos (ver downloadPlan.acquire).
+	acquire fileAcquirer
 }
+
+// acquiredFile é um arquivo preparado para baixar. release devolve o que o preparo tomou emprestado
+// (no TeraBox, apaga a cópia temporária da conta) e é chamado quando o arquivo termina, falha ou é
+// cancelado.
+type acquiredFile struct {
+	url     string
+	header  http.Header
+	release func()
+}
+
+// fileAcquirer prepara um arquivo para baixar. Quem o chama deve usar `release` ao terminar.
+type fileAcquirer func(ctx context.Context, client *http.Client) (acquiredFile, error)
 
 // plan escolhe o primeiro provider cujo Matches aceita a URL e delega a
 // resolução; links sem provider conhecido viram Direct HTTP usando a própria
@@ -84,6 +102,10 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 	mega := sites.MegaProvider{}
 	if mega.Matches(rawURL) {
 		return s.planMega(ctx, mega, rawURL)
+	}
+	terabox := sites.TeraboxProvider{}
+	if terabox.Matches(rawURL) {
+		return s.planTerabox(ctx, terabox, rawURL)
 	}
 	return downloadPlan{
 		provider: "Direct HTTP",

@@ -97,7 +97,7 @@ func (p MegaProvider) PlanFile(ctx context.Context, client *http.Client, rawURL,
 	}
 	aesKey, _ := MegaFileKey(target.Key)
 	return MegaFilePlan{
-		Name:     megaSafeName(MegaDecryptName(reply.Attr, aesKey[:]), "mega_"+target.Handle),
+		Name:     safeDiskName(MegaDecryptName(reply.Attr, aesKey[:]), "mega_"+target.Handle),
 		Size:     reply.Size,
 		FetchURL: reply.URL,
 		Key:      target.Key,
