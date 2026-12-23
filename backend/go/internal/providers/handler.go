@@ -164,6 +164,8 @@ func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		info, err = sites.MegaProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	case "Terabox":
 		info, err = sites.TeraboxProvider{}.FileInfo(r.Context(), rawURL)
+	case "Drime":
+		info, err = sites.DrimeProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	case "Internet Archive":
 		info, err = sites.ArchiveProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	default:

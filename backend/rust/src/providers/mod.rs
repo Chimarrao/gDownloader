@@ -151,7 +151,6 @@ pub fn update_global_proxy(mode: String, host: String, port: u16, username: Opti
 // Em PHP seria algo como: require_once 'providers/MegaProvider.php';
 #[path = "1fichier.rs"]
 pub mod fichier;
-pub mod drime;
 pub mod rapidgator;
 pub mod brupload;
 pub mod brfiles;
@@ -1079,9 +1078,6 @@ pub fn provider_id_from_name(name: &str) -> &'static str {
 pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     // Testa cada provider na ordem de prioridade
     // O primeiro que reconhecer a URL vence — sem overlap entre eles
-    if drime::DrimeProvider::matches(url) {
-        return Some(Box::new(drime::DrimeProvider));
-    }
     if fichier::FichierProvider::matches(url) {
         return Some(Box::new(fichier::FichierProvider));
     }

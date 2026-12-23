@@ -40,6 +40,9 @@ func applySelection(planned downloadPlan, req AddRequest) (downloadPlan, error) 
 	if planned.provider == "YouTube" {
 		return shapeYouTube(planned, req)
 	}
+	if planned.provider == "Drime" && planned.folder {
+		return shapeDrime(planned, req)
+	}
 	if planned.provider == "Internet Archive" && planned.folder {
 		return shapeArchive(planned, req)
 	}
