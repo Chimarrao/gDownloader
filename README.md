@@ -2,17 +2,18 @@
 
 ![Electron](https://img.shields.io/badge/Electron-39-47848F?logo=electron&logoColor=white)
 ![Vue 3](https://img.shields.io/badge/Vue-3-4FC08D?logo=vue.js&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-stable-CE422B?logo=rust&logoColor=white)
+![Go](https://img.shields.io/badge/Go-backend-00ADD8?logo=go&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-legado-CE422B?logo=rust&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 
-Gerenciador de downloads desktop com Electron + Vue no frontend e backend local em Rust/Axum, com fila persistente em SQLite.
+Gerenciador de downloads desktop com Electron + Vue no frontend e backend local em Go (porta de entrada e motor de download), com fila persistente em SQLite. Um backend Rust legado ainda atende os sites que não foram migrados e está sendo substituído (veja `prompt.txt` e `docs/migracao-go.md`).
 
 ## Visão Geral
 
 - UI desktop em Electron/Vue.
 - `preload` faz a ponte segura entre renderer e Electron/main.
 - `main` cuida de janelas auxiliares, captcha, auth por navegador integrado e bootstrap do backend.
-- backend Rust expõe REST + WebSocket para providers, fila, scheduler, config e cache.
+- backend Go expõe REST + WebSocket (é a única porta que a interface usa) e baixa direto os hosts que já migraram (links diretos, PixelDrain, Gofile); o Rust legado cuida da fila dos demais até sair.
 - SQLite local persiste fila, settings públicas, segredos locais, histórico e cache de metadados.
 
 ## Onde os dados ficam
@@ -53,6 +54,17 @@ O `settings.json` legado só é lido para migração. O app atual usa SQLite com
 | <img src="src/renderer/src/assets/provider-icons/onedrive.svg" width="22" height="22" alt="OneDrive"> | OneDrive / SharePoint |
 | <img src="src/renderer/src/assets/provider-icons/rapidgator.svg" width="22" height="22" alt="Rapidgator"> | Rapidgator |
 | <img src="src/renderer/src/assets/provider-icons/internetarchive.svg" width="22" height="22" alt="Internet Archive"> | Internet Archive — arquivo e item/pasta |
+|  | Gofile — arquivo e pasta |
+|  | pCloud — links públicos, inclusive pastas |
+| <img src="src/renderer/src/assets/provider-icons/transferit.svg" width="22" height="22" alt="Transfer.it" /> | Transfer.it |
+|  | MoonDL |
+| <img src="src/renderer/src/assets/provider-icons/youtube.svg" width="22" height="22" alt="YouTube" /> | YouTube — vídeo, áudio, legendas e capítulos (via yt-dlp) |
+
+### Outros tipos de link
+
+- **Links diretos (HTTP/HTTPS):** qualquer URL que aponte para um arquivo, com partes paralelas, retomada e limite de velocidade.
+- **Torrent:** links `magnet:` e arquivos `.torrent`, com cliente BitTorrent próprio (sem programa externo). O Tor só é usado se você ligar o botão.
+- **Listas de links:** contêineres `.dlc`, `.ccf` e `.rsdf`, e Click'n'Load (veja a seção abaixo).
 
 ### Suportados com fluxo assistido por navegador
 
@@ -78,13 +90,25 @@ O `settings.json` legado só é lido para migração. O app atual usa SQLite com
 - `AkiraBox`: usa helper de navegador por causa de Cloudflare/challenge. Agora pode chamar `turnstileService.solve` universal se o challenge virar `Turnstile`.
 - `Katfile`: usa helper de navegador + **solver universal 1-4** (`EzSolver`/`Icemellow`/`Surafel`/`FlareSolverr`) com fallback manual. `Tor` opcional bypassa `120min` via `IsolateSOCKSAuth`. Links removidos retornam erro explícito.
 - `Send.now`: suporta pasta e link unitário. A sessão de navegador é persistida apenas para resolver o URL temporário quando o host aplica Cloudflare; o arquivo é baixado diretamente pelo backend.
+- `Gofile`: arquivo único ou pasta (`/d/<código>`); a pasta baixa em sequência e respeita os arquivos marcados. Usa uma sessão de convidado criada pelo app.
+- `pCloud`: links públicos (`pcloud.link` / `pcloud.com`), inclusive pastas inteiras, com retomada.
+- `Transfer.it`: links `transfer.it/t/<código>`.
+- `YouTube`: usa o `yt-dlp` e o `ffmpeg` do próprio app (veja "Ferramentas do app" abaixo).
 - `Internet Archive`: URLs de item (`/download/<identificador>`) mostram os arquivos originais como grupo; URLs de arquivo continuam disponíveis individualmente.
-- **Novos hosters:** basta adicionar o host em `providers/mod.rs` e, se tiver captcha, chamar `turnstileService.solve({sitekey, pageurl, type, provider})` — o manifesto `resources/solver-manifest.json` permite adicionar novo solver sem release do app.
+- **Novos hosters:** crie o arquivo do site em `backend/go/internal/providers/sites/`, registre a detecção em `detection.go` e, quando o motor Go assumir o download, inclua o nome em `src/main/engine-providers.ts`. Se tiver captcha, chamar `turnstileService.solve({sitekey, pageurl, type, provider})` — o manifesto `resources/solver-manifest.json` permite adicionar novo solver sem release do app.
 
 ### Ícones de formatos
 
 - Arquivos `.7z` usam o ícone do **7-Zip**, em alto contraste para continuar legível nas linhas compactas do capturador.
 - Arquivos `.rar`/`.r00`/`.r01` usam o WinRAR; vídeos usam o cone do VLC.
+
+## Ferramentas do app
+
+O gDownloader usa **só as próprias cópias** do `yt-dlp`, do `ffmpeg` e do Python dos solvers de captcha, e ignora as que estiverem instaladas no computador. Elas vêm junto do instalador (`node tools/fetch-binaries.mjs` as baixa na hora de empacotar), são copiadas para a pasta de dados na primeira execução e depois se atualizam sozinhas. Você não precisa instalar nem configurar nada.
+
+## Discos externos
+
+Em HD/SSD externo (USB, pendrive), cada download usa uma conexão só, grava direto no arquivo final e no máximo 2 downloads gravam ao mesmo tempo no mesmo disco. Isso evita travamentos do sistema em exFAT/USB. No disco interno continuam as partes paralelas.
 
 ## Captcha, solver universal e rate-limit
 
