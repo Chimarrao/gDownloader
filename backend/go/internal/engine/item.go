@@ -12,7 +12,7 @@ import (
 // o link é pasta. Arquivo único deixa o nome do pedido vencer, se vier preenchido.
 func newItem(req AddRequest, planned downloadPlan) Item {
 	filename := filenameFromRequest(req)
-	if planned.filename != "" && (planned.folder || req.Filename == nil || *req.Filename == "") {
+	if planned.filename != "" && (planned.folder || planned.fixedName || req.Filename == nil || *req.Filename == "") {
 		filename = planned.filename
 	}
 	retries := uint32(3)
@@ -24,23 +24,35 @@ func newItem(req AddRequest, planned downloadPlan) Item {
 		parts = *req.ParallelParts
 	}
 	return Item{
-		ID:               uuid.NewString(),
-		URL:              req.URL,
-		Provider:         planned.provider,
-		IdentityKey:      planned.identity,
-		Filename:         filename,
-		DestPath:         filepath.Join(req.DestDir, filename),
-		Size:             planned.size,
-		Status:           "pending",
-		IsFolder:         planned.folder,
-		Children:         childrenOf(planned.files),
-		MaxRetries:       retries,
-		ParallelParts:    parts,
-		SelectedChildren: copyStrings(req.SelectedChildren),
-		CreatedAt:        uint64(time.Now().Unix()),
-		TorRequired:      req.TorRequired != nil && *req.TorRequired,
-		ExpectedHash:     hashFromFragment(req.URL),
+		ID:                  uuid.NewString(),
+		URL:                 req.URL,
+		Provider:            planned.provider,
+		IdentityKey:         planned.identity,
+		Filename:            filename,
+		DestPath:            filepath.Join(req.DestDir, filename),
+		Size:                planned.size,
+		Status:              "pending",
+		IsFolder:            planned.folder,
+		Children:            plannedChildren(planned),
+		DurationSecs:        planned.meta.durationSecs,
+		ThumbnailURL:        planned.meta.thumbnailURL,
+		ChannelName:         planned.meta.channelName,
+		ChannelThumbnailURL: planned.meta.channelThumbnailURL,
+		MaxRetries:          retries,
+		ParallelParts:       parts,
+		SelectedChildren:    copyStrings(req.SelectedChildren),
+		CreatedAt:           uint64(time.Now().Unix()),
+		TorRequired:         req.TorRequired != nil && *req.TorRequired,
+		ExpectedHash:        hashFromFragment(req.URL),
 	}
+}
+
+// plannedChildren são os filhos que a lista mostra: os do plano (YouTube) ou um por arquivo.
+func plannedChildren(planned downloadPlan) []FileChild {
+	if planned.children != nil {
+		return planned.children
+	}
+	return childrenOf(planned.files)
 }
 
 // childrenOf transforma os arquivos do plano nos filhos que a lista mostra.

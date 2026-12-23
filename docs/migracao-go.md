@@ -54,20 +54,20 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-23, HEAD 2861cb5; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-23, HEAD 401cbc7; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 18483 (início 26512; já saiu 30%)
-  arquivos de site (host) no Rust: 13 (início 22; já saiu 41%)
+  linhas de Rust: 17110 (início 26512; já saiu 35%)
+  arquivos de site (host) no Rust: 12 (início 22; já saiu 45%)
   rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 114 violações (meta: 0)
-  R4: 15
-  R5: 6
-  R10: 93
+PLACAR DE LEGIBILIDADE: TOTAL 60 violações (meta: 0)
+  R4: 9
+  R5: 5
+  R10: 46
 
 Pacotes com violações (do pior para o melhor):
-    99  internal/providers/sites  (R4=12, R5=4, R10=83)
+    45  internal/providers/sites  (R4=6, R5=3, R10=36)
     12  internal/providers  (R4=2, R5=1, R10=9)
      3  .  (R4=1, R5=1, R10=1)
 
@@ -204,7 +204,7 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 | `gofile.rs` | — | COMPLETO (2026-12-22). Arquivo único e pasta no motor Go, com cookie da sessão e `selected_children`. O `.rs` foi apagado. `ENGINE_PROVIDERS` inclui Gofile. Sem prova no site real. |
 | `mediafire.rs` | — | COMPLETO (2026-12-22). Arquivo `/file/` e pasta `/folder/` no motor Go, com subpasta e href lido na hora de gravar. O `.rs` e o teste Rust foram apagados. `ENGINE_PROVIDERS` inclui MediaFire. Sem prova no site real. |
 | `gdrive.rs` | — | COMPLETO (2026-12-22). Arquivo e pasta pública no motor Go, com subpasta e link lido na hora de gravar. Página de cota não é gravada. O `.rs` e os testes Rust foram apagados. `ENGINE_PROVIDERS` inclui Google Drive. Sem prova no site real. |
-| `youtube.rs` | 1246 | PARCIAL. File-info no Go; sessão inválida volta ao Rust. |
+| `youtube.rs` | — | COMPLETO (2026-12-23). Vídeo, playlist e canal no motor Go pelo yt-dlp: progresso por fases, pausa que mata o ffmpeg, pasta temporária interna para disco externo, sessão exigida vira erro definitivo. Provado ao vivo. O `.rs` e os testes foram apagados. |
 | `akirabox.rs` | 181 | PARCIAL. Helper HTTP existe; file-info do switch é HEAD. |
 | `1fichier.rs` `rapidgator.rs` `sendnow.rs` `brfiles.rs` `brupload.rs` `drime.rs` `moondl.rs` `transferit.rs` `archive.rs` | vários | PARCIAL. Há parser no Go. O switch de file-info não chama. Download no Rust. |
 | `mega.rs` | — | COMPLETO (2026-12-23). Arquivo e pasta cifrados no motor Go (AES-CBC/ECB/CTR), com retomada, partes e 509/x-mega-time-left como espera. Provado ao vivo. O `.rs` ficou só com a criptografia do Transfer.it. |

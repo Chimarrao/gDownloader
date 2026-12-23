@@ -247,6 +247,37 @@ JÁ FEITO e provado (não refaça):
     login com senha quando a sessão expira (sessionLooksAuthenticated ainda pode dar falso
     positivo), conta cheia.
 
+  - YouTube (2026-12-23, feito por Claude a pedido do dono, COM TESTE AO VIVO): vídeo, playlist e
+    canal no motor Go, pelo yt-dlp (engine/youtube*.go; sites/youtube*.go). O youtube.go antigo (1864
+    linhas, com um Download síncrono duplicado e nunca usado) foi refeito em 8 arquivos curtos:
+    link e escolhas (youtube.go), tipos/configurações (_types), formatos (_formats), /file-info
+    (_info + _read), linha de comando (_args: YouTubeJob), progresso (_progress), execução
+    (_run + _proc_unix/_windows) e saída (_output). As escolhas viajam no fragmento do link
+    (#ytdlp_format=...&ytdlp_merge_format=...) e nos selected_children; YouTubeJob as lê num lugar só.
+    Fluxo: o Add usa a leitura que o Capturador guardou no cache (senão chama o yt-dlp) e ajusta
+    nome/extensão, tamanho do formato, pasta (Pack e capítulos) e filhos; transferYouTube roda o
+    yt-dlp com o contexto do item (pausar/cancelar mata o grupo de processos, inclusive o ffmpeg;
+    sweepGroup varre quem escapou), limite de banda do item/global (--limit-rate), cookies e proxy das
+    configurações lidas a cada execução. A barra segue a escala sintética de 10.000 por vídeo (fases
+    vídeo/áudio/mescla, que a interface reconhece); o item guarda bytes proporcionais ao tamanho
+    estimado e, no fim, o tamanho real. Playlist/canal: um arquivo por vídeo dentro da pasta da lista
+    (no Rust todos os vídeos iam para o mesmo nome de arquivo), com progresso por filho. Sessão
+    exigida pelo YouTube ("Sign in to confirm you're not a bot") vira erro definitivo, tipo
+    authentication, com a mensagem que diz o que fazer (sites.YouTubeAuthMessage). Disco externo:
+    os intermediários vão para uma pasta no disco interno (-P home:/-P temp:) e só o resultado final é
+    movido para o destino (o yt-dlp baixa vídeo e áudio juntos e o ffmpeg lê os dois enquanto grava a
+    mescla: demais para um HD USB); a pasta sai ao concluir/remover. O /file-info não volta mais ao
+    Rust em erro de sessão (o Rust nem lê mais o YouTube). youtube.rs e seus testes foram apagados.
+    Também saiu o min() próprio do rapidgator.go (o embutido da linguagem serve).
+    PROVA AO VIVO (yt-dlp 2026.12.12 do app, ffmpeg do sistema, vídeo público de 19 s, pasta
+    temporária do disco interno): leitura com 24 formatos; download completo (ffprobe: 19,014 s);
+    pausa com 128 KB parciais no disco, retomada e conclusão idêntica; Pack com vídeo, capa, legenda,
+    metadados e descrição. Teste ao vivo: GDL_YT_LIVE=<link> go test -run YouTubeAoVivo
+    ./internal/engine (ignorado sem a variável). yt-dlp falso para os testes locais:
+    tools/e2e/fake_ytdlp.sh (o mesmo script do engine/youtube_test.go). NÃO testado ao vivo:
+    playlist/canal reais, cookies do navegador, proxy/Tor, legendas embutidas, capítulos, áudio
+    múltiplo e o caminho do disco externo (só com o yt-dlp falso).
+
 CONTRATO 16/16 — Fase 1 CONCLUÍDA (2026-12-18). O cmd/contract passa 16/16 e roda dentro do
 front_e2e.py como verificação obrigatória. O que foi corrigido:
   1. /providers e /detect: capabilities agora emitem freeCooldownSecs:null e
@@ -261,20 +292,20 @@ front_e2e.py como verificação obrigatória. O que foi corrigido:
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-23, HEAD 2861cb5; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-23, HEAD 401cbc7; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 18483 (início 26512; já saiu 30%)
-  arquivos de site (host) no Rust: 13 (início 22; já saiu 41%)
+  linhas de Rust: 17110 (início 26512; já saiu 35%)
+  arquivos de site (host) no Rust: 12 (início 22; já saiu 45%)
   rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 114 violações (meta: 0)
-  R4: 15
-  R5: 6
-  R10: 93
+PLACAR DE LEGIBILIDADE: TOTAL 60 violações (meta: 0)
+  R4: 9
+  R5: 5
+  R10: 46
 
 Pacotes com violações (do pior para o melhor):
-    99  internal/providers/sites  (R4=12, R5=4, R10=83)
+    45  internal/providers/sites  (R4=6, R5=3, R10=36)
     12  internal/providers  (R4=2, R5=1, R10=9)
      3  .  (R4=1, R5=1, R10=1)
 
@@ -290,7 +321,7 @@ O QUE AINDA EXISTE NO RUST (tudo isto precisa sair; a contagem viva está no pla
     onedrive_business.rs e pcloud.rs saíram em 2026-12-23) + providers/mod.rs +
     testes em providers/tests e backend/rust/tests: 1fichier, akirabox, archive,
     brfiles, brupload, drime, katfile, mega, moondl, rapidgator, sendnow,
-    transferit, youtube. O placar automático acima é a contagem viva.
+    transferit. O placar automático acima é a contagem viva.
   - A fila e o agendador: routes/downloads.rs (5.934 linhas) + ws.rs, stats.rs, integrity.rs,
     hash_verify.rs. Só dá para apagar quando TODOS os sites migrarem (eles são o que a fila baixa).
   - Dados: db.rs (1.463), models.rs (685), migrations.rs (612). (proxy_intercept.rs já foi apagado:
@@ -308,7 +339,7 @@ PENDENTE, nesta ordem:
   ➍ FASE 4 — Apagar a fila, o banco e todo o Rust (§5).
 
 PRÓXIMO PASSO EXATO: Fase 3, PixelDrain, Gofile, MediaFire, Google Drive,
-OneDrive/SharePoint, pCloud, Mega e TeraBox CONCLUÍDOS. Próximo: AkiraBox (o Go já tem
+OneDrive/SharePoint, pCloud, Mega, TeraBox e YouTube CONCLUÍDOS. Próximo: AkiraBox (o Go já tem
 o cliente do helper; a fila ainda não conduz o job; o desenho do TeraBox mostra um caminho:
 o helper devolve o endereço + cabeçalhos e o motor baixa, com acquire/release; se o AkiraBox
 só entrega o arquivo pelo navegador, aí sim é preciso um "conductor" de job), depois os outros

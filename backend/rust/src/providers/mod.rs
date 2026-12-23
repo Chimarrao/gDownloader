@@ -163,7 +163,6 @@ pub mod mega;
 
 pub mod transferit;
 pub mod sendnow;
-pub mod youtube;
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1095,9 +1094,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if archive::InternetArchiveProvider::matches(url) {
         return Some(Box::new(archive::InternetArchiveProvider));
-    }
-    if youtube::YouTubeProvider::matches(url) {
-        return Some(Box::new(youtube::YouTubeProvider));
     }
     if rapidgator::RapidgatorProvider::matches(url) {
         return Some(Box::new(rapidgator::RapidgatorProvider));

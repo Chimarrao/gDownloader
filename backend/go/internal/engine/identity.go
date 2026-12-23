@@ -51,6 +51,8 @@ func providerSlug(provider string) string {
 		return "mega"
 	case "Terabox":
 		return "terabox"
+	case "YouTube":
+		return "youtube"
 	case "Direct HTTP", "HTTP":
 		return "direct_http"
 	default:

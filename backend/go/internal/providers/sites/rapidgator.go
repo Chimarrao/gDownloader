@@ -353,10 +353,3 @@ func rapidgatorFetchJSON(client *http.Client, url string, params map[string]stri
 	}
 	return out, nil
 }
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}

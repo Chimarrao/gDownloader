@@ -93,7 +93,7 @@ O `settings.json` legado só é lido para migração. O app atual usa SQLite com
 - `Gofile`: arquivo único ou pasta (`/d/<código>`); a pasta baixa em sequência e respeita os arquivos marcados. Usa uma sessão de convidado criada pelo app.
 - `pCloud`: links públicos (`pcloud.link` / `pcloud.com`), inclusive pastas inteiras, com retomada.
 - `Transfer.it`: links `transfer.it/t/<código>`.
-- `YouTube`: usa o `yt-dlp` e o `ffmpeg` do próprio app (veja "Ferramentas do app" abaixo).
+- `YouTube`: usa o `yt-dlp` e o `ffmpeg` do próprio app (veja "Ferramentas do app" abaixo). Vídeo, playlist e canal; pausar e retomar continua de onde parou. Com o destino num disco externo, os arquivos intermediários ficam no disco interno e só o resultado final vai para o HD.
 - `Internet Archive`: URLs de item (`/download/<identificador>`) mostram os arquivos originais como grupo; URLs de arquivo continuam disponíveis individualmente.
 - **Novos hosters:** crie o arquivo do site em `backend/go/internal/providers/sites/`, registre a detecção em `detection.go` e, quando o motor Go assumir o download, inclua o nome em `src/main/engine-providers.ts`. Se tiver captcha, chamar `turnstileService.solve({sitekey, pageurl, type, provider})` — o manifesto `resources/solver-manifest.json` permite adicionar novo solver sem release do app.
 

@@ -113,6 +113,8 @@ class Stack:
             "GDL_PCLOUD_API": ORIGIN,
             "GDL_MEGA_API": ORIGIN,
             "TERABOX_PROXY_PORT": ORIGIN.rsplit(":", 1)[1],
+            "GDOWNLOADER_YTDLP_BIN": os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_ytdlp.sh"),
+            "FAKE_DIR": self.root,
         })
 
     def stop_go(self):
@@ -1065,6 +1067,19 @@ def scenario_main():
               and paths == set(TERABOX_PLAIN) and info.get("size") == sum(len(v) for v in TERABOX_PLAIN.values())
               and all(str(c.get("sourceUrl", "")).startswith("https://www.terabox.com/") for c in (children or [])),
               (s, info))
+        yt_link = "https://www.youtube.com/watch?v=abc"
+        s, info = jget(front, "/file-info?url=" + urllib.parse.quote(yt_link, safe=""))
+        children = info.get("children") if isinstance(info, dict) else None
+        check("file-info do YouTube (vídeo) vem do Go, pelo yt-dlp, com a lista de formatos",
+              s == 200 and isinstance(info, dict) and info.get("name") == "Video Teste.mp4" and info.get("isFolder") is False
+              and info.get("channelName") == "Canal" and len(children or []) >= 3
+              and all("#ytdlp_format=" in str(c.get("sourceUrl", "")) for c in (children or [])),
+              (s, info))
+        s, info = jget(front, "/file-info?url=" + urllib.parse.quote("https://www.youtube.com/playlist?list=PLx", safe=""))
+        check("file-info do YouTube (playlist) lista um filho por vídeo",
+              s == 200 and isinstance(info, dict) and info.get("isFolder") is True and info.get("name") == "Lista Teste"
+              and len(info.get("children") or []) == 2,
+              (s, info))
         pc_dir = urllib.parse.quote("https://u.pcloud.link/publink/show?code=e2e", safe="")
         s, info = jget(front, "/file-info?url=" + pc_dir)
         children = info.get("children") if isinstance(info, dict) else None
@@ -1207,6 +1222,25 @@ setTimeout(() => process.exit(0), 25000);
                 check("o TeraBox apaga da conta cada cópia temporária (uma por arquivo)",
                       TB_STATE["prepared"] == len(TERABOX_PLAIN) and TB_STATE["released"] == len(TERABOX_PLAIN),
                       dict(TB_STATE))
+            if "YouTube" in ENGINE.split(","):
+                chosen = yt_link + "#ytdlp_format=18&ytdlp_merge_format=mp4"
+                s, b, _ = req(front, "POST", "/downloads", {"url": yt_link, "dest_dir": dest, "selected_children": [chosen]})
+                created = json.loads(b) if s in (200, 201) else {}
+                yt_id = created.get("id")
+                yt_item = wait_status(front, yt_id, ("complete", "error")) if yt_id else None
+                yt_path = os.path.join(dest, "Video Teste.mp4")
+                yt_ok = os.path.isfile(yt_path) and open(yt_path, "rb").read(12)[4:8] == b"ftyp"
+                check("vídeo do YouTube baixa pelo yt-dlp, vira 'complete' e o arquivo é um MP4",
+                      yt_item is not None and yt_item.get("status") == "complete" and created.get("provider") == "YouTube" and yt_ok,
+                      (s, yt_item and yt_item.get("status"), yt_item and yt_item.get("error"), yt_ok))
+                s, b, _ = req(front, "POST", "/downloads", {"url": "https://www.youtube.com/playlist?list=PLx", "dest_dir": dest})
+                created = json.loads(b) if s in (200, 201) else {}
+                pl_id = created.get("id")
+                pl_item = wait_status(front, pl_id, ("complete", "error")) if pl_id else None
+                pl_ok = all(os.path.isfile(os.path.join(dest, "Lista Teste", n)) for n in ("t_v1.mp4", "t_v2.mp4"))
+                check("playlist do YouTube baixa um arquivo por vídeo dentro da pasta da playlist",
+                      pl_item is not None and pl_item.get("status") == "complete" and pl_ok,
+                      (s, pl_item and pl_item.get("status"), pl_item and pl_item.get("error"), pl_ok))
             if "pCloud" in ENGINE.split(","):
                 s, b, _ = req(front, "POST", "/downloads", {
                     "url": "https://u.pcloud.link/publink/show?code=e2e", "dest_dir": dest,

@@ -171,10 +171,6 @@ func goAnswersFileInfo(rawURL string) bool {
 	return goFileInfoHosts.MatchString(rawURL) || sites.DetectProviderName(rawURL) == directHTTPProvider
 }
 
-// sessionErrorMarkers aparecem quando o Go não consegue falar com o YouTube
-// por falta de sessão. O Rust tem uma nova tentativa mais robusta com o yt-dlp.
-var sessionErrorMarkers = []string{"Sign in", "sessão válida", "session"}
-
 // Front junta o Go local com o repasse ao Rust e decide quem atende o quê.
 type Front struct {
 	legacy *Legacy
@@ -212,8 +208,8 @@ func (f *Front) BothBackends(goHandler http.HandlerFunc) http.HandlerFunc {
 }
 
 // FileInfo decide quem responde /file-info. Hosts completos no Go e links
-// diretos (goAnswersFileInfo) vão ao Go; o resto vai ao Rust. Se o Go falhar por
-// sessão do YouTube ou não conhecer a rota, o Rust tenta.
+// diretos (goAnswersFileInfo) vão ao Go; o resto vai ao Rust. Se o Go não
+// conhecer a rota, o Rust tenta.
 func (f *Front) FileInfo(goHandler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !goAnswersFileInfo(r.URL.Query().Get("url")) {
@@ -231,25 +227,11 @@ func (f *Front) FileInfo(goHandler http.HandlerFunc) http.HandlerFunc {
 }
 
 // shouldFallBackToLegacy diz se a resposta do Go para /file-info deve ser
-// trocada pela do Rust: rota desconhecida (404) ou erro de sessão do YouTube
-// (corpo com "Sign in"/"session") vão ao Rust, que tenta de novo com yt-dlp.
-// Qualquer outro erro do Go, como site fora do ar, volta à interface para o
+// trocada pela do Rust: só a rota desconhecida (404). Qualquer erro do Go, como
+// site fora do ar ou o YouTube pedindo sessão, volta à interface para o
 // usuário ver o problema real.
 func shouldFallBackToLegacy(local *recorder) bool {
-	status := local.statusCode()
-	if status == http.StatusNotFound {
-		return true
-	}
-	if status < http.StatusBadRequest {
-		return false
-	}
-	body := local.body.String()
-	for _, marker := range sessionErrorMarkers {
-		if strings.Contains(body, marker) {
-			return true
-		}
-	}
-	return false
+	return local.statusCode() == http.StatusNotFound
 }
 
 // requestWithBody devolve uma cópia da requisição com o corpo já lido,

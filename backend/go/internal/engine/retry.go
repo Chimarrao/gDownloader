@@ -3,6 +3,8 @@ package engine
 import (
 	"strings"
 	"time"
+
+	"gdownloader-go/internal/providers/sites"
 )
 
 // failureDecision diz o que fazer quando um download falha.
@@ -182,6 +184,9 @@ func isPermanentFailure(message string) bool {
 	if strings.HasPrefix(message, "PREMIUM_REQUIRED:") || strings.HasPrefix(message, "REMOVED:") || strings.HasPrefix(message, "UNSUPPORTED:") {
 		return true
 	}
+	if sites.IsYouTubeAuthMessage(message) {
+		return true
+	}
 	lower := strings.ToLower(message)
 	return strings.Contains(lower, "arquivo não localizado") ||
 		strings.Contains(lower, "arquivo nao localizado") ||
@@ -198,6 +203,9 @@ func isPermanentFailure(message string) bool {
 func permanentKind(message string) string {
 	if strings.HasPrefix(message, "PREMIUM_REQUIRED:") || strings.Contains(strings.ToLower(message), "premium") {
 		return "premium"
+	}
+	if sites.IsYouTubeAuthMessage(message) {
+		return "authentication"
 	}
 	if strings.HasPrefix(message, "REMOVED:") || strings.Contains(strings.ToLower(message), "remov") {
 		return "removed"

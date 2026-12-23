@@ -37,6 +37,9 @@ func applySelection(planned downloadPlan, req AddRequest) (downloadPlan, error) 
 	if planned.provider == "Terabox" && planned.folder {
 		return shapeTerabox(planned, req)
 	}
+	if planned.provider == "YouTube" {
+		return shapeYouTube(planned, req)
+	}
 	if !planned.folder {
 		if len(req.SelectedChildren) > 0 {
 			planned.identity = identityWith(planned.provider, req.URL, false, req.SelectedChildren)
@@ -97,6 +100,9 @@ func keepPixelFiles(files []plannedFile, selected []string) ([]plannedFile, erro
 // de partes paralelas. Pasta baixa um arquivo de cada vez, em fluxo único,
 // para não abrir várias conexões nem juntar partes no disco.
 func (s *Service) transferItem(ctx context.Context, client *http.Client, snapshot Item) (uint64, error) {
+	if snapshot.Provider == "YouTube" {
+		return s.transferYouTube(ctx, snapshot)
+	}
 	planned, err := s.plan(ctx, withCaptchaToken(snapshot.URL, snapshot.CaptchaToken))
 	if err != nil {
 		return snapshot.BytesDownloaded, err

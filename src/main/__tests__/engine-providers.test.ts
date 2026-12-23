@@ -15,8 +15,8 @@ describe('engineProvidersEnv', () => {
     expect(engineProvidersEnv({ GDL_ENGINE_PROVIDERS: '' })).toBe('')
   })
 
-  it('liga o Direct HTTP, o PixelDrain, o Gofile, o MediaFire, o Google Drive, o OneDrive, o pCloud, o Mega e o TeraBox no motor Go', () => {
-    expect(ENGINE_PROVIDERS).toEqual(['Direct HTTP', 'PixelDrain', 'Gofile', 'MediaFire', 'Google Drive', 'OneDrive', 'pCloud', 'Mega', 'Terabox'])
-    expect(engineProvidersEnv({})).toBe('Direct HTTP,PixelDrain,Gofile,MediaFire,Google Drive,OneDrive,pCloud,Mega,Terabox')
+  it('liga o Direct HTTP, o PixelDrain, o Gofile, o MediaFire, o Google Drive, o OneDrive, o pCloud, o Mega, o TeraBox e o YouTube no motor Go', () => {
+    expect(ENGINE_PROVIDERS).toEqual(['Direct HTTP', 'PixelDrain', 'Gofile', 'MediaFire', 'Google Drive', 'OneDrive', 'pCloud', 'Mega', 'Terabox', 'YouTube'])
+    expect(engineProvidersEnv({})).toBe('Direct HTTP,PixelDrain,Gofile,MediaFire,Google Drive,OneDrive,pCloud,Mega,Terabox,YouTube')
   })
 })

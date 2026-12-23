@@ -52,43 +52,42 @@ func TestDetectProviderNameYouTube(t *testing.T) {
 }
 
 func TestDetectsChannelURLsAndLimitsChannelCapture(t *testing.T) {
-	p := YouTubeProvider{}
-	if !p.IsChannelURL("https://www.youtube.com/@canal/videos") {
+	if !isChannelURL("https://www.youtube.com/@canal/videos") {
 		t.Fatalf("expected @canal/videos to be channel")
 	}
-	if !p.IsChannelURL("https://www.youtube.com/channel/UCabc123") {
+	if !isChannelURL("https://www.youtube.com/channel/UCabc123") {
 		t.Fatalf("expected channel/ to be channel")
 	}
-	if p.IsChannelURL("https://www.youtube.com/watch?v=xF8l17MJkMk") {
+	if isChannelURL("https://www.youtube.com/watch?v=xF8l17MJkMk") {
 		t.Fatalf("expected watch not channel")
 	}
 	// also test c/ @ music etc
-	if !p.IsChannelURL("https://www.youtube.com/c/MyChannel") {
+	if !isChannelURL("https://www.youtube.com/c/MyChannel") {
 		t.Fatalf("expected c/ to be channel")
 	}
-	if !p.IsChannelURL("https://www.youtube.com/user/SomeUser") {
+	if !isChannelURL("https://www.youtube.com/user/SomeUser") {
 		t.Fatalf("expected user/ to be channel")
 	}
-	if !p.IsChannelURL("https://www.youtube.com/@canal/streams") {
+	if !isChannelURL("https://www.youtube.com/@canal/streams") {
 		t.Fatalf("expected @canal/streams to be channel")
 	}
 	// channel limit
-	lim := p.ChannelLimit("https://www.youtube.com/@canal#ytdlp_channel_limit=40")
+	lim := channelLimit("https://www.youtube.com/@canal#ytdlp_channel_limit=40")
 	if lim == nil || *lim != 40 {
 		t.Fatalf("expected 40 got %v", lim)
 	}
-	lim2 := p.ChannelLimit("https://www.youtube.com/@canal#ytdlp_channel_limit=5000")
+	lim2 := channelLimit("https://www.youtube.com/@canal#ytdlp_channel_limit=5000")
 	if lim2 == nil || *lim2 != 1000 {
 		t.Fatalf("expected clamped 1000 got %v", lim2)
 	}
 	// ytdlp_limit alias
-	lim3 := p.ChannelLimit("https://www.youtube.com/@canal#ytdlp_limit=5")
+	lim3 := channelLimit("https://www.youtube.com/@canal#ytdlp_limit=5")
 	if lim3 == nil || *lim3 != 5 {
 		t.Fatalf("expected 5 got %v", lim3)
 	}
 	// env var
 	t.Setenv("GDOWNLOADER_YOUTUBE_CHANNEL_LIMIT", "7")
-	lim4 := p.ChannelLimit("https://www.youtube.com/@canal")
+	lim4 := channelLimit("https://www.youtube.com/@canal")
 	if lim4 == nil || *lim4 != 7 {
 		t.Fatalf("expected env 7 got %v", lim4)
 	}
@@ -96,8 +95,7 @@ func TestDetectsChannelURLsAndLimitsChannelCapture(t *testing.T) {
 }
 
 func TestParsesYtDlpProgressWithRealTotal(t *testing.T) {
-	p := YouTubeProvider{}
-	upd := p.ParseProgress("GDLPROG  42.5% 1.5MiB/s 00:09")
+	upd := parseProgress("GDLPROG  42.5% 1.5MiB/s 00:09")
 	if upd == nil {
 		t.Fatal("expected parse progress")
 	}
@@ -116,8 +114,7 @@ func TestParsesYtDlpProgressWithRealTotal(t *testing.T) {
 }
 
 func TestParsesYtDlpProgressWithSyntheticTotalWhenTotalIsNA(t *testing.T) {
-	p := YouTubeProvider{}
-	upd := p.ParseProgress("GDLPROG  25.0% N/A 00:00")
+	upd := parseProgress("GDLPROG  25.0% N/A 00:00")
 	if upd == nil {
 		t.Fatal("expected parse")
 	}
@@ -130,28 +127,26 @@ func TestParsesYtDlpProgressWithSyntheticTotalWhenTotalIsNA(t *testing.T) {
 }
 
 func TestSplitMediaPhaseProgressDoesNotOverlapRanges(t *testing.T) {
-	p := YouTubeProvider{}
-	if got := p.PhaseProgress(SyntheticProgressTotal, 1, true); got != 8500 {
+	if got := phaseProgress(SyntheticProgressTotal, 1, true); got != 8500 {
 		t.Fatalf("phase1 %d want 8500", got)
 	}
-	if got := p.PhaseProgress(0, 2, true); got != 8500 {
+	if got := phaseProgress(0, 2, true); got != 8500 {
 		t.Fatalf("phase2 start %d want 8500", got)
 	}
-	if got := p.PhaseProgress(SyntheticProgressTotal, 2, true); got != 9500 {
+	if got := phaseProgress(SyntheticProgressTotal, 2, true); got != 9500 {
 		t.Fatalf("phase2 end %d want 9500", got)
 	}
-	if got := p.MergeProgress(true); got != 9600 {
+	if got := mergeProgress(true); got != 9600 {
 		t.Fatalf("merge %d want 9600", got)
 	}
 	// non-split
-	base, span := p.PhaseBounds(0, false)
+	base, span := phaseBounds(0, false)
 	if base != 0 || span != 9500 {
 		t.Fatalf("non-split bounds %d,%d", base, span)
 	}
 }
 
 func TestAddsBestFallbackWhenSplitFormatHasNone(t *testing.T) {
-	p := YouTubeProvider{}
 	cases := map[string]string{
 		"bestvideo+bestaudio":      "bestvideo+bestaudio/best",
 		"136+bestaudio":            "136+bestaudio/best",
@@ -162,74 +157,70 @@ func TestAddsBestFallbackWhenSplitFormatHasNone(t *testing.T) {
 		"  136 ":                   "136",
 	}
 	for in, want := range cases {
-		if got := p.ResolveFormatSelector(in); got != want {
+		if got := resolveFormatSelector(in); got != want {
 			t.Fatalf("ResolveFormatSelector(%q)=%q want %q", in, got, want)
 		}
 	}
 }
 
 func TestReadsSelectedMergeFormatFromChildFragment(t *testing.T) {
-	p := YouTubeProvider{}
 	children := []string{"https://www.youtube.com/watch?v=x#ytdlp_format=bestvideo%2Bbestaudio&ytdlp_merge_format=mkv"}
-	val := p.SelectedValue(&children, "ytdlp_merge_format")
+	val := selectedValue(&children, "ytdlp_merge_format")
 	if val == nil || *val != "mkv" {
 		t.Fatalf("expected mkv got %v", val)
 	}
-	if v := p.NormalizeMergeFormat("MKV"); v == nil || *v != "mkv" {
+	if v := normalizeMergeFormat("MKV"); v == nil || *v != "mkv" {
 		t.Fatalf("expected mkv normalized")
 	}
-	if v := p.NormalizeMergeFormat("avi"); v != nil {
+	if v := normalizeMergeFormat("avi"); v != nil {
 		t.Fatalf("expected nil for avi")
 	}
-	if v := p.NormalizeMergeFormat(".mp4"); v == nil || *v != "mp4" {
+	if v := normalizeMergeFormat(".mp4"); v == nil || *v != "mp4" {
 		t.Fatalf("expected mp4 with dot")
 	}
 }
 
 func TestPackAndChaptersWriteInsideTheDownloadFolder(t *testing.T) {
-	p := YouTubeProvider{}
-	if got := p.OutputTemplate("/tmp/The Soviet Unix", true); got != "/tmp/The Soviet Unix/The Soviet Unix.%(ext)s" {
+	if got := outputTemplate("/tmp/The Soviet Unix", true); got != "/tmp/The Soviet Unix/The Soviet Unix.%(ext)s" {
 		t.Fatalf("outputTemplate folder %q", got)
 	}
-	if got := p.OutputTemplate("/tmp/The Soviet Unix.mp4", false); got != "/tmp/The Soviet Unix.mp4" {
+	if got := outputTemplate("/tmp/The Soviet Unix.mp4", false); got != "/tmp/The Soviet Unix.mp4" {
 		t.Fatalf("outputTemplate file %q", got)
 	}
-	if got := p.ChapterOutputTemplate("/tmp/The Soviet Unix"); got != "/tmp/The Soviet Unix/%(title)s - %(section_number)03d %(section_title)s.%(ext)s" {
+	if got := chapterOutputTemplate("/tmp/The Soviet Unix"); got != "/tmp/The Soviet Unix/%(title)s - %(section_number)03d %(section_title)s.%(ext)s" {
 		t.Fatalf("chapter template %q", got)
 	}
 }
 
 func TestCleanURLAndFragmentValue(t *testing.T) {
-	p := YouTubeProvider{}
 	// cleanURL should strip #ytdlp_ but keep si
 	url := "https://youtu.be/abc?si=xyz#ytdlp_format=123&ytdlp_merge_format=mkv"
-	if got := p.CleanURL(url); got != "https://youtu.be/abc?si=xyz" {
+	if got := cleanURL(url); got != "https://youtu.be/abc?si=xyz" {
 		t.Fatalf("CleanURL %q", got)
 	}
 	// fragment after #ytdlp_ should be stripped, but #ytdlp_without underscore? Rust split "#ytdlp_" only, so plain #frag keeps?
 	url2 := "https://example.com/page#section1"
-	if got := p.CleanURL(url2); got != url2 {
+	if got := cleanURL(url2); got != url2 {
 		t.Fatalf("CleanURL should keep #section1 got %q", got)
 	}
 	// fragmentValue decoding
 	furl := "https://www.youtube.com/watch?v=x#ytdlp_format=bestvideo%2Bbestaudio%2Fbest&ytdlp_merge_format=mp4"
-	if v := p.FragmentValue(furl, "ytdlp_format"); v == nil || *v != "bestvideo+bestaudio/best" {
+	if v := fragmentValue(furl, "ytdlp_format"); v == nil || *v != "bestvideo+bestaudio/best" {
 		t.Fatalf("fragmentValue decode failed got %v", v)
 	}
-	if v := p.FragmentValue(furl, "ytdlp_merge_format"); v == nil || *v != "mp4" {
+	if v := fragmentValue(furl, "ytdlp_merge_format"); v == nil || *v != "mp4" {
 		t.Fatalf("merge %v", v)
 	}
 }
 
 func TestSelectedPlaylistURLsFiltering(t *testing.T) {
-	p := YouTubeProvider{}
 	children := []string{
 		"https://www.youtube.com/watch?v=a#ytdlp_format=123",
 		"https://www.youtube.com/watch?v=b",
 		"https://www.youtube.com/watch?v=c#ytdlp_merge_format=mkv",
 	}
 	// first contains #ytdlp_format should be filtered
-	urls := p.SelectedPlaylistURLs(&children)
+	urls := selectedPlaylistURLs(&children)
 	if urls == nil || len(*urls) != 2 {
 		t.Fatalf("expected 2 urls got %v", urls)
 	}
@@ -239,7 +230,7 @@ func TestSelectedPlaylistURLsFiltering(t *testing.T) {
 	}
 	// when all are format, returns nil
 	onlyFormat := []string{"https://example.com#ytdlp_format=best"}
-	if got := p.SelectedPlaylistURLs(&onlyFormat); got != nil {
+	if got := selectedPlaylistURLs(&onlyFormat); got != nil {
 		t.Fatalf("expected nil")
 	}
 }
@@ -288,24 +279,23 @@ func TestBuildDownloadArgsStructure(t *testing.T) {
 }
 
 func TestParseSpeedAndEtaEdgeCases(t *testing.T) {
-	p := YouTubeProvider{}
-	if v := p.ParseSpeedBps("N/A"); v != 0 {
+	if v := parseSpeedBps("N/A"); v != 0 {
 		t.Fatalf("N/A should be 0")
 	}
-	if v := p.ParseSpeedBps("1.5MiB/s"); v != 1572864 {
+	if v := parseSpeedBps("1.5MiB/s"); v != 1572864 {
 		// 1.5 * 1024*1024
 		t.Fatalf("MiB speed %d", v)
 	}
-	if v := p.ParseSpeedBps("500KiB/s"); v != 512000 {
+	if v := parseSpeedBps("500KiB/s"); v != 512000 {
 		t.Fatalf("KiB %d", v)
 	}
-	if v := p.ParseEtaSecs("01:02"); v != 62 {
+	if v := parseEtaSecs("01:02"); v != 62 {
 		t.Fatalf("eta 01:02 %d", v)
 	}
-	if v := p.ParseEtaSecs("01:02:03"); v != 3723 {
+	if v := parseEtaSecs("01:02:03"); v != 3723 {
 		t.Fatalf("eta 01:02:03 %d", v)
 	}
-	if v := p.ParseEtaSecs("N/A"); v != 0 {
+	if v := parseEtaSecs("N/A"); v != 0 {
 		t.Fatalf("eta N/A 0")
 	}
 }
@@ -332,7 +322,7 @@ func TestPlaylistDetectionViaListParam(t *testing.T) {
 		"https://www.youtube.com/watch?v=VxEu1cI_aIw&list=PLPqoPgWuohm48cyOCSIHl0a_daKv9Hx0j&index=4",
 	}
 	for _, url := range links {
-		clean := p.CleanURL(url)
+		clean := cleanURL(url)
 		if !strings.Contains(clean, "list=") {
 			t.Fatalf("clean should contain list= %q", clean)
 		}
@@ -340,12 +330,12 @@ func TestPlaylistDetectionViaListParam(t *testing.T) {
 			t.Fatalf("should match youtube %q", url)
 		}
 		// isChannel should be false for playlist
-		if p.IsChannelURL(clean) {
+		if isChannelURL(clean) {
 			t.Fatalf("playlist should not be channel %q", clean)
 		}
 	}
 	// youtu.be should not be playlist
-	if strings.Contains(p.CleanURL("https://youtu.be/B-h4UHrD8b0?si=abc"), "list=") {
+	if strings.Contains(cleanURL("https://youtu.be/B-h4UHrD8b0?si=abc"), "list=") {
 		t.Fatalf("youtu.be should not contain list")
 	}
 }
@@ -369,7 +359,7 @@ func TestAll11LinksMatchesAndClean(t *testing.T) {
 		if !p.Matches(url) {
 			t.Fatalf("link should match youtube: %s", url)
 		}
-		if !strings.HasPrefix(p.CleanURL(url), "https://") {
+		if !strings.HasPrefix(cleanURL(url), "https://") {
 			t.Fatalf("clean url broken for %s", url)
 		}
 	}

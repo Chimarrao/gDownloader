@@ -387,33 +387,14 @@ func fetchGDriveInfo(rawURL string) (models.FileInfo, error) {
 
 // fetchYouTubeInfo (29 linhas) implementa fetchYouTubeInfo (29 linhas) no pacote providers, conforme o contrato de handler.go.
 func fetchYouTubeInfo(rawURL string, database *sql.DB, cachedThumb *string) (models.FileInfo, error) {
-	p := sites.YouTubeProvider{}
-	// Build DownloadContext from PublicSettings like Rust does (DownloadContext::default + public settings)
 	ctx := sites.DefaultDownloadContext()
-	ctx.CachedChannelThumbnailURL = cachedThumb
 	if database != nil {
-		if pub, err := db.LoadPublicSettings(database); err == nil {
-			ctx.ProxyMode = pub.ProxyMode
-			ctx.ProxyHost = pub.ProxyHost
-			ctx.ProxyPort = pub.ProxyPort
-			if pub.ProxyUsername != nil {
-				ctx.ProxyUsername = pub.ProxyUsername
-			}
-			if pub.ProxyPassword != nil {
-				ctx.ProxyPassword = pub.ProxyPassword
-			}
-			ctx.YoutubeUseCookies = pub.YoutubeUseCookies
-			ctx.YoutubeCookieBrowser = pub.YoutubeCookieBrowser
-			ctx.YoutubeCookiesFile = pub.YoutubeCookiesFile
-			ctx.YoutubeMergeFormat = pub.YoutubeMergeFormat
-			ctx.YoutubeDownloadSubs = pub.YoutubeDownloadSubs
-			ctx.YoutubeSubLangs = pub.YoutubeSubLangs
-			ctx.YoutubeEmbedSubs = pub.YoutubeEmbedSubs
-			ctx.YoutubeSplitChapters = pub.YoutubeSplitChapters
-			ctx.YoutubeDownloadPack = pub.YoutubeDownloadPack
+		if settings, err := db.LoadPublicSettings(database); err == nil {
+			ctx = sites.DownloadContextFromSettings(settings)
 		}
 	}
-	return p.InfoFor(rawURL, &ctx)
+	ctx.CachedChannelThumbnailURL = cachedThumb
+	return sites.YouTubeProvider{}.InfoFor(rawURL, &ctx)
 }
 
 var _ = fmt.Sprintf

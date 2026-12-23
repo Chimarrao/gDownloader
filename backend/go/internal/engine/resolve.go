@@ -28,6 +28,15 @@ type downloadPlan struct {
 	// decrypt, quando preenchido, decifra o corpo baixado (Mega): recebe o corpo e a posição do
 	// primeiro byte dentro do arquivo, e devolve o corpo em claro.
 	decrypt bodyDecrypter
+	// youtube guarda o que o Add leu de um vídeo, playlist ou canal do YouTube.
+	youtube *youtubePlan
+	// children, quando preenchido, são os filhos que a lista mostra (no YouTube vêm do file-info,
+	// não de arquivos planejados).
+	children []FileChild
+	// fixedName diz que filename já é o nome final do item: vale mais que o nome do pedido.
+	fixedName bool
+	// meta é o que a lista mostra além do nome: miniatura, canal e duração.
+	meta itemMeta
 	// acquire, quando preenchido, entrega a URL e os cabeçalhos do arquivo único só na hora de
 	// baixar (TeraBox: salva na conta e pede o endereço). O plano do Add não o chama: preparar
 	// tem efeito na conta do usuário.
@@ -36,6 +45,14 @@ type downloadPlan struct {
 	// baixar agora é impossível (ex.: cota do Mega). Quem baixa devolve este erro na tentativa, e o
 	// motor o trata como qualquer falha (aqui, RATE_LIMIT: tenta de novo mais tarde).
 	failure error
+}
+
+// itemMeta são os dados de apresentação de um item (hoje só o YouTube preenche).
+type itemMeta struct {
+	thumbnailURL        *string
+	channelName         *string
+	channelThumbnailURL *string
+	durationSecs        *uint64
 }
 
 // plannedFile é um arquivo dentro de uma pasta. pageURL é o link que a
@@ -106,6 +123,9 @@ func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error)
 	terabox := sites.TeraboxProvider{}
 	if terabox.Matches(rawURL) {
 		return s.planTerabox(ctx, terabox, rawURL)
+	}
+	if (sites.YouTubeProvider{}).Matches(rawURL) {
+		return s.planYouTube(rawURL)
 	}
 	return downloadPlan{
 		provider: "Direct HTTP",

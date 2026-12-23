@@ -63,8 +63,19 @@ func (s *Service) Cancel(id string) error {
 	return s.persist(id, snapshot, "cancelled", "cancelled", message)
 }
 
+// copyOf devolve uma cópia do item (vazia se não existe).
+func (s *Service) copyOf(id string) Item {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if item := s.items[id]; item != nil {
+		return *item
+	}
+	return Item{}
+}
+
 // Remove tira um item encerrado da lista e apaga temporários. O arquivo final fica.
 func (s *Service) Remove(id string) error {
+	removed := s.copyOf(id)
 	dest, err := s.take(id, func(item *Item) error {
 		if isOpenStatus(item.Status) {
 			return fail(http.StatusConflict, "Só é possível remover downloads encerrados da lista")
@@ -75,6 +86,7 @@ func (s *Service) Remove(id string) error {
 		return err
 	}
 	cleanupTempArtifacts(dest)
+	removeYouTubeLeftovers(removed)
 	s.record(id, "removed", "Removido da lista")
 	return DeleteItem(context.Background(), s.db, id)
 }
@@ -95,6 +107,7 @@ func (s *Service) RemoveWithFiles(id string) error {
 	}
 	dest = item.DestPath
 	folder = item.IsFolder
+	removed := *item
 	preserve := false
 	for otherID, other := range s.items {
 		if otherID != id && other.DestPath == dest {
@@ -107,6 +120,7 @@ func (s *Service) RemoveWithFiles(id string) error {
 		return fail(http.StatusInternalServerError, "Falha ao apagar os arquivos físicos: "+err.Error())
 	}
 	cleanupTempArtifacts(dest)
+	removeYouTubeLeftovers(removed)
 	s.record(id, "removed_files", "Removido com arquivos físicos")
 	return DeleteItem(context.Background(), s.db, id)
 }
@@ -114,17 +128,18 @@ func (s *Service) RemoveWithFiles(id string) error {
 // ClearFinished tira concluídos e falhas sem progresso retomável.
 func (s *Service) ClearFinished() error {
 	s.mu.Lock()
-	var dests []string
+	var cleared []Item
 	for id, item := range s.items {
 		if keepInQueue(*item) {
 			continue
 		}
-		dests = append(dests, item.DestPath)
+		cleared = append(cleared, *item)
 		delete(s.items, id)
 	}
 	s.mu.Unlock()
-	for _, dest := range dests {
-		cleanupTempArtifacts(dest)
+	for _, item := range cleared {
+		cleanupTempArtifacts(item.DestPath)
+		removeYouTubeLeftovers(item)
 	}
 	return deleteFinished(context.Background(), s.db)
 }
