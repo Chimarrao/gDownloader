@@ -1,7 +1,6 @@
 use gdownloader_backend::providers::{
     akirabox::AkiraboxProvider,
     brupload::BruploadProvider,
-    brfiles::BrfilesProvider,
     detect_provider,
     katfile::KatfileProvider,
     rapidgator::RapidgatorProvider,
@@ -13,7 +12,6 @@ fn detect_provider_recognizes_newer_hosters() {
     let cases = [
         ("https://akirabox.to/qPez4W5ga3OY/file", "AkiraBox"),
         ("https://brupload.net/xaovuuhx2ry6", "BRUpload"),
-        ("https://brfiles.com/f/MoQFnG5r/Hannibal.S02e01.1080P.WEB-DL.DUAL.DUBLASERIES.TV.mkv", "BRFiles"),
         ("https://katfile.com/u1ifmhkgsyjx", "Katfile"),
         ("https://rapidgator.net/file/c2bd37a929081047efeff6ab088479dd/file.mp4.html", "Rapidgator"),
         ("https://transfer.it/t/JsbpUa9X0RIC", "Transfer.it"),
@@ -29,7 +27,6 @@ fn detect_provider_recognizes_newer_hosters() {
 fn direct_matches_cover_supported_aliases() {
     assert!(AkiraboxProvider::matches("https://akirabox.to/qPez4W5ga3OY/file"));
     assert!(BruploadProvider::matches("https://brupload.net/xaovuuhx2ry6"));
-    assert!(BrfilesProvider::matches("https://brfiles.com/d/kAZST1Am/"));
     assert!(KatfileProvider::matches("https://katfile.ws/u1ifmhkgsyjx"));
     assert!(RapidgatorProvider::matches("https://rapidgator.net/file/c2bd37a929081047efeff6ab088479dd/file.mp4.html"));
     assert!(TransferItProvider::matches("https://transfer.it/t/JsbpUa9X0RIC"));

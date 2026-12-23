@@ -153,7 +153,6 @@ pub fn update_global_proxy(mode: String, host: String, port: u16, username: Opti
 pub mod fichier;
 pub mod rapidgator;
 pub mod brupload;
-pub mod brfiles;
 pub mod akirabox;
 pub mod katfile;
 pub mod mega;
@@ -1091,9 +1090,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if brupload::BruploadProvider::matches(url) {
         return Some(Box::new(brupload::BruploadProvider));
-    }
-    if brfiles::BrfilesProvider::matches(url) {
-        return Some(Box::new(brfiles::BrfilesProvider));
     }
     if akirabox::AkiraboxProvider::matches(url) {
         return Some(Box::new(akirabox::AkiraboxProvider));

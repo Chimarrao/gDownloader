@@ -1,6 +1,5 @@
 mod common;
 
-use gdownloader_backend::providers::brfiles::BrfilesProvider;
 use gdownloader_backend::providers::fichier::FichierProvider;
 use gdownloader_backend::providers::katfile::KatfileProvider;
 use gdownloader_backend::providers::rapidgator::RapidgatorProvider;
@@ -8,18 +7,6 @@ use gdownloader_backend::providers::akirabox::AkiraboxProvider;
 use gdownloader_backend::providers::Provider;
 
 use common::{required_test_env, skip_if_missing, test_env};
-
-#[tokio::test]
-async fn real_brfiles_file_info_returns_name_when_configured() {
-    let url = required_test_env("TEST_BRFILES_FILE_URL");
-    if skip_if_missing(&url) {
-        return;
-    }
-
-    let info = BrfilesProvider.get_file_info(&url).await.unwrap();
-    assert!(!info.is_folder);
-    assert!(!info.filename.trim().is_empty());
-}
 
 #[tokio::test]
 async fn real_rapidgator_file_info_returns_name_when_configured() {
