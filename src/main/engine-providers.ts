@@ -12,8 +12,10 @@
  * com o cookie da sessão e os arquivos marcados. MediaFire baixa /file/ e a
  * pasta /folder/, com subpasta e o href lido na hora de gravar. Google Drive
  * baixa o arquivo e a pasta pública, com subpasta e o link lido na hora de gravar.
+ * OneDrive baixa o arquivo público (?download=1) e a pasta compartilhada :f:,
+ * com o cookie anônimo e a subpasta.
  */
-export const ENGINE_PROVIDERS: readonly string[] = ['Direct HTTP', 'PixelDrain', 'Gofile', 'MediaFire', 'Google Drive']
+export const ENGINE_PROVIDERS: readonly string[] = ['Direct HTTP', 'PixelDrain', 'Gofile', 'MediaFire', 'Google Drive', 'OneDrive']
 
 /**
  * Valor de GDL_ENGINE_PROVIDERS para os backends. A variável de ambiente do

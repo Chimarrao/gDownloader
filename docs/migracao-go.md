@@ -54,11 +54,11 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-22, HEAD 67e612d; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-23, HEAD e263ce4; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 21184 (início 26512; já saiu 20%)
-  arquivos de site (host) no Rust: 17 (início 22; já saiu 23%)
+  linhas de Rust: 20553 (início 26512; já saiu 22%)
+  arquivos de site (host) no Rust: 15 (início 22; já saiu 32%)
   rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
 PLACAR DE LEGIBILIDADE: TOTAL 114 violações (meta: 0)
@@ -192,10 +192,10 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 | `db.rs` | ~1550 | `internal/db` | PARCIAL. Go não tem upsert/load da fila. |
 | `migrations.rs` | 612 | `internal/db/migrations` | PARCIAL. Os dois aplicam o mesmo arquivo. Falta o teste de `PRAGMA table_info` lado a lado. |
 | `models.rs` | 685 | `internal/models` | PARCIAL. `Download` do Go usa camelCase; o Rust usa snake_case (sem `rename_all` na struct). Bug de contrato se o Go passar a servir `/downloads`. |
-| `routes/downloads.rs` | ~5900 | `internal/engine` | PARCIAL. O Go baixa HTTP direto, arquivo e pasta de PixelDrain, Gofile, MediaFire e Google Drive, e link público do OneDrive, pausa, retoma, cancela, remove, move, pin, prioridade e o kill switch de Tor (sem ligar o Tor). O JSON vai para o hub `/ws` quando a fila roda. Ainda não está ligado no `main.go`, então a UI segue no Rust. O limite de velocidade é só gravado. |
+| `routes/downloads.rs` | ~5900 | `internal/engine` | PARCIAL. O Go baixa HTTP direto, arquivo e pasta de PixelDrain, Gofile, MediaFire, Google Drive e OneDrive/SharePoint (arquivo público e pasta :f:), pausa, retoma, cancela, remove, move, pin, prioridade e o kill switch de Tor (sem ligar o Tor). O JSON vai para o hub `/ws` quando a fila roda. Os hosts de `ENGINE_PROVIDERS` já passam pelo motor; o resto da fila segue no Rust. O limite de velocidade é só gravado. |
 | `main.rs` + `lib.rs` | ~425 | `main.go` | PARCIAL. Os dois processos sobem. |
 
-### Providers (file-info no switch do Go: YouTube, Gofile, PixelDrain, Google Drive, MediaFire)
+### Providers (file-info no switch do Go: YouTube, Gofile, PixelDrain, Google Drive, MediaFire, OneDrive)
 
 | Arquivo | Linhas | Estado no Go |
 | --- | ---: | --- |
@@ -206,10 +206,10 @@ Click'n'Load, outro listener: `/flash/add` `/flash/addcrypted` `/flash/addcrypte
 | `gdrive.rs` | — | COMPLETO (2026-12-22). Arquivo e pasta pública no motor Go, com subpasta e link lido na hora de gravar. Página de cota não é gravada. O `.rs` e os testes Rust foram apagados. `ENGINE_PROVIDERS` inclui Google Drive. Sem prova no site real. |
 | `youtube.rs` | 1246 | PARCIAL. File-info no Go; sessão inválida volta ao Rust. |
 | `akirabox.rs` | 181 | PARCIAL. Helper HTTP existe; file-info do switch é HEAD. |
-| `1fichier.rs` `rapidgator.rs` `sendnow.rs` `brfiles.rs` `brupload.rs` `drime.rs` `moondl.rs` `transferit.rs` `archive.rs` `sharepoint.rs` | vários | PARCIAL. Há parser no Go. O switch de file-info não chama. Download no Rust. |
+| `1fichier.rs` `rapidgator.rs` `sendnow.rs` `brfiles.rs` `brupload.rs` `drime.rs` `moondl.rs` `transferit.rs` `archive.rs` | vários | PARCIAL. Há parser no Go. O switch de file-info não chama. Download no Rust. |
 | `mega.rs` `katfile.rs` `terabox.rs` | 895 / 300 / 917 | AUSENTE no Go. Katfile e Terabox passam pelo Electron. |
-| `sharepoint.rs` | | PARCIAL. Link público do OneDrive baixa no motor Go com `?download=1`, teste local. Login continua sem suporte. O `.rs` segue na fila viva. |
-| `pcloud.rs` `onedrive_business.rs` | 277 / 299 | PARCIAL. Motores de download no Go (`pcloudengine`, `onedriveengine`) chamados pelo Rust na porta 48653. |
+| `sharepoint.rs` `onedrive_business.rs` | — | COMPLETO (2026-12-23). Arquivo público com `?download=1` e pasta `:f:` no motor Go. Seleção pelo caminho no servidor. Login não foi inventado. Os `.rs` e o teste Rust foram apagados. `ENGINE_PROVIDERS` inclui OneDrive. O sidecar da porta 48653 continua para o pCloud. Sem prova no site real. |
+| `pcloud.rs` | 277 | PARCIAL. O Rust só encaminha para o `pcloudengine` na porta 48653. A fila principal ainda não baixa. |
 
 ## Mapa de `routes/downloads.rs`
 
@@ -256,12 +256,12 @@ Rust e Go subiam os dois o proxy de interceptação em 127.0.0.1:9667; `proxy_in
 `sua chamada no main.rs`, a rota em `lib.rs` e a dependência `rcgen` foram apagados. O Go é o único
 dono do proxy e das rotas /intercept*. **Fase 2e concluída (Fase 2 inteira):** as rotas mortas
 `/providers`, `/detect` e GET `/captcha` saíram do Rust; `detect_compare.py` passou a comparar o Go
-com o golden congelado `tools/e2e/detect_golden.json`. **Fase 3, PixelDrain, Gofile, MediaFire e Google Drive concluídos (2026-12-22):** arquivo e pasta no motor Go; `pixeldrain.rs`, `gofile.rs`, `mediafire.rs` e `gdrive.rs` apagados. Próximo passo: Fase 3, OneDrive/SharePoint.
+com o golden congelado `tools/e2e/detect_golden.json`. **Fase 3, PixelDrain, Gofile, MediaFire, Google Drive e OneDrive/SharePoint concluídos (2026-12-23):** arquivo e pasta no motor Go; `pixeldrain.rs`, `gofile.rs`, `mediafire.rs`, `gdrive.rs`, `sharepoint.rs` e `onedrive_business.rs` apagados. Próximo passo: Fase 3, pCloud.
 
 Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/cmd/contract` e golden files em `testdata/` gravados do Rust num banco vazio.
 
-`routes/stats.rs` foi apagado. `pixeldrain.rs`, `gofile.rs`, `mediafire.rs` e `gdrive.rs` também: o motor Go baixa esses hosts (arquivo e pasta). Apagar o `.rs` de um host só no commit em que esse host entra em `ENGINE_PROVIDERS`. O arquivo público do OneDrive já baixa; a pasta `:f:` continua no Rust, então o nome "OneDrive" ainda não entra em `ENGINE_PROVIDERS`.
+`routes/stats.rs` foi apagado. `pixeldrain.rs`, `gofile.rs`, `mediafire.rs`, `gdrive.rs`, `sharepoint.rs` e `onedrive_business.rs` também: o motor Go baixa esses hosts (arquivo e pasta). Apagar o `.rs` de um host só no commit em que esse host entra em `ENGINE_PROVIDERS`. OneDrive (arquivo público e pasta `:f:`) entrou em `ENGINE_PROVIDERS`. O sidecar da porta 48653 continua, porque o pCloud ainda é encaminhado por lá.
 
 Ainda não dá para apagar `backend/rust`. Os outros hosts ainda passam pela fila do Rust.
 
-Próximo passo: OneDrive/SharePoint (pasta `:f:` antes de registrar o provider; login não inventar). Pastas dos outros hosts continuam no Rust. `POST /config/downloads` e `POST /captcha/submit` (id que não é do motor) continuam no Rust porque acordam a fila em memória.
+Próximo passo: pCloud (a fila baixa pelo Fetch, sem abrir a porta 48653 no teste; login não inventar). Pastas dos outros hosts continuam no Rust. `POST /config/downloads` e `POST /captcha/submit` (id que não é do motor) continuam no Rust porque acordam a fila em memória.

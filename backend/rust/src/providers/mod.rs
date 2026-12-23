@@ -160,9 +160,9 @@ pub mod akirabox;
 pub mod archive;
 pub mod katfile;
 pub mod mega;
-pub mod onedrive_business;
+
 pub mod pcloud;
-pub mod sharepoint;
+
 pub mod terabox;
 pub mod transferit;
 pub mod sendnow;
@@ -1107,17 +1107,6 @@ pub fn detect_provider(url: &str) -> Option<Box<dyn Provider>> {
     }
     if youtube::YouTubeProvider::matches(url) {
         return Some(Box::new(youtube::YouTubeProvider));
-    }
-    // Precisa vir ANTES do SharePointProvider genérico abaixo: aquele casa
-    // qualquer host "*.sharepoint.com" indiscriminadamente (inclusive o
-    // formato de link de compartilhamento /:f:/ que só este provider sabe
-    // tratar de verdade — o genérico tentaria download=1 na URL crua e
-    // falharia com UNSUPPORTED).
-    if onedrive_business::OneDriveBusinessProvider::matches(url) {
-        return Some(Box::new(onedrive_business::OneDriveBusinessProvider));
-    }
-    if sharepoint::SharePointProvider::matches(url) {
-        return Some(Box::new(sharepoint::SharePointProvider));
     }
     if pcloud::PCloudProvider::matches(url) {
         return Some(Box::new(pcloud::PCloudProvider));

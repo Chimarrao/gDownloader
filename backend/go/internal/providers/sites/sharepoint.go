@@ -9,8 +9,9 @@ import (
 
 // Portado de backend/src/providers/sharepoint.rs — OneDrive/SharePoint public links.
 
-// SharePointProvider implementa os links públicos do OneDrive e SharePoint (onedrive.live.com,
-// 1drv.ms e *.sharepoint.com); login e pastas continuam sem suporte.
+// SharePointProvider baixa o arquivo público do OneDrive e do SharePoint
+// (onedrive.live.com, 1drv.ms e *.sharepoint.com) com ?download=1. A pasta
+// compartilhada :f: fica no motor onedriveengine. Login não é inventado.
 type SharePointProvider struct{}
 
 // Matches aceita onedrive.live.com, 1drv.ms e qualquer subdomínio de sharepoint.com,
@@ -160,10 +161,10 @@ func (p SharePointProvider) FetchFileInfo(client *http.Client, rawURL string) (s
 	}
 	defer resp.Body.Close()
 	if p.LooksLikeLogin(resp.Request.URL) {
-		return "", 0, nil, fmt.Errorf("UNSUPPORTED:OneDrive/SharePoint:Link não suportado pelo fluxo atual do OneDrive/SharePoint")
+		return "", 0, nil, oneDriveAuthRequired()
 	}
 	if !p.IsBinaryResponse(resp) {
-		return "", 0, nil, fmt.Errorf("UNSUPPORTED:OneDrive/SharePoint:Link não suportado pelo fluxo atual do OneDrive/SharePoint")
+		return "", 0, nil, oneDriveAuthRequired()
 	}
 	var filename string
 	if v := p.FilenameFromResponse(resp); v != nil {

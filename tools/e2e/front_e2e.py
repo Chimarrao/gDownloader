@@ -109,6 +109,7 @@ class Stack:
             "GDL_GOFILE_API": ORIGIN,
             "GDL_MEDIAFIRE_API": ORIGIN,
             "GDL_GDRIVE_API": ORIGIN,
+            "GDL_ONEDRIVE_API": ORIGIN,
         })
 
     def stop_go(self):
@@ -282,6 +283,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         global rate_hits, captcha_hits
         path = self._path()
+        if onedrive_dispatch(self):
+            return
         gdrive = gdrive_body(self.path)
         if gdrive is not None:
             body, ctype = gdrive
@@ -408,6 +411,77 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     time.sleep(0.008)
         except (BrokenPipeError, ConnectionResetError):
             return
+
+
+ONEDRIVE_ROOT = "/personal/e2e/Documents/Album"
+
+
+def onedrive_dispatch(handler):
+    """Pasta :f: falsa. O Go só chega aqui com GDL_ONEDRIVE_API."""
+    path = urllib.parse.unquote(handler._path())
+    if "/:f:/" in path:
+        handler.send_response(302)
+        handler.send_header("Set-Cookie", "FedAuth=anon; Path=/")
+        handler.send_header("Location", "/personal/e2e/_layouts/15/onedrive.aspx?id=" + urllib.parse.quote(ONEDRIVE_ROOT))
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+        return True
+    if path.startswith("/personal/e2e/_layouts/15/onedrive.aspx"):
+        handler.send_response(200)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+        return True
+    needs_cookie = "GetFolderByServerRelativeUrl('" in path or path.endswith("/download.aspx")
+    if needs_cookie and "FedAuth=anon" not in (handler.headers.get("Cookie") or ""):
+        body = b"sem cookie"
+        handler.send_response(401)
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+        return True
+    if "GetFolderByServerRelativeUrl('" in path:
+        body = json.dumps({"d": {"results": onedrive_rows(path)}}).encode()
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json;odata=verbose")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+        return True
+    if path.endswith("/download.aspx"):
+        source = urllib.parse.parse_qs(urllib.parse.urlparse(handler.path).query).get("SourceUrl", [""])[0]
+        files = {
+            ONEDRIVE_ROOT + "/a.bin": b"aaaa",
+            ONEDRIVE_ROOT + "/extra/b.bin": b"bbbb",
+        }
+        body = files.get(source)
+        if body is None:
+            handler.send_response(404)
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
+            return True
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/octet-stream")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+        return True
+    return False
+
+
+def onedrive_rows(path):
+    marker = "GetFolderByServerRelativeUrl('"
+    rest = path.split(marker, 1)[1]
+    folder, _, kind = rest.partition("')/")
+    if folder == ONEDRIVE_ROOT and kind == "Files":
+        return [{"Name": "a.bin", "ServerRelativeUrl": ONEDRIVE_ROOT + "/a.bin", "Length": "4"}]
+    if folder == ONEDRIVE_ROOT and kind == "Folders":
+        return [
+            {"Name": "Forms", "ServerRelativeUrl": ONEDRIVE_ROOT + "/Forms", "Length": "0"},
+            {"Name": "extra", "ServerRelativeUrl": ONEDRIVE_ROOT + "/extra", "Length": "0"},
+        ]
+    if folder == ONEDRIVE_ROOT + "/extra" and kind == "Files":
+        return [{"Name": "b.bin", "ServerRelativeUrl": ONEDRIVE_ROOT + "/extra/b.bin", "Length": "4"}]
+    return []
 
 
 def gdrive_body(raw_path):
@@ -735,6 +809,14 @@ def scenario_main():
               and paths == {"a.bin", "extra/b.bin"}
               and any(c.get("sourceUrl") == "https://drive.google.com/file/d/a/view" for c in (children or [])),
               (s, info))
+        od_dir = urllib.parse.quote("https://tenant.sharepoint.com/:f:/g/personal/e2e/token?e=1", safe="")
+        s, info = jget(front, "/file-info?url=" + od_dir)
+        children = info.get("children") if isinstance(info, dict) else None
+        paths = {c.get("path") for c in children} if isinstance(children, list) else set()
+        check("file-info do OneDrive (pasta :f:) vem do Go com subpasta",
+              s == 200 and isinstance(info, dict) and info.get("isFolder") is True and info.get("name") == "Album"
+              and paths == {"a.bin", "extra/b.bin"},
+              (s, info))
 
         if ENGINE:
             print("== download ponta a ponta pela fila, WebSocket aberto")
@@ -823,6 +905,19 @@ setTimeout(() => process.exit(0), 25000);
                 check("pasta do Google Drive baixa arquivo e subpasta",
                       gd_status == "complete" and created.get("provider") == "Google Drive" and files_ok,
                       (s, gd_status, created.get("provider"), files_ok, b[:240]))
+            if "OneDrive" in ENGINE.split(","):
+                s, b, _ = req(front, "POST", "/downloads", {
+                    "url": "https://tenant.sharepoint.com/:f:/g/personal/e2e/token?e=1", "dest_dir": dest,
+                })
+                created = json.loads(b) if s in (200, 201) else {}
+                od_id = created.get("id")
+                od_item = wait_status(front, od_id, ("complete", "error")) if od_id else None
+                od_status = od_item.get("status") if od_item else None
+                folder = os.path.join(dest, "Album")
+                files_ok = os.path.isfile(os.path.join(folder, "a.bin")) and os.path.isfile(os.path.join(folder, "extra", "b.bin"))
+                check("pasta do OneDrive baixa arquivo e subpasta",
+                      od_status == "complete" and created.get("provider") == "OneDrive" and files_ok,
+                      (s, od_status, created.get("provider"), files_ok, b[:240]))
         else:
             print("== motor desligado: o Rust não reconhece mais Direct HTTP (fica com o motor Go)")
             s, _, _ = req(front, "POST", "/downloads", {"url": ORIGIN + "/video.bin", "dest_dir": dest, "filename": "video.bin"})

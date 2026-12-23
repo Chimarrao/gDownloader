@@ -1,5 +1,5 @@
 // pCloud — proxy fino pro motor de download em Go (internal/pcloudengine),
-// no mesmo padrão do OneDrive (ver onedrive_business.rs): o Rust só orquestra
+// no mesmo padrão que o OneDrive usava: o Rust só orquestra
 // (fila, pause/retry, UI), o trabalho de rede de verdade (ler a árvore embutida
 // na página do link público, resolver URL de download por fileid, download com
 // resume) é todo feito no Go, via loopback numa porta fixa compartilhada.

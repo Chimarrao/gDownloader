@@ -25,6 +25,9 @@ func applySelection(planned downloadPlan, req AddRequest) (downloadPlan, error) 
 	if planned.provider == "Google Drive" && planned.folder {
 		return shapeGoogleDrive(planned, req)
 	}
+	if planned.provider == "OneDrive" && planned.folder {
+		return shapeOneDrive(planned, req)
+	}
 	if !planned.folder {
 		if len(req.SelectedChildren) > 0 {
 			planned.identity = identityWith(planned.provider, req.URL, false, req.SelectedChildren)

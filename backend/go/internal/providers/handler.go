@@ -156,6 +156,8 @@ func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		info, err = fetchMediaFireInfo(rawURL)
 	case "Google Drive":
 		info, err = fetchGDriveInfo(rawURL)
+	case "OneDrive":
+		info, err = sites.SharePointProvider{}.FileInfo(r.Context(), nil, rawURL, "")
 	default:
 		info, err = fetchDirectHTTPInfo(rawURL)
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gdownloader-go/internal/providers/sites"
+	"gdownloader-go/internal/providers/sites/engines/onedriveengine"
 )
 
 // downloadPlan é o que a fila precisa antes de gravar o item.
@@ -144,10 +145,12 @@ func (s *Service) planMediaFireFolder(ctx context.Context, mediafire sites.Media
 	return planned, nil
 }
 
-// planOneDrive resolve links do OneDrive/SharePoint escolhendo o host de API
-// conforme o domínio (SharePoint mantém o subdomínio; 1drv.ms e OneDrive
-// pessoal usam os hosts padrão) e devolve o plano do arquivo.
+// planOneDrive manda a pasta :f: para a lista com cookie anônimo. O arquivo
+// público continua com ?download=1. Os dois compartilham o nome OneDrive.
 func (s *Service) planOneDrive(ctx context.Context, onedrive sites.SharePointProvider, rawURL string) (downloadPlan, error) {
+	if onedriveengine.Matches(rawURL) {
+		return s.planOneDriveFolder(ctx, rawURL)
+	}
 	name, size, fetchURL, err := onedrive.PlanDownload(
 		ctx, nil, rawURL, s.apiBaseFor(onedriveHostKey(rawURL)),
 	)
