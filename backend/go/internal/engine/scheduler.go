@@ -36,7 +36,7 @@ func (s *Service) noteTorWaitLocked() []Item {
 		if item.Status != "pending" {
 			continue
 		}
-		waiting := item.TorRequired && s.torPort == 0
+		waiting := item.TorRequired && !s.torUpLocked()
 		kind := ""
 		if item.ErrorKind != nil {
 			kind = *item.ErrorKind
@@ -120,7 +120,7 @@ func (s *Service) collectCandidatesLocked() ([]startCandidate, map[string]int, m
 		if !canStart(item) || s.running[item.ID] {
 			continue
 		}
-		if item.TorRequired && s.torPort == 0 {
+		if item.TorRequired && !s.torUpLocked() {
 			continue
 		}
 		pending = append(pending, startCandidate{
@@ -146,7 +146,7 @@ func (s *Service) claimLocked(id string) (bool, Item, bool) {
 	if !canStart(item) && item.Status != "downloading" {
 		return false, *item, true
 	}
-	if item.TorRequired && s.torPort == 0 {
+	if item.TorRequired && !s.torUpLocked() {
 		hint := torWaitMessage
 		kind := "tor_required"
 		item.Error = &hint

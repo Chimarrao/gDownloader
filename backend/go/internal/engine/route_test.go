@@ -192,3 +192,83 @@ func serveSocks(conn net.Conn, users *sockUsers) {
 	go func() { _, _ = io.Copy(target, conn) }()
 	_, _ = io.Copy(conn, target)
 }
+
+// O botão Tor do app (modo global) leva TODO download ao Tor, mesmo sem "Tor obrigatório", usando o
+// host e a porta das configurações; sem eles, 127.0.0.1:9150 como no Rust. Desligado, volta ao direto.
+func TestModoGlobalDoTorRotaTodoDownload(t *testing.T) {
+	service := New(openEngineDB(t), 1)
+	service.seed(Item{ID: "comum-1", Provider: "PixelDrain", Status: "pending"})
+	route := func() *NetworkRoute {
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		return service.routeForLocked(service.items["comum-1"])
+	}
+	if route() != nil {
+		t.Fatal("sem Tor ligado o download vai direto")
+	}
+	service.SetGlobalTor(true, "", 0)
+	if got := route(); got == nil || got.ProxyHost != "127.0.0.1" || got.ProxyPort != 9150 || !got.Isolated {
+		t.Fatalf("modo global sem endereço deveria usar 127.0.0.1:9150: %+v", got)
+	}
+	service.SetGlobalTor(true, "10.0.0.5", 9050)
+	if got := route(); got == nil || got.ProxyHost != "10.0.0.5" || got.ProxyPort != 9050 {
+		t.Fatalf("modo global deveria usar o Tor das configurações: %+v", got)
+	}
+	service.SetGlobalTor(false, "", 0)
+	if route() != nil {
+		t.Fatal("modo global desligado volta ao download direto")
+	}
+}
+
+// Item com Tor obrigatório só espera enquanto não há Tor nenhum: o modo global conta como Tor.
+func TestTorObrigatorioNaoEsperaComModoGlobal(t *testing.T) {
+	service := New(openEngineDB(t), 1)
+	service.seed(Item{ID: "obrig-1", Provider: "PixelDrain", Status: "pending", TorRequired: true})
+	service.mu.Lock()
+	esperaSemTor := !service.torUpLocked()
+	service.mu.Unlock()
+	if !esperaSemTor {
+		t.Fatal("sem Tor o item obrigatório deve esperar")
+	}
+	service.SetGlobalTor(true, "", 0)
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if !service.torUpLocked() {
+		t.Fatal("com o modo global ligado há Tor para usar")
+	}
+}
+
+// Kill switch: o Tor cai no meio do download com "Tor obrigatório". O item volta à fila esperando o
+// Tor (nunca continua por outro caminho) e a conexão em andamento é derrubada.
+func TestTorQueDaiMandaOItemObrigatorioDeVoltaParaAFila(t *testing.T) {
+	release := make(chan struct{})
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000000")
+		_, _ = w.Write(make([]byte, 1000))
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer origin.Close()
+	defer close(release)
+	socks, _ := listenSocks(t)
+	defer socks.Close()
+	service := New(openEngineDB(t), 1)
+	service.SetTorPort(uint16(socks.Addr().(*net.TCPAddr).Port))
+	name := "cai.bin"
+	item, err := service.Add(context.Background(), AddRequest{
+		URL: origin.URL + "/cai.bin", DestDir: t.TempDir(), Filename: &name, TorRequired: boolPtr(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, service, item.ID, "downloading")
+	service.SetTorPort(0)
+	waitStatus(t, service, item.ID, "pending")
+	got := mustItem(t, service, item.ID)
+	if got.ErrorKind == nil || *got.ErrorKind != "tor_required" {
+		t.Fatalf("esperava tor_required, veio %v", got.ErrorKind)
+	}
+}

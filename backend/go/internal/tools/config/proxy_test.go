@@ -161,7 +161,7 @@ func TestProxyURLPorModo(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := modelsSettingsForProxy(tc.mode, tc.host, tc.port, tc.username, tc.password)
-			got, err := proxyURLFromSettings(settings)
+			got, err := ProxyURL(settings)
 			if err != nil {
 				t.Fatalf("erro inesperado: %v", err)
 			}

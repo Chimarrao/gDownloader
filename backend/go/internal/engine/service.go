@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sort"
 	"sync"
 
 	"gdownloader-go/internal/providers/sites"
@@ -24,6 +25,11 @@ type Service struct {
 	running   map[string]bool
 	// torPort 0 = o usuário não ligou o Tor. Este campo nunca dispara o processo.
 	torPort uint16
+	// globalTor é o botão "Tor" do app ligado (proxyMode "tor" e startTor nas configurações): TODO
+	// download passa pelo Tor, cada um com o seu circuito. host e porta são os do Tor que o app abriu.
+	globalTor     bool
+	globalTorHost string
+	globalTorPort uint16
 	// apiBase troca o host de um provider nos testes. O main.go não preenche.
 	apiBase map[string]string
 	// globalBps é o teto total de banda, em bytes/s. 0 não limita.
@@ -93,6 +99,13 @@ func (s *Service) List() []Item {
 	for _, item := range s.items {
 		out = append(out, *item)
 	}
+	// Como o Rust: prioridade maior primeiro e, no empate, o mais recente.
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Priority != out[j].Priority {
+			return out[i].Priority > out[j].Priority
+		}
+		return out[i].CreatedAt > out[j].CreatedAt
+	})
 	return out
 }
 

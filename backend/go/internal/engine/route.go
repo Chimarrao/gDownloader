@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"golang.org/x/net/proxy"
 )
@@ -19,6 +20,9 @@ func (s *Service) SetTorPort(port uint16) {
 	s.mu.Lock()
 	s.torPort = port
 	s.mu.Unlock()
+	if port == 0 {
+		s.stopTorlessDownloads()
+	}
 	s.schedule()
 }
 
@@ -35,9 +39,9 @@ func (s *Service) prepareClient(item *Item) (*http.Client, error) {
 		current.NetworkRoute = route
 	}
 	snapshot := *current
-	port := s.torPort
+	up := s.torUpLocked()
 	s.mu.Unlock()
-	if snapshot.TorRequired && port == 0 {
+	if snapshot.TorRequired && !up {
 		return nil, fmt.Errorf("Aguardando Tor (kill switch ativo para este download)")
 	}
 	if route == nil {
@@ -49,14 +53,53 @@ func (s *Service) prepareClient(item *Item) (*http.Client, error) {
 	return socksClient(route)
 }
 
+// SetGlobalTor liga ou desliga o modo "tudo via Tor" (o botão Tor do app). host e porta são os do
+// Tor que o app abriu; vazios/zero valem 127.0.0.1:9150, como no Rust. Não inicia o Tor. Só os
+// downloads que começam depois passam a usar a rota; os que já baixam seguem como estavam.
+func (s *Service) SetGlobalTor(enabled bool, host string, port uint16) {
+	s.mu.Lock()
+	s.globalTor, s.globalTorHost, s.globalTorPort = enabled, host, port
+	s.mu.Unlock()
+	if !enabled {
+		s.stopTorlessDownloads()
+	}
+	s.schedule()
+}
+
+// torUpLocked diz se há Tor para usar: a porta isolada que o app informou ou o modo global ligado.
+// Roda com s.mu preso.
+func (s *Service) torUpLocked() bool {
+	return s.torPort != 0 || s.globalTor
+}
+
+// torAddressLocked devolve onde está o SOCKS do Tor: a porta isolada informada pelo app (em
+// 127.0.0.1) ou, no modo global, o host e a porta das configurações (padrão 127.0.0.1:9150). Porta 0
+// quando não há Tor. Roda com s.mu preso.
+func (s *Service) torAddressLocked() (string, uint16) {
+	host := strings.TrimSpace(s.globalTorHost)
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	if s.torPort != 0 {
+		return host, s.torPort
+	}
+	if !s.globalTor {
+		return host, 0
+	}
+	if s.globalTorPort != 0 {
+		return host, s.globalTorPort
+	}
+	return host, 9150
+}
+
 // routeForLocked devolve a rota Tor isolada, ou nil para ir direto.
 // auto_tor_on_limit só usa Tor depois de um rate limit, e só se a porta existe.
 func (s *Service) routeForLocked(item *Item) *NetworkRoute {
-	port := s.torPort
+	host, port := s.torAddressLocked()
 	if port == 0 || item == nil {
 		return nil
 	}
-	want := item.TorRequired || (item.AutoTorOnLimit && item.Status == "rate_limited")
+	want := s.globalTor || item.TorRequired || (item.AutoTorOnLimit && item.Status == "rate_limited")
 	if item.NetworkRoute != nil && item.NetworkRoute.Mode == "tor" && (item.TorRequired || item.AutoTorOnLimit) {
 		want = true
 	}
@@ -78,7 +121,7 @@ func (s *Service) routeForLocked(item *Item) *NetworkRoute {
 	user := "gdl-" + shortID(item.ID) + "-0"
 	pass := randomSecret()
 	return &NetworkRoute{
-		Mode: "tor", Isolated: true, ProxyHost: "127.0.0.1", ProxyPort: port,
+		Mode: "tor", Isolated: true, ProxyHost: host, ProxyPort: port,
 		ProxyUsername: &user, ProxyPassword: &pass,
 	}
 }

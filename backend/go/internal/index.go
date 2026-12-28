@@ -27,7 +27,9 @@ import (
 
 	"github.com/gorilla/mux"
 
+	"gdownloader-go/internal/db"
 	"gdownloader-go/internal/engine"
+	"gdownloader-go/internal/models"
 	"gdownloader-go/internal/providers/sites"
 )
 
@@ -626,12 +628,22 @@ func (f *Front) EnableEngine(router *mux.Router, database *sql.DB, providerList 
 	motor := engine.New(database, 0)
 	motor.SetProviders(names)
 	f.motor = motor
+	if settings, err := db.LoadPublicSettings(database); err == nil {
+		motor.SetGlobalTor(settings.ProxyMode == "tor" && settings.StartTor, settings.ProxyHost, settings.ProxyPort)
+	}
 	if err := motor.Restore(context.Background()); err != nil {
 		log.Printf("motor Go: falha ao restaurar a fila: %v", err)
 	}
 	f.RegisterDownloads(router, motor)
 	log.Printf("motor Go: assumiu os providers %v", names)
 	return true
+}
+
+// StartTicker liga o relógio de um segundo do motor (estatísticas e kill switch). Sem motor, nada.
+func (f *Front) StartTicker(ctx context.Context) {
+	if f.motor != nil {
+		go f.motor.RunTicker(ctx)
+	}
 }
 
 // SyncPackage avisa o motor de que um download entrou (ou saiu, com packageID vazio) de um pacote.
@@ -658,6 +670,15 @@ func (f *Front) ApplyLimits(maxConcurrent int, globalBytesPerSec uint64) {
 		return
 	}
 	f.motor.SetLimits(maxConcurrent, globalBytesPerSec)
+}
+
+// ApplyGlobalTor repassa ao motor o botão Tor do app (proxyMode "tor" com startTor ligado), lido das
+// configurações públicas que acabaram de ser gravadas. Não inicia o Tor.
+func (f *Front) ApplyGlobalTor(settings models.PublicSettings) {
+	if f.motor == nil {
+		return
+	}
+	f.motor.SetGlobalTor(settings.ProxyMode == "tor" && settings.StartTor, settings.ProxyHost, settings.ProxyPort)
 }
 
 // SetTorPort repassa a porta SOCKS que o usuário já abriu. Não inicia o Tor.

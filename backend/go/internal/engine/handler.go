@@ -13,6 +13,7 @@ import (
 // passariam a baixar a mesma fila.
 func Register(router *mux.Router, service *Service) {
 	registerQueueRoutes(router, service)
+	registerReportRoutes(router, service)
 	registerActionRoutes(router, service)
 	registerNumericOptionRoutes(router, service)
 	registerToggleOptionRoutes(router, service)
@@ -193,4 +194,31 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// registerReportRoutes registra as consultas do Capturador: grupos de duplicados e links já
+// conhecidos (na fila ou no histórico). Ficam antes das rotas com {id}.
+func registerReportRoutes(router *mux.Router, service *Service) {
+	router.HandleFunc("/downloads/duplicates", func(w http.ResponseWriter, r *http.Request) {
+		groups, err := service.Duplicates()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, groups)
+	}).Methods(http.MethodGet)
+	router.HandleFunc("/downloads/known-urls", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			URLs []string `json:"urls"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		known, err := service.KnownURLs(body.URLs)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"known": known})
+	}).Methods(http.MethodPost)
 }

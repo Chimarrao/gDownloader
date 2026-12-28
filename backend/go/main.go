@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -28,6 +29,7 @@ import (
 	"gdownloader-go/internal/engine/stats"
 	"gdownloader-go/internal/helpers/hashverify"
 	"gdownloader-go/internal/helpers/health"
+	"gdownloader-go/internal/models"
 	"gdownloader-go/internal/providers"
 	"gdownloader-go/internal/providers/sites/engines/onedriveengine"
 	"gdownloader-go/internal/providers/sites/engines/pcloudengine"
@@ -62,17 +64,6 @@ func main() {
 		log.Fatalf("falha nas migrações: %v", err)
 	}
 	log.Printf("Go: migrações ok, DB=%s", dbPath)
-
-	// Stats ticker — portado de lib.rs:114 (coleta a cada 1s e grava no ring buffer + broadcast)
-	go func() {
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		for range ticker.C {
-			// Em Go por enquanto sem scheduler de downloads em memória, registramos 0.
-			// Quando o scheduler Go for implementado, somará speed_bps dos downloads ativos como no Rust.
-			stats.DefaultManager.RecordStats(0, map[string]uint64{})
-		}
-	}()
 
 	// Checkpoint periódico do WAL — portado de lib.rs:85 (a cada 2 min trunca WAL para não inflar)
 	go func() {
@@ -134,6 +125,8 @@ func main() {
 	r := mux.NewRouter()
 	r.HandleFunc("/internal/legacy-port", legacy.LegacyPortHandler(os.Getenv("GDOWNLOADER_HELPER_TOKEN"))).Methods("POST")
 	gateway.EnableEngine(r, database, os.Getenv("GDL_ENGINE_PROVIDERS"))
+	// O relógio de um segundo da fila: velocidade no /stats/realtime, evento stats_tick e kill switch.
+	gateway.StartTicker(context.Background())
 
 	// Health — portado de routes/health.rs:7
 	r.HandleFunc("/health", health.Handler).Methods("GET")
@@ -270,6 +263,10 @@ func main() {
 			settings.MaxConcurrentDownloads = 1
 		}
 		gateway.ApplyLimits(settings.MaxConcurrentDownloads, settings.SpeedLimitKib*1024)
+		var tor models.PublicSettings
+		if json.Unmarshal(body, &tor) == nil {
+			gateway.ApplyGlobalTor(tor)
+		}
 		req.Body = io.NopCloser(bytes.NewReader(body))
 		config.UpdatePublicSettings(w, req, database)
 	})).Methods("POST")

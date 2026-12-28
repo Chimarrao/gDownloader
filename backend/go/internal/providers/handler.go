@@ -12,10 +12,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"gdownloader-go/internal/db"
 	"gdownloader-go/internal/models"
 	"gdownloader-go/internal/providers/sites"
+	"gdownloader-go/internal/tools/config"
 )
 
 type urlQuery struct {
@@ -142,6 +144,8 @@ func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 		cachedThumb = cached.ChannelThumbnailURL
 	}
 
+	client := fileInfoClient(database)
+
 	// Attempt provider-specific fetch where available, otherwise generic HEAD
 	var info models.FileInfo
 	var err error
@@ -149,45 +153,45 @@ func FileInfo(w http.ResponseWriter, r *http.Request, database *sql.DB) {
 	case "YouTube":
 		info, err = fetchYouTubeInfo(rawURL, database, cachedThumb)
 	case "Gofile":
-		info, err = fetchGofileInfo(rawURL)
+		info, err = fetchGofileInfo(rawURL, client)
 	case "PixelDrain":
-		info, err = fetchPixelDrainInfo(rawURL)
+		info, err = fetchPixelDrainInfo(rawURL, client)
 	case "MediaFire":
-		info, err = fetchMediaFireInfo(rawURL)
+		info, err = fetchMediaFireInfo(rawURL, client)
 	case "Google Drive":
-		info, err = fetchGDriveInfo(rawURL)
+		info, err = fetchGDriveInfo(rawURL, client)
 	case "OneDrive":
-		info, err = sites.SharePointProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.SharePointProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	case "pCloud":
 		info, err = sites.PCloudFileInfo(r.Context(), rawURL)
 	case "Mega":
-		info, err = sites.MegaProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.MegaProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	case "Terabox":
 		info, err = sites.TeraboxProvider{}.FileInfo(r.Context(), rawURL)
 	case "AkiraBox":
 		info, err = sites.AkiraboxProvider{}.FileInfo(r.Context(), rawURL)
 	case "Katfile":
-		info, err = sites.KatfileProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.KatfileProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	case "Send.now":
-		info, err = sites.SendNowProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.SendNowProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	case "1Fichier":
-		info, err = sites.FichierProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.FichierProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	case "Rapidgator":
-		info, err = sites.RapidgatorProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.RapidgatorProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	case "Transfer.it":
-		info, err = sites.TransferItProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.TransferItProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	case "BRFiles":
-		info, err = sites.BrfilesProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.BrfilesProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	case "BRUpload":
-		info, err = sites.BruploadProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.BruploadProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	case "MoonDL":
-		info, err = sites.MoonDLProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.MoonDLProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	case "Drime":
-		info, err = sites.DrimeProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.DrimeProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	case "Internet Archive":
-		info, err = sites.ArchiveProvider{}.FileInfo(r.Context(), nil, rawURL, "")
+		info, err = sites.ArchiveProvider{}.FileInfo(r.Context(), client, rawURL, "")
 	default:
-		info, err = fetchDirectHTTPInfo(rawURL)
+		info, err = fetchDirectHTTPInfo(rawURL, client)
 	}
 	if err != nil {
 		// Prettify similar to Rust downloads::prettify_download_error
@@ -255,9 +259,28 @@ func ClearFileInfoCache(w http.ResponseWriter, r *http.Request, database *sql.DB
 
 // --- FileInfo fetch helpers ---
 
+// fileInfoClient devolve o cliente HTTP das consultas de link: o proxy ou o Tor escolhido nas
+// configurações (o mesmo dos downloads), para o site não ver o IP real do usuário. nil quando a
+// conexão é direta ou as configurações não puderam ser lidas.
+func fileInfoClient(database *sql.DB) *http.Client {
+	settings, err := db.LoadPublicSettings(database)
+	if err != nil {
+		return nil
+	}
+	proxyURL, err := config.ProxyURL(settings)
+	if err != nil || proxyURL == nil {
+		return nil
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = http.ProxyURL(proxyURL)
+	return &http.Client{Transport: transport, Timeout: 90 * time.Second}
+}
+
 // fetchDirectHTTPInfo (70 linhas) implementa fetchDirectHTTPInfo (70 linhas) no pacote providers, conforme o contrato de handler.go.
-func fetchDirectHTTPInfo(rawURL string) (models.FileInfo, error) {
-	client := &http.Client{}
+func fetchDirectHTTPInfo(rawURL string, client *http.Client) (models.FileInfo, error) {
+	if client == nil {
+		client = &http.Client{}
+	}
 	// Try HEAD first
 	req, err := http.NewRequest("HEAD", rawURL, nil)
 	if err != nil {
@@ -386,25 +409,25 @@ func handlerFilenameFromURL(raw string) string {
 
 // fetchGofileInfo pede nome, tamanho e filhos à API do Gofile. apiBase vazio
 // usa o site real, ou GDL_GOFILE_API quando o teste aponta um servidor local.
-func fetchGofileInfo(rawURL string) (models.FileInfo, error) {
-	return sites.GofileProvider{}.FileInfo(context.Background(), nil, rawURL, "")
+func fetchGofileInfo(rawURL string, client *http.Client) (models.FileInfo, error) {
+	return sites.GofileProvider{}.FileInfo(context.Background(), client, rawURL, "")
 }
 
 // fetchPixelDrainInfo pede à API o arquivo (/u) ou a lista (/l). Caminho que
 // o host aceita mas não é /u/id nem /l/id devolve o erro do Rust, para o
 // Capturador não tratar a página HTML como se fosse um arquivo.
-func fetchPixelDrainInfo(rawURL string) (models.FileInfo, error) {
-	return sites.PixelDrainProvider{}.FileInfo(context.Background(), nil, rawURL, "")
+func fetchPixelDrainInfo(rawURL string, client *http.Client) (models.FileInfo, error) {
+	return sites.PixelDrainProvider{}.FileInfo(context.Background(), client, rawURL, "")
 }
 
-func fetchMediaFireInfo(rawURL string) (models.FileInfo, error) {
-	return sites.MediaFireProvider{}.FileInfo(context.Background(), nil, rawURL, "")
+func fetchMediaFireInfo(rawURL string, client *http.Client) (models.FileInfo, error) {
+	return sites.MediaFireProvider{}.FileInfo(context.Background(), client, rawURL, "")
 }
 
 // fetchGDriveInfo pede o arquivo ou a pasta ao Drive. GDL_GDRIVE_API, quando
 // o e2e aponta um servidor local, entra dentro do provider.
-func fetchGDriveInfo(rawURL string) (models.FileInfo, error) {
-	return sites.GDriveProvider{}.FileInfo(context.Background(), nil, rawURL, "")
+func fetchGDriveInfo(rawURL string, client *http.Client) (models.FileInfo, error) {
+	return sites.GDriveProvider{}.FileInfo(context.Background(), client, rawURL, "")
 }
 
 // fetchYouTubeInfo (29 linhas) implementa fetchYouTubeInfo (29 linhas) no pacote providers, conforme o contrato de handler.go.

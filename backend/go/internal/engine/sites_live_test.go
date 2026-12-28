@@ -56,7 +56,7 @@ func liveOne(t *testing.T, link string, limit uint64) {
 			message = *got.Error
 		}
 		t.Logf("   status=%s bytes=%d %s", got.Status, got.BytesDownloaded, message)
-		if got.Status == "complete" || got.BytesDownloaded >= limit || got.Status == "error" || got.Status == "corrupted" {
+		if got.Status == "complete" || got.BytesDownloaded >= limit || got.Status == "error" || got.Status == "corrupted" || got.Status == "waiting_captcha" {
 			break
 		}
 		time.Sleep(3 * time.Second)

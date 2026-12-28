@@ -73,7 +73,7 @@ func loadProxySettings(database *sql.DB) models.PublicSettings {
 // escolhido pelas configurações. Sem proxy, usa a conexão direta.
 func newProxyClient(settings models.PublicSettings) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	proxyURL, err := proxyURLFromSettings(settings)
+	proxyURL, err := ProxyURL(settings)
 	if err != nil {
 		return nil, err
 	}
@@ -83,11 +83,12 @@ func newProxyClient(settings models.PublicSettings) (*http.Client, error) {
 	return &http.Client{Transport: transport, Timeout: 15 * time.Second}, nil
 }
 
-// proxyURLFromSettings traduz proxyMode/host/porta/usuário/senha numa URL de
+// ProxyURL traduz proxyMode/host/porta/usuário/senha numa URL de
 // proxy do jeito que o Rust faz: "http"/"https" usa proxy HTTP, "socks5" usa
 // SOCKS5, "tor" usa socks5h em 127.0.0.1:9050 por padrão (para o DNS também
-// passar pelo Tor) e qualquer outro modo fica sem proxy.
-func proxyURLFromSettings(settings models.PublicSettings) (*url.URL, error) {
+// passar pelo Tor) e qualquer outro modo fica sem proxy (nil). Exportada para que as consultas de link usem o mesmo
+// proxy que os downloads.
+func ProxyURL(settings models.PublicSettings) (*url.URL, error) {
 	switch settings.ProxyMode {
 	case "http", "https":
 		return buildProxyURL("http", settings.ProxyHost, settings.ProxyPort,
