@@ -171,13 +171,20 @@ func (p BrfilesProvider) Resolve(ctx context.Context, base *http.Client, rawURL,
 	}
 	current = brfilesLocal(current, page)
 	wait := brfilesInitialWait(html)
+	steps := noRedirect(client)
 	for attempt := 0; attempt < brfilesAttempts; attempt++ {
 		if err := sleepContext(ctx, time.Duration(wait+1)*time.Second); err != nil {
 			return Resolved{}, err
 		}
-		response, err := brfilesOpen(ctx, client, current, page)
+		response, err := brfilesOpen(ctx, steps, current, page)
 		if err != nil {
 			return Resolved{}, err
+		}
+		// O servidor responde ao "?pt=" com um redirecionamento para o endereço do arquivo (com um
+		// dl_token). O "?pt=" vale uma vez só: quem baixa precisa usar o endereço do redirecionamento.
+		if target, ok := redirectTarget(response); ok {
+			response.Body.Close()
+			return Resolved{URL: target, Header: finalHeader(client, target, page)}, nil
 		}
 		if isFileResponse(response) {
 			response.Body.Close()

@@ -65,13 +65,9 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 	if info, err := os.Stat(dest); err == nil {
 		already = uint64(info.Size())
 	}
-	req, err := newFetchRequest(ctx, rawURL, headers, already)
+	resp, err := requestFetch(ctx, client, rawURL, headers, already)
 	if err != nil {
 		return already, err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return already, fmt.Errorf("baixar %s: %w", rawURL, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
@@ -99,6 +95,28 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 		onProgress(done, total)
 	}
 	return done, nil
+}
+
+// requestFetch faz o GET do arquivo. Servidor que recusa o Range (405 ou 501, como o BRFiles, que
+// anuncia Accept-Ranges e responde "Method not allowed") não consegue retomar: o pedido é refeito
+// sem Range e o arquivo recomeça do zero (openFetchFile trunca no 200).
+func requestFetch(ctx context.Context, client *http.Client, rawURL string, headers http.Header, already uint64) (*http.Response, error) {
+	for {
+		req, err := newFetchRequest(ctx, rawURL, headers, already)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("baixar %s: %w", rawURL, err)
+		}
+		if already > 0 && (resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented) {
+			resp.Body.Close()
+			already = 0
+			continue
+		}
+		return resp, nil
+	}
 }
 
 // newFetchRequest monta o GET com os cabeçalhos do provider e, quando já há

@@ -309,11 +309,9 @@ JÁ FEITO e provado (não refaça):
     contexto (sites.WithProxyURL) e o Send.now o envia em sendnow_resolve.
     PROVA AO VIVO (só leitura): Rapidgator 21 links, 1Fichier 6 pastas + resolução, Katfile 8
     páginas, Drime listagem, YouTube extensa (ver acima). NÃO PROVADO AO VIVO: Send.now, AkiraBox,
-    BRFiles, MoonDL, Transfer.it e BRUpload (o histórico do dono não tem link deles; o AkiraBox/Katfile
+    MoonDL, Transfer.it e BRUpload (o histórico do dono não tem link deles; o AkiraBox/Katfile
     e o Send.now ainda precisam do app aberto por causa do helper). Pendências conhecidas: (1) Drime:
-    RESOLVIDO em 2026-12-27 com um link real do dono: o parâmetro shareable_link da API precisa ser o HASH do link (o app mandava o id numérico, que dá 403 "This action is unauthorized"); com o hash o site responde 302 para o armazenamento (R2) e o motor baixa (testado ao vivo, ~38 MB de uma pasta de 19 GB, no disco interno, cancelado e apagado). Teste genérico ao vivo: GDL_LIVE_LINKS=<arquivo fora do git> GDL_LIVE_BYTES=<bytes> go test -run SiteAoVivo -v ./internal/engine. (2) BRFiles: o link final "?pt=" é aberto uma vez para provar que serve o
-    arquivo e outra pelo motor — se o site gastar o token na primeira, o download falha (precisa de
-    link real para saber); (3) 1Fichier: resposta que entrega o arquivo direto ao POST do formulário
+    RESOLVIDO em 2026-12-27 com um link real do dono: o parâmetro shareable_link da API precisa ser o HASH do link (o app mandava o id numérico, que dá 403 "This action is unauthorized"); com o hash o site responde 302 para o armazenamento (R2) e o motor baixa (testado ao vivo, ~38 MB de uma pasta de 19 GB, no disco interno, cancelado e apagado). Teste genérico ao vivo: GDL_LIVE_LINKS=<arquivo fora do git> GDL_LIVE_BYTES=<bytes> go test -run SiteAoVivo -v ./internal/engine. (2) BRFiles: RESOLVIDO em 2026-12-27 e PROVADO AO VIVO (arquivo público de 1 GB do histórico de testes, 8 MB baixados e cancelados): o "?pt=" vale UMA vez e responde 302 para deu-dXsY.brfiles.com/...?dl_token=...; o app devolvia o "?pt=" e o motor o usava de novo (baixava uma página HTML, "corrompido"); agora Resolve devolve o endereço do redirecionamento. O servidor de arquivos responde 405 a QUALQUER Range, apesar do Accept-Ranges: Fetch agora refaz o pedido sem Range e recomeça do zero (engine/fetch.go requestFetch). O fluxo grátis leva ~100 s (esperas de 30 s em 3 etapas); (3) 1Fichier: resposta que entrega o arquivo direto ao POST do formulário
     não é suportada (erro claro); o mesmo vale para o BRUpload; (4) BRUpload: página de arquivo
     inexistente devolve 200 sem marcador (o app dá o nome genérico "arquivo_brupload" e segue; o Rust
     fazia igual); (5) Send.now: o "falso completo" que o Rust restaurava (restore_sendnow_challenge_
@@ -335,23 +333,23 @@ front_e2e.py como verificação obrigatória. O que foi corrigido:
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-27, HEAD 03aa2c9; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-27, HEAD 9e31122; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
   linhas de Rust: 11055 (início 26512; já saiu 58%)
   arquivos de site (host) no Rust: 0 (início 22; já saiu 100%)
   rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 40 violações (meta: 0)
+PLACAR DE LEGIBILIDADE: TOTAL 41 violações (meta: 0)
   R1: 1
   R3: 3
   R4: 9
-  R5: 6
+  R5: 7
   R9: 1
   R10: 20
 
 Pacotes com violações (do pior para o melhor):
-    14  internal/providers/sites  (R1=1, R4=4, R5=2, R9=1, R10=6)
+    15  internal/providers/sites  (R1=1, R4=4, R5=3, R9=1, R10=6)
     12  internal/providers  (R4=2, R5=1, R10=9)
      8  internal/engine  (R4=2, R5=2, R10=4)
      3  internal/providers/sites/transferitfake  (R3=3)

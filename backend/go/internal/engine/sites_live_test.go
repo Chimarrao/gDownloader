@@ -48,7 +48,7 @@ func liveOne(t *testing.T, link string, limit uint64) {
 	if limit == 0 {
 		return
 	}
-	deadline := time.Now().Add(3 * time.Minute)
+	deadline := time.Now().Add(6 * time.Minute)
 	for time.Now().Before(deadline) {
 		got := mustItem(t, service, item.ID)
 		message := ""
@@ -56,7 +56,7 @@ func liveOne(t *testing.T, link string, limit uint64) {
 			message = *got.Error
 		}
 		t.Logf("   status=%s bytes=%d %s", got.Status, got.BytesDownloaded, message)
-		if got.Status == "complete" || got.BytesDownloaded >= limit || got.Status == "error" {
+		if got.Status == "complete" || got.BytesDownloaded >= limit || got.Status == "error" || got.Status == "corrupted" {
 			break
 		}
 		time.Sleep(3 * time.Second)

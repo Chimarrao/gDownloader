@@ -7,10 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 )
 
 // brfilesFake imita o BRFiles: página do arquivo com o link "?pt=", uma página de espera, e o arquivo
@@ -19,11 +20,14 @@ type brfilesFake struct {
 	*httptest.Server
 	mode     string
 	contents map[string][]byte
+	mu       sync.Mutex
+	issued   int
+	spent    map[string]bool // "?pt=" já usados: valem uma vez só, como no site
 }
 
 func newBrfilesFake(t *testing.T, mode string) *brfilesFake {
 	t.Helper()
-	fake := &brfilesFake{mode: mode, contents: map[string][]byte{"AbC123": teraboxContent(20*1024, 4), "AbC124": teraboxContent(10*1024, 5)}}
+	fake := &brfilesFake{mode: mode, spent: map[string]bool{}, contents: map[string][]byte{"AbC123": teraboxContent(20*1024, 4), "AbC124": teraboxContent(10*1024, 5)}}
 	fake.Server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(fake.Close)
 	return fake
@@ -45,18 +49,42 @@ func (f *brfilesFake) serve(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `<html><body>Aguarde 2 minutos e 30 segundos para baixar outro arquivo (limite por IP).</body></html>`)
 			return
 		}
-		fmt.Fprintf(w, `<html><a class="btn-free" href="/f/%s?pt=tok-%s&go=1">continuar</a><script>var seconds = 0;</script></html>`, code, code)
-	default:
-		cookie, _ := r.Cookie("brs")
-		data := f.contents[code]
-		if cookie == nil || data == nil {
-			http.Error(w, "sem sessão", http.StatusForbidden)
+		fmt.Fprintf(w, `<html><a class="btn-free" href="/f/%s?pt=tok-%s&go=%d">continuar</a><script>var seconds = 0;</script></html>`, code, code, f.issue())
+	case strings.HasPrefix(r.URL.Path, "/f/"):
+		// O "?pt=" gasta-se no primeiro uso e responde com o redirecionamento para o arquivo.
+		token := r.URL.Query().Get("go")
+		f.mu.Lock()
+		used := f.spent[token]
+		f.spent[token] = true
+		f.mu.Unlock()
+		if used || f.contents[code] == nil {
+			fmt.Fprint(w, `<html>Erro no download comum</html>`)
 			return
 		}
-		w.Header().Set("Content-Disposition", `attachment; filename="`+code+`.bin"`)
+		http.Redirect(w, r, "/dl/"+code+"?dl_token=abc", http.StatusFound)
+	default:
+		// O servidor de arquivos exige o token e, como o real, recusa Range com 405.
+		data := f.contents[strings.TrimPrefix(r.URL.Path, "/dl/")]
+		if r.URL.Query().Get("dl_token") != "abc" || data == nil {
+			http.Error(w, "sem token", http.StatusForbidden)
+			return
+		}
+		if r.Header.Get("Range") != "" {
+			http.Error(w, "Error: Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Disposition", `attachment; filename="`+path.Base(r.URL.Path)+`.bin"`)
 		w.Header().Set("Content-Type", "application/octet-stream")
-		http.ServeContent(w, r, code, time.Time{}, bytes.NewReader(data))
+		_, _ = w.Write(data)
 	}
+}
+
+// issue gera um "?go=" novo a cada página de espera: cada um vale uma vez só.
+func (f *brfilesFake) issue() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.issued++
+	return f.issued
 }
 
 func addBrfiles(t *testing.T, fake *brfilesFake, url string, selected []string) (*Service, Item, error) {

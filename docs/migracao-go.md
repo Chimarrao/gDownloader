@@ -54,23 +54,23 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-27, HEAD 03aa2c9; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-27, HEAD 9e31122; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
   linhas de Rust: 11055 (início 26512; já saiu 58%)
   arquivos de site (host) no Rust: 0 (início 22; já saiu 100%)
   rotas HTTP no Rust: 34 (início 61; já saiu 44%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 40 violações (meta: 0)
+PLACAR DE LEGIBILIDADE: TOTAL 41 violações (meta: 0)
   R1: 1
   R3: 3
   R4: 9
-  R5: 6
+  R5: 7
   R9: 1
   R10: 20
 
 Pacotes com violações (do pior para o melhor):
-    14  internal/providers/sites  (R1=1, R4=4, R5=2, R9=1, R10=6)
+    15  internal/providers/sites  (R1=1, R4=4, R5=3, R9=1, R10=6)
     12  internal/providers  (R4=2, R5=1, R10=9)
      8  internal/engine  (R4=2, R5=2, R10=4)
      3  internal/providers/sites/transferitfake  (R3=3)
