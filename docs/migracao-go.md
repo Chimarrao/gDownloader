@@ -54,7 +54,7 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-23, HEAD 268b3b4; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-27, HEAD 03aa2c9; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
   linhas de Rust: 11055 (início 26512; já saiu 58%)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"gdownloader-go/internal/models"
@@ -12,7 +13,9 @@ import (
 
 // DrimeProvider baixa links de compartilhamento do Drime (app.drime.cloud/drive/s/<hash> e o
 // encurtador dri.me/<hash>). A API pública lista a pasta página a página e entrega cada arquivo
-// em /api/v1/file-entries/<id>?shareable_link=<id do compartilhamento>.
+// em /api/v1/file-entries/<id>?shareable_link=<hash do compartilhamento>. O site só libera o arquivo
+// (com um redirecionamento para o armazenamento) quando o parâmetro é o HASH do link; com o id
+// numérico do compartilhamento, que o app usava, o servidor responde 403 "This action is unauthorized".
 type DrimeProvider struct{}
 
 // drimeDefaultBase é o site real; GDL_DRIME_API aponta o e2e para um servidor local.
@@ -78,9 +81,8 @@ func (p DrimeProvider) Share(ctx context.Context, client *http.Client, rawURL, a
 	}
 	link, _ := first["link"].(map[string]any)
 	entry, _ := link["entry"].(map[string]any)
-	shareID, _ := link["id"].(float64)
 	if entry["type"] != "folder" {
-		return drimeSingle(entry, int64(shareID), base), nil
+		return drimeSingle(entry, *hash, base), nil
 	}
 	children := drimeChildren(first)
 	for page := 2; page <= drimeLastPage(first); page++ {
@@ -96,7 +98,7 @@ func (p DrimeProvider) Share(ctx context.Context, client *http.Client, rawURL, a
 		if child["type"] == "folder" {
 			continue
 		}
-		share.Files = append(share.Files, drimeFile(child, int64(shareID), base, index))
+		share.Files = append(share.Files, drimeFile(child, *hash, base, index))
 	}
 	return share, nil
 }
@@ -151,7 +153,7 @@ func drimeLastPage(page map[string]any) int {
 }
 
 // drimeFile converte um item da pasta em arquivo para baixar.
-func drimeFile(child map[string]any, shareID int64, base string, index int) DrimeFile {
+func drimeFile(child map[string]any, shareHash, base string, index int) DrimeFile {
 	fallback := fmt.Sprintf("arquivo_drime_%d", index)
 	name, _ := child["name"].(string)
 	size, _ := child["file_size"].(float64)
@@ -161,14 +163,14 @@ func drimeFile(child map[string]any, shareID int64, base string, index int) Drim
 	}
 	if id, ok := child["id"].(float64); ok {
 		file.SourceURL = fmt.Sprintf("%s/api/v1/file-entries/%d", drimeDefaultBase, int64(id))
-		file.FetchURL = fmt.Sprintf("%s/api/v1/file-entries/%d?shareable_link=%d", base, int64(id), shareID)
+		file.FetchURL = fmt.Sprintf("%s/api/v1/file-entries/%d?shareable_link=%s", base, int64(id), url.QueryEscape(shareHash))
 	}
 	return file
 }
 
 // drimeSingle monta o compartilhamento de um arquivo só.
-func drimeSingle(entry map[string]any, shareID int64, base string) DrimeShare {
-	file := drimeFile(entry, shareID, base, 0)
+func drimeSingle(entry map[string]any, shareHash, base string) DrimeShare {
+	file := drimeFile(entry, shareHash, base, 0)
 	if name, _ := entry["name"].(string); name == "" {
 		file.Name = "arquivo_drime"
 	}

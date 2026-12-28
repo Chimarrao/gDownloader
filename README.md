@@ -95,7 +95,7 @@ O `settings.json` legado só é lido para migração. O app atual usa SQLite com
 - `pCloud`: links públicos (`pcloud.link` / `pcloud.com`), inclusive pastas inteiras, com retomada.
 - `Transfer.it`: links `transfer.it/t/<código>`.
 - `1Fichier`: arquivo e pasta. O modo grátis exige espera por IP; o app agenda a nova tentativa com o tempo que o site informa.
-- `Drime`: links de compartilhamento (`drime.cloud` / `dri.me`), com pasta e subpastas. Se o próprio Drime recusar o download ("This action is unauthorized"), o app mostra o erro do site.
+- `Drime`: links de compartilhamento (`drime.cloud` / `dri.me`), com pasta e subpastas.
 - `MoonDL`: arquivo e pasta, com o fluxo grátis (espera e captcha) conduzido pelo motor.
 - `YouTube`: usa o `yt-dlp` e o `ffmpeg` do próprio app (veja "Ferramentas do app" abaixo). Vídeo, playlist e canal; pausar e retomar continua de onde parou. Com o destino num disco externo, os arquivos intermediários ficam no disco interno e só o resultado final vai para o HD.
 - `Internet Archive`: URLs de item (`/download/<identificador>`) mostram os arquivos originais como grupo; URLs de arquivo continuam disponíveis individualmente.

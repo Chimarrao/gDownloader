@@ -11,21 +11,25 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 // drimeFake imita o app.drime.cloud: a lista da pasta em duas páginas (com uma subpasta no meio),
-// e os arquivos em /api/v1/file-entries/<id>?shareable_link=77, com Range.
+// e os arquivos em /api/v1/file-entries/<id>?shareable_link=<hash do link, não o id numérico 77>, com Range.
 func drimeFake(t *testing.T, folder bool, contents map[int][]byte) *httptest.Server {
 	t.Helper()
 	names := map[int]string{11: "um.bin", 12: "dois.bin", 13: "três com espaço.bin"}
+	var shareHash atomic.Value
+	shareHash.Store("")
 	entry := func(id int) map[string]any {
 		return map[string]any{"id": id, "name": names[id], "file_size": len(contents[id]), "mime": "application/octet-stream", "type": "file"}
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/api/v1/shareable-links/"):
+			shareHash.Store(strings.TrimPrefix(r.URL.Path, "/api/v1/shareable-links/"))
 			link := map[string]any{"id": 77, "entry": entry(11)}
 			reply := map[string]any{"link": link}
 			if folder {
@@ -43,7 +47,7 @@ func drimeFake(t *testing.T, folder bool, contents map[int][]byte) *httptest.Ser
 			_ = json.NewEncoder(w).Encode(reply)
 		case strings.HasPrefix(r.URL.Path, "/api/v1/file-entries/"):
 			id, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/api/v1/file-entries/"))
-			if r.URL.Query().Get("shareable_link") != "77" || contents[id] == nil {
+			if r.URL.Query().Get("shareable_link") != shareHash.Load() || contents[id] == nil {
 				http.Error(w, "negado", http.StatusForbidden)
 				return
 			}
