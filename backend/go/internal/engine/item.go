@@ -12,8 +12,11 @@ import (
 // o link é pasta. Arquivo único deixa o nome do pedido vencer, se vier preenchido.
 func newItem(req AddRequest, planned downloadPlan) Item {
 	filename := filenameFromRequest(req)
-	if planned.filename != "" && (planned.folder || planned.fixedName || req.Filename == nil || *req.Filename == "") {
+	if planned.filename != "" {
 		filename = planned.filename
+		if custom := deref(req.Filename, ""); custom != "" && !planned.folder && !planned.fixedName {
+			filename = applyCustomFilename(planned.filename, custom)
+		}
 	}
 	retries := uint32(3)
 	if req.MaxRetries != nil {
@@ -30,6 +33,9 @@ func newItem(req AddRequest, planned downloadPlan) Item {
 		IdentityKey:         planned.identity,
 		Filename:            filename,
 		DestPath:            filepath.Join(req.DestDir, filename),
+		SpeedLimitKib:       derefNumber(req.SpeedLimitKib),
+		Priority:            derefNumber(req.Priority),
+		AutoTorOnLimit:      req.AutoTorOnLimit != nil && *req.AutoTorOnLimit,
 		Size:                planned.size,
 		Status:              "pending",
 		IsFolder:            planned.folder,
@@ -43,7 +49,7 @@ func newItem(req AddRequest, planned downloadPlan) Item {
 		SelectedChildren:    copyStrings(req.SelectedChildren),
 		CreatedAt:           uint64(time.Now().Unix()),
 		TorRequired:         req.TorRequired != nil && *req.TorRequired,
-		ExpectedHash:        hashFromFragment(req.URL),
+		ExpectedHash:        expectedHashFor(req),
 	}
 }
 
@@ -95,4 +101,20 @@ func copyStrings(values []string) []string {
 		return nil
 	}
 	return append([]string(nil), values...)
+}
+
+// expectedHashFor escolhe o hash esperado: o do pedido, ou o do fragmento do link (#sha256=...).
+func expectedHashFor(req AddRequest) *ExpectedHash {
+	if req.ExpectedHash != nil && req.ExpectedHash.Value != "" {
+		return req.ExpectedHash
+	}
+	return hashFromFragment(req.URL)
+}
+
+// derefNumber lê um número opcional do pedido (zero quando não veio).
+func derefNumber[T ~int32 | ~uint64](value *T) T {
+	if value == nil {
+		return 0
+	}
+	return *value
 }

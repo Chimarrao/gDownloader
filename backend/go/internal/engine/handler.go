@@ -153,7 +153,7 @@ func handleCollection(service *Service) http.HandlerFunc {
 			}
 			item, err := service.Add(r.Context(), req)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				writeAddError(w, err)
 				return
 			}
 			writeJSON(w, http.StatusOK, item)
@@ -221,4 +221,20 @@ func registerReportRoutes(router *mux.Router, service *Service) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"known": known})
 	}).Methods(http.MethodPost)
+}
+
+// writeAddError traduz a falha do Add: arquivo já baixado vira 409 com o duplicado (a interface
+// pergunta o que fazer); falha ao ler o link ganha o prefixo e o texto legível do Rust; o resto é 400.
+func writeAddError(w http.ResponseWriter, err error) {
+	var duplicate *DuplicateError
+	if errors.As(err, &duplicate) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": duplicate.Error(), "duplicate": duplicate.Existing})
+		return
+	}
+	message := err.Error()
+	var info *InfoError
+	if errors.As(err, &info) {
+		message = "Falha ao obter informações do arquivo: " + prettifyDownloadError(message)
+	}
+	writeJSON(w, http.StatusBadRequest, map[string]string{"error": message})
 }

@@ -61,4 +61,11 @@ type AddRequest struct {
 	ParallelParts    *uint32  `json:"parallel_parts"`
 	TorRequired      *bool    `json:"tor_required"`
 	SelectedChildren []string `json:"selected_children"`
+	SpeedLimitKib    *uint64  `json:"speed_limit_kib"`
+	Priority         *int32   `json:"priority"`
+	AutoTorOnLimit   *bool    `json:"auto_tor_on_limit"`
+	// ExpectedHash, quando vem, vale mais que o hash do fragmento do link.
+	ExpectedHash *ExpectedHash `json:"expected_hash"`
+	// DuplicateAction diz o que fazer com um arquivo já baixado: ask (padrão), skip, rename ou always_download.
+	DuplicateAction *string `json:"duplicate_action"`
 }

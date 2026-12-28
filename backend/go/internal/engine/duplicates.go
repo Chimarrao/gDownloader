@@ -85,8 +85,13 @@ func repeatedKeys(database *sql.DB, query string) ([]string, error) {
 
 // queueDuplicates lista os downloads da fila com a mesma identidade, o mais recente primeiro.
 func queueDuplicates(database *sql.DB, identity string) ([]DuplicateDownload, error) {
+	return queueDuplicatesWhere(database, "identity_key = ?", "completed_at DESC, created_at DESC", identity)
+}
+
+// queueDuplicatesWhere lê downloads do banco no formato de duplicado, com a condição e a ordem dadas.
+func queueDuplicatesWhere(database *sql.DB, condition, order string, args ...any) ([]DuplicateDownload, error) {
 	rows, err := database.Query(`SELECT id, filename, url, provider, dest_path, status, completed_at, identity_key, expected_hash_json
-		FROM downloads WHERE identity_key = ? ORDER BY completed_at DESC, created_at DESC`, identity)
+		FROM downloads WHERE `+condition+` ORDER BY `+order, args...)
 	if err != nil {
 		return nil, err
 	}

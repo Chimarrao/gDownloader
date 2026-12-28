@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"sort"
 	"sync"
 
@@ -61,34 +60,15 @@ func (s *Service) Events() <-chan Event {
 	return s.events
 }
 
-// Add cria um download e começa a baixar. Arquivo /u/id do PixelDrain baixa
-// a API. Lista /l/id, pasta do Gofile e pasta do MediaFire viram uma pasta
-// com um arquivo por item (ou só os que selected_children marcou).
-func (s *Service) Add(ctx context.Context, req AddRequest) (Item, error) {
-	if req.URL == "" || req.DestDir == "" {
-		return Item{}, fmt.Errorf("url e dest_dir são obrigatórios")
-	}
-	planned, err := s.plan(ctx, req.URL)
-	if err != nil {
-		return Item{}, err
-	}
-	planned, err = applySelection(planned, req)
-	if err != nil {
-		return Item{}, err
-	}
-	item := newItem(req, planned)
-	if err := Save(ctx, s.db, item); err != nil {
-		return Item{}, err
-	}
-	stored := item
+// Item devolve uma cópia do download com este id (false se não existe).
+func (s *Service) Item(id string) (Item, bool) {
 	s.mu.Lock()
-	s.items[item.ID] = &stored
-	s.mu.Unlock()
-	updated := s.groupNew(item.ID)
-	s.publish(newStatus(item.ID, "pending"))
-	s.record(item.ID, "created", "Adicionado à fila")
-	s.schedule()
-	return updated, nil
+	defer s.mu.Unlock()
+	item := s.items[id]
+	if item == nil {
+		return Item{}, false
+	}
+	return *item, true
 }
 
 // List devolve uma cópia da fila, mais novos primeiro.
