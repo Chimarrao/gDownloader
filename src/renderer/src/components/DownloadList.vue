@@ -2617,7 +2617,7 @@ onMounted(async () => {
     acc[mod.id] = { id: mod.id, name: mod.name, color: mod.color }
     return acc
   }, {})
-  // 'torrent' não é um provider Rust (não vem de /providers) — registra à mão
+  // 'torrent' não é um provider de /providers (não vem de /providers) — registra à mão
   // pra moduleLabel()/badges mostrarem "Torrent" em vez do id cru.
   modulesById.value.torrent = { id: 'torrent', name: 'Torrent', color: '#8b5cf6' }
 
@@ -3048,7 +3048,7 @@ function mergeHydratedChildren(existing?: DownloadChild[], fresh?: DownloadChild
 }
 
 function mergeHydratedDownload(existing: DownloadItem, fresh: DownloadItem): DownloadItem {
-  // O snapshot de GET /downloads é a fonte da verdade do pacote: o Rust
+  // O snapshot de GET /downloads é a fonte da verdade do pacote: o backend
   // relê package_id do SQLite antes de responder (o Go grava o grupo direto
   // no banco). Evento de progresso parcial não passa por aqui — ele usa
   // nextPackageId, que não apaga o grupo quando o campo vem ausente.

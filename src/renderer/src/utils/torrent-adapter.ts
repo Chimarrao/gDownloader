@@ -1,6 +1,6 @@
 import { DownloadStatus, type DownloadChild, type DownloadItem, type TorrentStatus } from '../../../shared/types'
 
-// IDs de torrent vêm do Go (tabela `torrents`), IDs de download vêm do Rust
+// IDs de torrent vêm do Go (tabela `torrents`), IDs de download vêm da fila
 // (tabela `downloads`) — os dois espaços de UUID nunca colidem, mas o prefixo
 // deixa explícito de onde cada item da lista fundida veio e evita qualquer
 // ambiguidade ao decidir pra qual API (torrents.* vs downloads.*) uma ação

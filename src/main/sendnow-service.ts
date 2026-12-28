@@ -20,7 +20,7 @@ function fileIdFromUrl(rawUrl: string): string {
 
 // A página de arquivo do Send.now é protegida por Cloudflare, enquanto a pasta
 // pública costuma ser acessível diretamente. Esta sessão real do Electron obtém
-// a clearance uma vez e captura o redirect temporário sem expor cookies ao Rust.
+// a clearance uma vez e captura o redirect temporário sem expor cookies ao backend.
 export function createSendNowService() {
   let helperWindow: BrowserWindow | null = null
   let redirectListenerInstalled = false
@@ -28,7 +28,7 @@ export function createSendNowService() {
   let currentProxyCreds: { user: string; pass: string } | null = null
   let proxyLoginWired = false
 
-  // Sem isso o Rust busca o arquivo de verdade (via http_client(), já usando o
+  // Sem isso o backend busca o arquivo de verdade (via http_client(), já usando o
   // proxy da task) mas o Electron resolvia o link temporário pela rede normal
   // (sem proxy nenhum) — o host via o link sendo gerado de um IP e baixado de
   // outro e respondia com uma página de verificação em vez do arquivo. Espelha
@@ -204,7 +204,7 @@ export function createSendNowService() {
       logMain('sendnow', 'diagnostico da pagina (rand/id ausente)', pageDiagnostics)
       win.show()
       win.focus()
-      // Mesmo marcador usado pelo caminho de 403 abaixo: o backend Rust reconhece
+      // Mesmo marcador usado pelo caminho de 403 abaixo: o backend reconhece
       // esse prefixo e mostra "aguardando confirmação manual" (chip de captcha)
       // com o link da página, em vez de cair no balde genérico de rate-limit e
       // reagendar em loop silencioso.

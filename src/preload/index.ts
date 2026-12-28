@@ -11,7 +11,7 @@ import type {
   TorrentStatus,
 } from "../shared/types";
 
-// Porta do backend (a do Go, ou a do Rust se o Go não subiu), obtida via IPC e cacheada
+// Porta do backend Go, obtida via IPC e cacheada
 let cachedPort: number | null = null;
 
 let cachedGoPort: number | null = null;
@@ -29,10 +29,7 @@ async function getGoPort(): Promise<number | null> {
   } catch {}
   return null;
 }
-// Todas as chamadas vão para a mesma porta: a do Go, que é a porta de entrada do
-// backend. É ele quem decide o que atende sozinho e o que repassa ao Rust
-// (backend/go/internal/index.go). Se o Go não subiu, `backend:getPort` já devolve
-// a porta do Rust, e as rotas que só existem no Go respondem 404, como antes.
+// Todas as chamadas vão para a mesma porta: a do backend Go (API REST e fila de downloads).
 async function fetchBackend(
   path: string,
   options?: RequestInit,
@@ -41,7 +38,7 @@ async function fetchBackend(
   try {
     return await fetch(`http://127.0.0.1:${port}${path}`, options);
   } catch (error) {
-    // A porta muda quando o Go ou o Rust reinicia (inclusive a cada recompilação
+    // A porta muda quando o backend reinicia (inclusive a cada recompilação
     // no dev). Relê a porta e tenta de novo, mas só se ela mudou de verdade:
     // com a mesma porta a falha foi outra, e repetir um POST poderia duplicá-lo.
     invalidatePortCache();
@@ -160,8 +157,7 @@ async function ensureDownloadsSocket(): Promise<void> {
   }
 
   downloadsSocketPromise = (async () => {
-    // O /ws do Go junta os eventos do Rust (repassados) com os do próprio Go,
-    // então uma conexão só basta.
+    // Uma conexão só entrega todos os eventos da fila.
     invalidatePortCache(); // a porta pode ter mudado desde a última conexão
     const tryPorts = [await getPort()];
     let connected = false;

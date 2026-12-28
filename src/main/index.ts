@@ -73,7 +73,7 @@ import { randomBytes } from "crypto";
 app.setName("gDownloader");
 
 // Trava de instância única: sem isso, abrir o app uma segunda vez (dev ou
-// build) sobe um segundo backend Rust/Go e um segundo helper de Katfile/Send.now
+// build) sobe um segundo backend e um segundo helper de Katfile/Send.now
 // brigando pela mesma sessão/partição/DB — sintoma visto na prática (duas
 // janelas, downloads duplicados, comportamento imprevisível). Precisa rodar
 // antes de qualquer outra coisa tocar em `app`.
@@ -106,7 +106,7 @@ let previousCpuSample: { idle: number; total: number } | null = null;
 // Uso de CPU/RAM do PRÓPRIO gDownloader (Electron + backend
 // Go), não do sistema inteiro — complementa systemMetricsSnapshot() na barra
 // de status. Electron expõe seus próprios processos (main/renderer/GPU/
-// utility) via app.getAppMetrics(); Rust e Go são processos externos
+// utility) via app.getAppMetrics(); O backend é um processo externo
 // (spawn()), então sua RAM/CPU só dá pra pegar perguntando ao SO via `ps`
 // (não existe em Windows — nesse caso a contribuição deles fica 0, só o
 // Electron entra na conta).
@@ -419,7 +419,7 @@ async function postBackend(path: string, payload?: unknown): Promise<void> {
 }
 
 // O engine de torrents mora só no sidecar Go, então alguns eventos (estado do Tor)
-// precisam ser replicados pra lá além do Rust.
+// precisam ser replicados pra lá.
 async function fetchGoBackend<T>(path: string, init?: RequestInit): Promise<T> {
   if (!backendPort) {
     throw new Error("Backend Go ainda não está disponível");
@@ -1046,7 +1046,7 @@ async function teraboxNetRequest(params: {
   });
 }
 
-/** Local HTTP proxy para o backend Rust chamar requisições Terabox via sessão Electron */
+/** Local HTTP proxy para o backend chamar requisições Terabox via sessão Electron */
 let teraboxProxyPort = 0;
 
 function allowedFilesystemRoots(): string[] {
@@ -1568,7 +1568,7 @@ function extractClipboardUrls(text: string): string[] {
 async function detectClipboardUrl(
   url: string,
 ): Promise<{ id?: string; name?: string } | null> {
-  // magnet: não passa pelo /detect do Rust (não é um provider dele) — o app
+  // magnet: não passa pelo /detect (não é um provider) — o app
   // sabe reconhecer o esquema sozinho, sem depender do backend estar de pé.
   if (/^magnet:\?xt=urn:btih:/i.test(url)) {
     return { id: "torrent", name: "Torrent" };
@@ -1955,7 +1955,7 @@ app.whenReady().then(async () => {
     optimizer.watchWindowShortcuts(window);
   });
 
-  // IPC: porta do backend Rust
+  // IPC: porta do backend
   ipcMain.handle("backend:getPort", () => backendPort);
   ipcMain.handle("api:getIds", () => apiBridge.getIds());
   ipcMain.handle("api:getInfo", () => {
@@ -2618,7 +2618,7 @@ app.whenReady().then(async () => {
   );
 
   // Inicia o proxy local do Terabox (usa sessão browser com cookies reais).
-  // Exige header X-GDownloader-Token — só o backend Rust da sessão conhece o token.
+  // Exige header X-GDownloader-Token — só o backend da sessão conhece o token.
   await new Promise<void>((resolve) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const http = require("http") as typeof import("http");
@@ -2774,7 +2774,7 @@ app.whenReady().then(async () => {
           );
           await remoteAccessServer.configure(storage.getPublicSettings());
         } catch (error) {
-          logMain("electron", "Falha ao reativar backend Rust", error);
+          logMain("electron", "Falha ao reativar o backend", error);
         }
       })();
     }

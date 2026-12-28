@@ -8,7 +8,7 @@ import { logMain } from './debug-log'
 /**
  * Ponte de API para agentes externos (ex.: Claude) quando o app roda na GUI.
  *
- * O backend Rust da GUI escuta só em 127.0.0.1 numa porta aleatória e sem token,
+ * O backend da GUI escuta só em 127.0.0.1 numa porta aleatória e sem token,
  * então nada fora do Electron consegue usá-lo. Esta ponte abre uma porta fixa
  * (padrão 9788) protegida por token e repassa as requisições para o backend.
  * Também registra os IDs de downloads criados por ela (POST /downloads), para a

@@ -424,7 +424,7 @@
         </section>
       </main>
       <footer class="status-bar">
-        <span class="status-item" title="RAM usada pelo gDownloader (Electron + backend Rust + sidecar Go) / RAM total do sistema">
+        <span class="status-item" title="RAM usada pelo gDownloader (Electron + backend Go) / RAM total do sistema">
           <i class="pi pi-server"></i>
           RAM: {{ formatBytes(systemMetrics.appMemoryUsed) }}
           <span class="status-item-muted">(app)</span> ·
@@ -665,7 +665,7 @@ function registerEventToasts(): void {
     (data: unknown) => {
       const ev = data as { id?: string; status?: string; error?: string };
       if (ev.status === "waiting_captcha") {
-        // O Rust manda um StatusChanged a cada tick de progresso enquanto o
+        // O backend manda um StatusChanged a cada tick de progresso enquanto o
         // solver ainda está resolvendo (pra atualizar o texto do chip ao vivo),
         // não só na entrada nesse estado — sem essa deduplicação por id, cada
         // tick empilhava um toast novo "Captcha necessário".

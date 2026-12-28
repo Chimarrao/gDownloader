@@ -197,7 +197,7 @@ interface RendererApi {
       memoryUsed: number;
       memoryTotal: number;
       cpuPercent: number;
-      // Uso do PRÓPRIO gDownloader (Electron + backend Rust + sidecar Go),
+      // Uso do PRÓPRIO gDownloader (Electron + backend Go),
       // não do sistema inteiro.
       appMemoryUsed: number;
       appCpuPercent: number;

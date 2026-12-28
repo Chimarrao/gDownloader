@@ -2,7 +2,7 @@
 // Electron — acessado remotamente pela LAN/celular, direto no navegador. Lá
 // não existe contextBridge/ipcRenderer; tudo aqui vira fetch/WebSocket
 // relativo à própria origem, que o servidor remoto (src/main/remote-access-server.ts)
-// repassa pro backend Rust/Go de verdade, já autenticado pela sessão/cookie.
+// repassa pro backend de verdade, já autenticado pela sessão/cookie.
 //
 // Cobre o essencial pro uso remoto (fila de downloads + Capturador de Links);
 // qualquer método não implementado aqui cai num stub genérico que rejeita com
@@ -52,7 +52,7 @@ function normalizeModuleId(provider: unknown): string {
   }
 }
 
-// Mesmo mapeamento de campos snake_case (Rust) -> camelCase (DownloadItem) de
+// Mesmo mapeamento de campos snake_case (backend) -> camelCase (DownloadItem) de
 // backend/src/preload/index.ts (rustDownloadToItem) — precisa ficar idêntico,
 // senão os componentes recebem campos undefined.
 function rustDownloadToItem(d: Record<string, unknown>): Record<string, unknown> {
