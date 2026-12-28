@@ -54,25 +54,25 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-27, HEAD 9e31122; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-27, HEAD 4458897; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 11055 (início 26512; já saiu 58%)
+  linhas de Rust: 0 (início 26512; já saiu 100%)
   arquivos de site (host) no Rust: 0 (início 22; já saiu 100%)
-  rotas HTTP no Rust: 34 (início 61; já saiu 44%)
+  rotas HTTP no Rust: 0 (início 61; já saiu 100%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 41 violações (meta: 0)
+PLACAR DE LEGIBILIDADE: TOTAL 44 violações (meta: 0)
   R1: 1
   R3: 3
-  R4: 9
-  R5: 7
-  R9: 1
+  R4: 10
+  R5: 8
+  R9: 2
   R10: 20
 
 Pacotes com violações (do pior para o melhor):
     15  internal/providers/sites  (R1=1, R4=4, R5=3, R9=1, R10=6)
     12  internal/providers  (R4=2, R5=1, R10=9)
-     8  internal/engine  (R4=2, R5=2, R10=4)
+    11  internal/engine  (R4=3, R5=3, R9=1, R10=4)
      3  internal/providers/sites/transferitfake  (R3=3)
      3  .  (R4=1, R5=1, R10=1)
 
@@ -271,6 +271,6 @@ Fase 0 desta rodada: inventário corrigido, mapa acima, suíte em `backend/go/cm
 
 **Fase 3 concluída (2026-12-23):** Mega, TeraBox, YouTube, Internet Archive, Drime, MoonDL, BRFiles, Transfer.it, Rapidgator, 1Fichier, Send.now, AkiraBox, Katfile e BRUpload também baixam pelo motor Go (um commit por site); os `.rs` de todos foram apagados e `detect_provider` do Rust devolve sempre `None`. Caixa de ferramentas dos sites de página+formulário: `sites/flow.go`; helpers do Electron: `sites/helper.go` e `sites/helperjob.go` (o motor conduz o job). Não provados ao vivo (sem link no histórico): Send.now, AkiraBox, BRFiles, MoonDL, Transfer.it e BRUpload; Drime devolve 403 do próprio site no download. Detalhes e pendências no `prompt.txt`.
 
-Ainda não dá para apagar `backend/rust`: a fila, o banco e as rotas `/downloads*` dos itens antigos continuam lá (Fase 4).
+**Fase 4 concluída (2026-12-27):** `backend/rust` foi apagado (tags `rust-final` e `rust-last`). A fila Go absorveu o que só o Rust fazia (Tor global, kill switch, stats_tick, duplicados, política de falhas, Add completo com duplicate_action, vigia de travamento, reconexão, troca de circuito Tor). O Electron sobe só o Go.
 
-Próximo passo: Fase 4 (apagar a fila e o banco do Rust), depois de fechar a prova ao vivo dos sites acima. `POST /config/downloads` e `POST /captcha/submit` (id que não é do motor) continuam no Rust porque acordam a fila em memória.
+Próximo passo: provar ao vivo os sites sem link, zerar o placar de legibilidade e o teste de órfãos do `npm run dev`. `POST /config/downloads` e `POST /captcha/submit` (id que não é do motor) continuam no Rust porque acordam a fila em memória.

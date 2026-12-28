@@ -52,6 +52,9 @@ func main() {
 		log.Fatalf("uso: %s <caminho-do-banco>", os.Args[0])
 	}
 	dbPath := os.Args[1]
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		log.Fatalf("criar a pasta do banco: %v", err)
+	}
 
 	database, err := db.Open(dbPath)
 	if err != nil {
@@ -101,13 +104,8 @@ func main() {
 		}
 	}()
 
-	// Porta de entrada: o Go atende o que já é dele e repassa o resto ao Rust,
-	// que o Electron sobe numa porta interna (GDL_LEGACY_PORT). Se o Rust
-	// reiniciar, o Electron avisa a porta nova em POST /internal/legacy-port.
-	legacyPort, _ := strconv.Atoi(os.Getenv("GDL_LEGACY_PORT"))
-	legacy := front.NewLegacy(legacyPort)
-	gateway := front.New(legacy)
-	ws.UpstreamURL = legacy.WebSocketURL
+	// A fila de downloads: restaura o que estava no banco quando o app fechou e começa a agendar.
+	gateway := front.New(database)
 
 	// Click'n'Load — portado de routes/clicknload.rs: listener próprio em
 	// 127.0.0.1:9666. Os links entram pelo mesmo roteamento de POST /downloads
@@ -123,8 +121,7 @@ func main() {
 	}()
 
 	r := mux.NewRouter()
-	r.HandleFunc("/internal/legacy-port", legacy.LegacyPortHandler(os.Getenv("GDOWNLOADER_HELPER_TOKEN"))).Methods("POST")
-	gateway.EnableEngine(r, database, os.Getenv("GDL_ENGINE_PROVIDERS"))
+	gateway.RegisterDownloads(r)
 	// O relógio de um segundo da fila: velocidade no /stats/realtime, evento stats_tick e kill switch.
 	gateway.StartTicker(context.Background())
 
@@ -212,10 +209,9 @@ func main() {
 	r.HandleFunc("/detect", func(w http.ResponseWriter, req *http.Request) {
 		providers.DetectProvider(w, req, database)
 	}).Methods("GET")
-	// /file-info: hosts que o Go sabe resolver ficam aqui; os outros vão ao Rust.
-	r.HandleFunc("/file-info", gateway.FileInfo(func(w http.ResponseWriter, req *http.Request) {
+	r.HandleFunc("/file-info", func(w http.ResponseWriter, req *http.Request) {
 		providers.FileInfo(w, req, database)
-	})).Methods("GET")
+	}).Methods("GET")
 	// Cache de file-info: tabela compartilhada no SQLite; o Go atende as três
 	// rotas (ler uma entrada, medir e limpar) com o mesmo filtro do Rust.
 	r.HandleFunc("/file-info/cache", func(w http.ResponseWriter, req *http.Request) {
@@ -248,7 +244,7 @@ func main() {
 	r.HandleFunc("/config/public", func(w http.ResponseWriter, req *http.Request) {
 		config.LoadPublicSettings(w, req, database)
 	}).Methods("GET")
-	r.HandleFunc("/config/public", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
+	r.HandleFunc("/config/public", func(w http.ResponseWriter, req *http.Request) {
 		body, err := io.ReadAll(req.Body)
 		if err != nil {
 			http.Error(w, `{"error":"corpo ilegível"}`, http.StatusBadRequest)
@@ -269,13 +265,13 @@ func main() {
 		}
 		req.Body = io.NopCloser(bytes.NewReader(body))
 		config.UpdatePublicSettings(w, req, database)
-	})).Methods("POST")
+	}).Methods("POST")
 	r.HandleFunc("/config/secure", func(w http.ResponseWriter, req *http.Request) {
 		config.LoadSecureSettings(w, req, database)
 	}).Methods("GET")
-	r.HandleFunc("/config/secure", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
+	r.HandleFunc("/config/secure", func(w http.ResponseWriter, req *http.Request) {
 		config.UpdateSecureSettings(w, req, database)
-	})).Methods("POST")
+	}).Methods("POST")
 	r.HandleFunc("/config/legacy-migrations", func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case "GET":
@@ -288,7 +284,7 @@ func main() {
 	}).Methods("GET", "POST")
 	// O limite de downloads simultâneos vale nos dois: o Rust agenda a fila
 	// dele e o motor Go aplica o mesmo número quando está ligado.
-	r.HandleFunc("/config/downloads", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
+	r.HandleFunc("/config/downloads", func(w http.ResponseWriter, req *http.Request) {
 		var body struct {
 			MaxConcurrentDownloads *int    `json:"max_concurrent_downloads"`
 			SpeedLimitKib          *uint64 `json:"speed_limit_kib"`
@@ -305,11 +301,11 @@ func main() {
 			gateway.ApplySpeedLimit(*body.SpeedLimitKib * 1024)
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})).Methods("POST")
+	}).Methods("POST")
 	r.HandleFunc("/config/test-proxy", func(w http.ResponseWriter, req *http.Request) {
 		config.TestProxy(w, req, database)
 	}).Methods("GET")
-	r.HandleFunc("/config/tor-runtime", gateway.BothBackends(func(w http.ResponseWriter, req *http.Request) {
+	r.HandleFunc("/config/tor-runtime", func(w http.ResponseWriter, req *http.Request) {
 		body, err := io.ReadAll(req.Body)
 		if err != nil {
 			http.Error(w, `{"error":"corpo ilegível"}`, http.StatusBadRequest)
@@ -326,7 +322,7 @@ func main() {
 		gateway.SetTorPort(port)
 		req.Body = io.NopCloser(bytes.NewReader(body))
 		config.UpdateTorRuntime(w, req, database)
-	})).Methods("POST")
+	}).Methods("POST")
 
 	// Captcha — portado de routes/captcha.rs
 	r.HandleFunc("/captcha", func(w http.ResponseWriter, req *http.Request) {
@@ -395,10 +391,6 @@ func main() {
 	r.HandleFunc("/torrents/{id}/peers", func(w http.ResponseWriter, req *http.Request) {
 		torrentapi.Peers(w, req, torrentEngine)
 	}).Methods("GET")
-
-	// Tudo que o Go ainda não atende (/downloads, ...)
-	// é repassado ao Rust. Cada rota que o Go ganhar sai daqui.
-	r.PathPrefix("/").Handler(gateway.Legacy())
 
 	c := cors.New(cors.Options{
 		AllowedOrigins:   []string{"*"},

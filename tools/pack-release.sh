@@ -48,7 +48,6 @@ if [ -z "${GDOWNLOADER_SKIP_TYPECHECK:-}" ]; then
   npm run typecheck
 fi
 npx electron-vite build
-(cd backend/rust && cargo build --release)
 out="out/gdownloader-go"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) out="${out}.exe" ;;

@@ -37,8 +37,7 @@ export interface RemoteAccessSession {
 }
 
 interface RemoteAccessServerOptions {
-  getRustPort: () => number | null
-  getGoPort: () => number | null
+  getBackendPort: () => number | null
   getSettings: () => PersistedSettings
   persistSettings: (settings: PersistedSettings) => Promise<void>
 }
@@ -389,44 +388,14 @@ export function createRemoteAccessServer(options: RemoteAccessServerOptions) {
   }
 
   async function backendFetch(path: string, init?: RequestInit): Promise<Response> {
-    const rustPort = options.getRustPort()
-    if (!rustPort) {
-      throw new Error('Backend Rust ainda não está disponível')
+    const port = options.getBackendPort()
+    if (!port) {
+      throw new Error('Backend ainda não está disponível')
     }
-    return fetch(`http://127.0.0.1:${rustPort}${path}`, init)
+    return fetch(`http://127.0.0.1:${port}${path}`, init)
   }
-
-  // Alguns caminhos (ex.: /capture-state) só existem no sidecar Go — mesmo
-  // allowlist de rotas migradas que o preload usa no app principal
-  // (src/preload/index.ts, goRoutes), só que decidido aqui no servidor em vez
-  // do cliente.
-  const GO_ONLY_PREFIXES = [
-    '/capture-state',
-    '/history',
-    '/packages',
-    '/links',
-    '/system',
-    '/stats',
-    '/providers',
-    '/detect',
-    '/intercept',
-    '/archive-passwords',
-    '/hash',
-    '/integrity',
-  ]
-  async function goFetch(path: string, init?: RequestInit): Promise<Response> {
-    const goPort = options.getGoPort()
-    if (!goPort) {
-      throw new Error('Backend Go ainda não está disponível')
-    }
-    return fetch(`http://127.0.0.1:${goPort}${path}`, init)
-  }
-  async function backendFetchAny(path: string, init?: RequestInit): Promise<Response> {
-    if (GO_ONLY_PREFIXES.some((prefix) => path.startsWith(prefix))) {
-      return goFetch(path, init)
-    }
-    return backendFetch(path, init)
-  }
+  // Todas as rotas são do mesmo backend; o nome antigo continua nos chamadores.
+  const backendFetchAny = backendFetch
   async function backendJsonAny<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await backendFetchAny(path, init)
     if (!response.ok) {

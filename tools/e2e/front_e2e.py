@@ -1,51 +1,32 @@
 #!/usr/bin/env python3
-"""Teste ponta a ponta da porta de entrada: Rust interno + Go na frente, binários reais.
+"""Teste ponta a ponta do backend Go (o Rust foi apagado), binário real.
 
-Sobe os dois processos com banco e portas temporários (não toca no banco do
+Sobe o processo com banco e portas temporários (não toca no banco do
 usuário nem no app aberto), exercita rotas, download completo com WebSocket,
-CORS, configuração e a queda/volta do Rust.
+CORS e configuração.
 
 Também prova o motor Go ponta a ponta (§1.2 do prompt de migração): partes
 paralelas (com e sem Range), pausa/retomada, limite de velocidade, rate limit,
-hash errado, captcha, rota Tor por SOCKS local, reinício do Go no meio do
-download e retomada entre backends (Rust começa, Go termina).
+hash errado, captcha, rota Tor por SOCKS local e reinício do Go no meio do
+download.
 
 Uso (da raiz do repositório):
   (cd backend/go && go build -o ../../out/gdownloader-go .)
-  (cd backend/rust && cargo build)
-  python3 tools/e2e/front_e2e.py                       # usa a lista de src/main/engine-providers.ts
-  E2E_ENGINE="" python3 tools/e2e/front_e2e.py         # força o motor desligado (Rust baixa)
-  E2E_ENGINE="Direct HTTP" python3 tools/e2e/front_e2e.py   # motor Go baixa esse host
+  python3 tools/e2e/front_e2e.py
 
-Variáveis: E2E_RUST_BIN e E2E_GO_BIN trocam os binários. Precisa de `node` 22+
+Variável: E2E_GO_BIN troca o binário. Precisa de `node` 22+
 (WebSocket embutido). Não apaga nada fora dos diretórios temporários que cria.
 """
 import base64, hashlib, json, os, re, shutil, signal, socket, sqlite3, subprocess, sys, tempfile, threading, time
 import http.server, socketserver, urllib.request, urllib.error, urllib.parse
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-RUST = os.environ.get("E2E_RUST_BIN", os.path.join(REPO, "backend/rust/target/debug/gdownloader-backend"))
 GO = os.environ.get("E2E_GO_BIN", os.path.join(REPO, "out/gdownloader-go"))
 TOKEN = "token-e2e"
 
 
-def providers_from_typescript():
-    """Lê ENGINE_PROVIDERS de src/main/engine-providers.ts (regex simples)."""
-    path = os.path.join(REPO, "src/main/engine-providers.ts")
-    try:
-        text = open(path, encoding="utf-8").read()
-    except OSError:
-        return ""
-    match = re.search(r"ENGINE_PROVIDERS[^=]*=\s*\[(.*?)\]", text, re.S)
-    if not match:
-        return ""
-    return ",".join(re.findall(r"['\"]([^'\"]+)['\"]", match.group(1)))
-
-
-if "E2E_ENGINE" in os.environ:
-    ENGINE = os.environ["E2E_ENGINE"]
-else:
-    ENGINE = providers_from_typescript()
+# Hosts que este teste exercita pelo motor. Todos os sites são do motor Go.
+ENGINE = "Direct HTTP,PixelDrain,Gofile,MediaFire,Google Drive,OneDrive,pCloud,Mega,Terabox,YouTube"
 
 ROOTS, PROCS, RESULTS = [], [], []
 node = None
@@ -65,23 +46,18 @@ def new_root(label):
 
 
 class Stack:
-    """Um par Rust (interno) + Go (público) com banco próprio."""
+    """O backend Go com banco próprio."""
 
-    def __init__(self, root, engine, legacy_mode=True):
+    def __init__(self, root, engine=None):
         self.root = root
         self.dbdir = os.path.join(root, "database")
         self.db = os.path.join(self.dbdir, "gdownloader.db")
         self.dest = os.path.join(root, "dl")
-        self.proc_r = None
         self.proc_g = None
-        self.rust_port = 0
         self.front = 0
-        self.engine = engine
-        self.start_rust(engine, legacy_mode)
 
     def _spawn(self, binary, env_extra):
-        env = {**os.environ, "GDOWNLOADER_DB_PATH": self.db, "GDOWNLOADER_HELPER_TOKEN": TOKEN,
-               "GDL_ENGINE_PROVIDERS": self.engine, **env_extra}
+        env = {**os.environ, "GDOWNLOADER_DB_PATH": self.db, "GDOWNLOADER_HELPER_TOKEN": TOKEN, **env_extra}
         p = subprocess.Popen([binary, self.db], env=env, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, text=True, preexec_fn=os.setsid)
         PROCS.append(p)
@@ -95,16 +71,8 @@ class Stack:
                 break
         raise RuntimeError(f"{binary} não ficou pronto")
 
-    def start_rust(self, engine, legacy_mode=True, reuse_port=None):
-        extra = {"GDL_LEGACY_MODE": "1" if legacy_mode else "0"}
-        self.proc_r, self.rust_port = self._spawn(RUST, extra)
-        self.engine = engine
-
     def start_go(self, engine=None):
-        if engine is not None:
-            self.engine = engine
         self.proc_g, self.front = self._spawn(GO, {
-            "GDL_LEGACY_PORT": str(self.rust_port),
             "GDL_PIXELDRAIN_API": ORIGIN,
             "GDL_GOFILE_API": ORIGIN,
             "GDL_MEDIAFIRE_API": ORIGIN,
@@ -126,18 +94,8 @@ class Stack:
                 pass
             self.proc_g = None
 
-    def stop_rust(self):
-        if self.proc_r is not None:
-            kill_tree(self.proc_r)
-            try:
-                self.proc_r.wait(timeout=5)
-            except Exception:
-                pass
-            self.proc_r = None
-
     def stop(self):
         self.stop_go()
-        self.stop_rust()
 
 
 def kill_tree(proc):
@@ -951,35 +909,33 @@ def scenario_main():
     root = new_root("main")
     stack = Stack(root, ENGINE)
     stack.start_go()
-    rust, front, dest = stack.proc_r, stack.front, stack.dest
+    front, dest = stack.front, stack.dest
     try:
         print(f"== roteamento (motor Go: '{ENGINE or 'desligado'}')")
         s, b = jget(front, "/health")
         check("GET /health responde (Go)", s == 200, s)
         s, b = jget(front, "/downloads")
-        check("GET /downloads chega ao Rust pelo Go e volta lista", s == 200 and isinstance(b, list), (s, b))
+        check("GET /downloads devolve a lista", s == 200 and isinstance(b, list), (s, b))
         s, b = jget(front, "/providers")
         check("GET /providers responde (Go)", s == 200 and isinstance(b, list) and len(b) > 5, s)
         s, _, h = req(front, "GET", "/downloads", headers={"Origin": "http://localhost:5173"})
         acao = [v for k, v in h.items() if k.lower() == "access-control-allow-origin"]
-        check("CORS sai uma vez só (sem duplicar o do Rust)", len(acao) == 1, acao)
+        check("CORS sai uma vez só", len(acao) == 1, acao)
         s, _, _ = req(front, "POST", "/config/downloads", {"max_concurrent_downloads": 3})
-        check("POST /config/downloads chega ao Rust (204)", s == 204, s)
+        check("POST /config/downloads responde 204", s == 204, s)
         s, _, _ = req(front, "POST", "/config/tor-runtime", {"socks_port": None})
-        check("POST /config/tor-runtime vai aos dois (204)", s == 204, s)
+        check("POST /config/tor-runtime responde 204", s == 204, s)
         s, _, _ = req(front, "GET", "/file-info/cache/stats")
         check("GET /file-info/cache/stats é atendido pelo Go (200)", s == 200, s)
         s, _, _ = req(front, "GET", "/file-info/cache?url=https://example.com/nao-existe")
         check("GET /file-info/cache sem entrada devolve 404", s == 404, s)
         s, _, _ = req(front, "DELETE", "/file-info/cache")
         check("DELETE /file-info/cache é atendido pelo Go (200)", s == 200, s)
-        s, _, _ = req(front, "POST", "/internal/legacy-port", {"port": 1})
-        check("POST /internal/legacy-port sem token é recusado", s == 403, s)
         apiport = open(os.path.join(stack.dbdir, "api-port")).read().strip()
-        check("api-port tem a porta PÚBLICA (Go), não a do Rust", apiport == str(front), (apiport, front))
+        check("api-port tem a porta do backend", apiport == str(front), (apiport, front))
 
         # O Capturador de Links pede /file-info antes de enfileirar. Um link direto (host que
-        # nenhum provider conhece) precisa ser respondido pelo Go: o Rust não sabe mais atendê-lo,
+        # nenhum provider conhece) precisa ser respondido pelo Go,
         # e antes deste teste esse caso só aparecia na interface, como "URL não reconhecida".
         info_url = urllib.parse.quote(ORIGIN + "/video.bin", safe="")
         s, info = jget(front, "/file-info?url=" + info_url)
@@ -987,7 +943,7 @@ def scenario_main():
               s == 200 and isinstance(info, dict) and info.get("name") == "video.bin" and info.get("size", 0) > 0,
               (s, info))
 
-        # PixelDrain já não pode cair no Rust: o /file-info dele é do Go, com
+        # O /file-info do PixelDrain é do Go, com
         # servidor local (GDL_PIXELDRAIN_API) para não gastar o site real.
         px_file = urllib.parse.quote("https://pixeldrain.com/u/e2e", safe="")
         s, info = jget(front, "/file-info?url=" + px_file)
@@ -1121,9 +1077,6 @@ setTimeout(() => process.exit(0), 25000);
             s, items = jget(front, "/downloads")
             mine = [i for i in items if i["id"] == dl_id]
             check("item aparece na lista unificada", len(mine) == 1 and mine[0]["provider"] in ENGINE.split(","), mine)
-            s2, rust_items = jget(stack.rust_port, "/downloads")
-            check("o Rust, consultado direto, NÃO conhece esse download (foi o motor Go)",
-                  s2 == 200 and not any(i["id"] == dl_id for i in rust_items), rust_items)
 
             if "PixelDrain" in ENGINE.split(","):
                 s, b, _ = req(front, "POST", "/downloads", {
@@ -1159,7 +1112,10 @@ setTimeout(() => process.exit(0), 25000);
                 mf_id = created.get("id")
                 mf_item = wait_status(front, mf_id, ("complete", "error")) if mf_id else None
                 mf_status = mf_item.get("status") if mf_item else None
-                folder = os.path.join(dest, "Album")
+                # A pasta "Album" do Gofile já existe: a do MediaFire é de outra origem e ganha sufixo.
+                check("pasta de outra origem com o mesmo nome ganha sufixo (não sobrescreve)",
+                      created.get("filename") == "Album_2", created.get("filename"))
+                folder = os.path.join(dest, created.get("filename") or "Album")
                 files_ok = os.path.isfile(os.path.join(folder, "a.bin")) and os.path.isfile(os.path.join(folder, "extra", "b.bin"))
                 check("pasta do MediaFire baixa arquivo e subpasta",
                       mf_status == "complete" and created.get("provider") == "MediaFire" and files_ok,
@@ -1185,7 +1141,7 @@ setTimeout(() => process.exit(0), 25000);
                 od_id = created.get("id")
                 od_item = wait_status(front, od_id, ("complete", "error")) if od_id else None
                 od_status = od_item.get("status") if od_item else None
-                folder = os.path.join(dest, "Album")
+                folder = os.path.join(dest, created.get("filename") or "Album")
                 files_ok = os.path.isfile(os.path.join(folder, "a.bin")) and os.path.isfile(os.path.join(folder, "extra", "b.bin"))
                 check("pasta do OneDrive baixa arquivo e subpasta",
                       od_status == "complete" and created.get("provider") == "OneDrive" and files_ok,
@@ -1254,23 +1210,6 @@ setTimeout(() => process.exit(0), 25000);
                 check("pasta do pCloud baixa arquivo e subpasta",
                       pc_status == "complete" and created.get("provider") == "pCloud" and files_ok,
                       (s, pc_status, created.get("provider"), files_ok, b[:240]))
-        else:
-            print("== motor desligado: o Rust não reconhece mais Direct HTTP (fica com o motor Go)")
-            s, _, _ = req(front, "POST", "/downloads", {"url": ORIGIN + "/video.bin", "dest_dir": dest, "filename": "video.bin"})
-            check("POST /downloads de link solto com motor desligado é recusado (400)", s == 400, s)
-            print("== Rust cai e volta (porta nova) sem a interface precisar mudar de porta")
-            kill_tree(rust)
-            rust.wait()
-            time.sleep(0.5)
-            s, _, _ = req(front, "GET", "/downloads")
-            check("com o Rust morto /downloads responde erro (502)", s in (502, 503), s)
-            s, _ = jget(front, "/health")
-            check("com o Rust morto /health (Go) continua de pé", s == 200, s)
-            stack.start_rust(ENGINE)
-            s, _, _ = req(front, "POST", "/internal/legacy-port", {"port": stack.rust_port}, {"X-Helper-Token": TOKEN})
-            check("Electron avisa a porta nova do Rust (204)", s == 204, s)
-            s, items = jget(front, "/downloads")
-            check("depois do aviso /downloads volta a funcionar", s == 200 and isinstance(items, list), s)
     finally:
         stack.stop()
 
@@ -1285,7 +1224,11 @@ def scenario_a9():
     try:
         # Dois downloads com a mesma URL => mesmo identity_key (duplicado).
         r1, _ = download_payload(stack, "/small.bin", "dup1.bin")
-        r2, _ = download_payload(stack, "/small.bin", "dup2.bin")
+        st, raw, _ = req(stack.front, "POST", "/downloads", {"url": ORIGIN + "/small.bin", "dest_dir": stack.dest, "filename": "dup2.bin"})
+        body_409 = json.loads(raw) if raw else {}
+        check("o mesmo link já baixado devolve 409 com o duplicado (duplicate_action ask)",
+              st == 409 and (body_409.get("duplicate") or {}).get("id") == r1 and "já baixado" in body_409.get("error", ""), (st, raw[:200]))
+        r2, _ = download_payload(stack, "/small.bin", "dup2.bin", extra={"duplicate_action": "always_download"})
         s, groups = jget(stack.front, "/downloads/duplicates")
         ids = set()
         if isinstance(groups, list):
@@ -1575,115 +1518,6 @@ def scenario_restart_go():
         stack.stop()
 
 
-def seed_partial_direct_http(stack, dl_id, url, dest_path, payload, parts, fraction):
-    """Grava o estado que o Rust deixava ao pausar: .partN + direct_http_parts.
-
-    Usado quando o binário do Rust já não tem mais o provider Direct HTTP
-    (ele pertence ao motor Go). O formato é o mesmo que o Rust gravava
-    (chave "{url}\n{dest_path}", ETag, Last-Modified, 4 partes iguais).
-    """
-    total = len(payload)
-    now = int(time.time())
-    con = sqlite3.connect(stack.db, timeout=5)
-    try:
-        con.execute(
-            "INSERT INTO downloads (id,url,provider,identity_key,filename,dest_path,size,"
-            "bytes_downloaded,status,parallel_parts,created_at,updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (dl_id, url, "Direct HTTP", "direct_http::" + url + "::file::",
-             os.path.basename(dest_path), dest_path, total, 0, "paused", parts, now, now),
-        )
-        key = url + "\n" + dest_path
-        for index in range(parts):
-            start = (total * index) // parts
-            end = ((total * (index + 1)) // parts) - 1
-            part_len = end - start + 1
-            take = int(part_len * fraction)
-            part_path = f"{dest_path}.part{index}"
-            with open(part_path, "wb") as fh:
-                fh.write(payload[start:start + take])
-            con.execute(
-                "INSERT INTO direct_http_parts (download_key,part_index,url,etag,last_modified,"
-                "start_byte,end_byte,bytes_downloaded,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                (key, index, url, ETAG, LAST_MODIFIED, start, end, take, now),
-            )
-        con.execute("UPDATE downloads SET bytes_downloaded = ? WHERE id = ?",
-                    (int(total * fraction), dl_id))
-        con.commit()
-    finally:
-        con.close()
-
-
-def scenario_cross_backend():
-    print("== i) retomada entre backends: Rust começa, Go termina pelas partes deixadas")
-    root = new_root("cross")
-    reset_stats("/slow.bin")
-    stack = Stack(root, "")
-    dl_id = None
-    seed_mode = False
-    try:
-        url = ORIGIN + "/slow.bin"
-        s, info = jget(stack.rust_port, "/detect?url=" + urllib.parse.quote(url, safe=""))
-        rust_has_direct = s == 200 and isinstance(info, dict) and info.get("name") == "Direct HTTP"
-        if rust_has_direct:
-            stack.start_go("")
-            body = {"url": url, "dest_dir": stack.dest, "filename": "entre.bin", "parallel_parts": 4}
-            st, raw, _ = req(stack.front, "POST", "/downloads", body)
-            dl_id = json.loads(raw)["id"] if st in (200, 201) else None
-            check("Rust aceita e começa o download Direct HTTP", dl_id is not None, (st, raw[:200]))
-            ok_parts = wait_until(lambda: any(n.startswith("entre.bin.part") for n in os.listdir(stack.dest)),
-                                  timeout=8, every=0.02)
-            ok_bytes = wait_until(lambda: path_stats("/slow.bin")["bytes"] >= 2 * 1024 * 1024,
-                                  timeout=10, every=0.02)
-            s, _, _ = req(stack.front, "POST", f"/downloads/{dl_id}/pause")
-            paused = wait_status(stack.front, dl_id, "paused", timeout=6)
-            parts_on_disk = sorted(n for n in os.listdir(stack.dest) if n.startswith("entre.bin.part"))
-            rows = 0
-            try:
-                con = sqlite3.connect(stack.db, timeout=3)
-                rows = con.execute("SELECT COUNT(*) FROM direct_http_parts").fetchone()[0]
-                con.close()
-            except Exception:
-                rows = 0
-            check("Rust pausou no meio deixando .partN no disco", ok_parts and ok_bytes and s == 204
-                  and paused is not None and len(parts_on_disk) >= 2, (ok_parts, ok_bytes, s, parts_on_disk))
-            check("tabela direct_http_parts tem linhas do Rust", rows >= 2, rows)
-            stack.stop()
-            stack = Stack(root, "Direct HTTP")
-            stack.start_go("Direct HTTP")
-        else:
-            # O Rust já não tem Direct HTTP: passa a ser do motor Go. Para provar
-            # que o Go lê o MESMO formato de retomada que o Rust gravava, criamos
-            # as partes e a tabela exatamente como o Rust fazia.
-            seed_mode = True
-            dl_id = "cross-seed-1"
-            seed_partial_direct_http(stack, dl_id, url, os.path.join(stack.dest, "entre.bin"),
-                                     payloads["/slow.bin"], 4, 0.25)
-            check("Rust não tem mais Direct HTTP (host é do motor Go)", True)
-            stack.start_go("Direct HTTP")
-            check("estado parcial no formato do Rust (.partN + direct_http_parts) criado", True)
-
-        s, items = jget(stack.front, "/downloads")
-        listed = [i for i in items if i.get("id") == dl_id] if isinstance(items, list) else []
-        check("motor Go restaurou o item de Direct HTTP ao reiniciar", len(listed) == 1, items)
-        baseline = path_stats("/slow.bin")["bytes"]
-        s, _, _ = req(stack.front, "POST", f"/downloads/{dl_id}/resume")
-        done = wait_status(stack.front, dl_id, ("complete", "error"), timeout=30)
-        check("motor Go termina o arquivo a partir das partes deixadas",
-              s == 204 and done is not None and done.get("status") == "complete",
-              done.get("status") if done else None)
-        if done and done.get("status") == "complete":
-            path = os.path.join(stack.dest, "entre.bin")
-            ok = os.path.exists(path) and hashlib.sha256(open(path, "rb").read()).hexdigest() == hashes["/slow.bin"]
-            check("arquivo retomado entre backends tem o sha256 da origem", ok)
-        served_after = path_stats("/slow.bin")["bytes"] - baseline
-        size = len(payloads["/slow.bin"])
-        check("motor Go não baixou o arquivo inteiro do zero", served_after < int(size * 0.95),
-              (served_after, size, "seed" if seed_mode else "rust"))
-    finally:
-        stack.stop()
-
-
 def scenario_contract():
     print("== contrato: Go responde igual aos golden files gravados do Rust")
     root = new_root("contract")
@@ -1710,7 +1544,7 @@ def run_scenario(name, fn):
 
 
 def run_all():
-    print(f"== subindo Rust interno e Go na frente (lista de providers: '{ENGINE or 'desligada'}')")
+    print("== subindo o backend Go")
     only = os.environ.get("E2E_ONLY", "").strip()
     scenarios = [("principal", scenario_main, False), ("contrato", scenario_contract, False)]
     if ENGINE:
@@ -1724,7 +1558,6 @@ def run_all():
             ("f) captcha", scenario_captcha, True),
             ("g) Tor", scenario_tor, True),
             ("h) reinício Go", scenario_restart_go, True),
-            ("i) retomada entre backends", scenario_cross_backend, True),
         ]
     for name, fn, needs_engine in scenarios:
         if only and only not in name:

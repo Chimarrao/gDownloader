@@ -12,15 +12,12 @@ docs/
 poc/
 tsconfig.web.tsbuildinfo
 tsconfig.node.tsbuildinfo
-backend/rust/.env.test.local
 settings.json
 *.sqlite
 *.db
 *.db-shm
 *.db-wal
 ~/
-# Artefatos compilados do Rust — gerados pelo cargo build
-backend/rust/target/
 backend/logs/
 logs/
 backend/backend/

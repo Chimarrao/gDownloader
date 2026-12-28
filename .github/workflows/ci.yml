@@ -23,19 +23,11 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version: "1.24"
           cache-dependency-path: backend/go/go.sum
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: backend/rust
 
       - name: Install dependencies
         run: npm ci
@@ -45,9 +37,6 @@ jobs:
 
       - name: Frontend tests
         run: npm run test
-
-      - name: Backend tests (Rust)
-        run: cd backend/rust && cargo test -q
 
       - name: Backend tests (Go)
         run: cd backend/go && go test ./...
@@ -86,19 +75,11 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version: "1.24"
           cache-dependency-path: backend/go/go.sum
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: backend/rust
 
       - name: Install dependencies
         run: npm ci

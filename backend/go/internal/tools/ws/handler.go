@@ -1,9 +1,7 @@
 // Package ws entrega os eventos de download à interface pelo WebSocket /ws.
 //
-// A interface abre UMA conexão com o Go. Por ela chegam os eventos do motor
-// Go e, enquanto o Rust ainda for dono da maior parte da fila, também os
-// eventos do Rust, repassados por aqui. Assim a interface não precisa saber
-// quem está baixando o quê.
+// A interface abre UMA conexão com o Go. Por ela chegam os eventos da fila de
+// downloads (progresso, status, concluído, stats_tick...).
 package ws
 
 import (
@@ -33,10 +31,6 @@ var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
 }
-
-// UpstreamURL devolve o endereço do /ws do Rust, ou "" se ele não está no ar.
-// O main.go preenche; nos testes e sem Rust fica nil e só o motor Go emite.
-var UpstreamURL func() string
 
 // client é uma conexão da interface. Só a goroutine writePump escreve nela,
 // porque a biblioteca não aceita dois escritores ao mesmo tempo.
@@ -146,9 +140,8 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 	defer globalHub.remove(c)
 
 	go c.writePump()
-	relayFromUpstream(c)
 
-	// O Rust ignora o que o cliente manda; o Go também. Só lemos para
+	// O que o cliente manda é ignorado. Só lemos para
 	// detectar a desconexão e renovar o prazo quando chega um pong.
 	_ = conn.SetReadDeadline(time.Now().Add(readWait))
 	conn.SetPongHandler(func(string) error {
@@ -160,40 +153,4 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(readWait))
 	}
-}
-
-// relayFromUpstream liga o cliente ao /ws do Rust, quando há Rust. Se a
-// ligação com o Rust cair, fecha o cliente de propósito: a interface
-// reconecta sozinha, e voltar a conectar é melhor que ficar numa conexão
-// aberta que nunca mais recebe progresso.
-func relayFromUpstream(c *client) {
-	if UpstreamURL == nil {
-		return
-	}
-	address := UpstreamURL()
-	if address == "" {
-		return
-	}
-	upstream, _, err := websocket.DefaultDialer.Dial(address, nil)
-	if err != nil {
-		log.Printf("ws: não conectou ao backend interno: %v", err)
-		c.close()
-		return
-	}
-	// Quando o cliente sai, fecha a ligação com o Rust: é o que destrava o
-	// ReadMessage da goroutine abaixo.
-	go func() {
-		<-c.done
-		_ = upstream.Close()
-	}()
-	go func() {
-		defer c.close()
-		for {
-			_, data, err := upstream.ReadMessage()
-			if err != nil {
-				return
-			}
-			c.enqueue(data)
-		}
-	}()
 }

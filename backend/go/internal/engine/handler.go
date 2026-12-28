@@ -1,12 +1,28 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 
 	"github.com/gorilla/mux"
 )
+
+// Handler devolve as rotas /downloads da fila prontas para uso.
+func (s *Service) Handler() http.Handler {
+	router := mux.NewRouter()
+	Register(router, s)
+	return router
+}
+
+// Has diz se o download com este id está na fila.
+func (s *Service) Has(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, found := s.items[id]
+	return found
+}
 
 // Register liga a fila nas rotas /downloads que a interface já conhece.
 // Não chame isto no processo que convive com o scheduler Rust: os dois
@@ -151,12 +167,8 @@ func handleCollection(service *Service) http.HandlerFunc {
 			if !decode(w, r, &req) {
 				return
 			}
-			item, err := service.Add(r.Context(), req)
-			if err != nil {
-				writeAddError(w, err)
-				return
-			}
-			writeJSON(w, http.StatusOK, item)
+			status, body := addReply(service.Add(r.Context(), req))
+			writeJSON(w, status, body)
 		default:
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "método não permitido"})
 		}
@@ -223,18 +235,33 @@ func registerReportRoutes(router *mux.Router, service *Service) {
 	}).Methods(http.MethodPost)
 }
 
-// writeAddError traduz a falha do Add: arquivo já baixado vira 409 com o duplicado (a interface
-// pergunta o que fazer); falha ao ler o link ganha o prefixo e o texto legível do Rust; o resto é 400.
-func writeAddError(w http.ResponseWriter, err error) {
+// addReply traduz o resultado do Add na resposta HTTP: o download (200), o arquivo já baixado
+// (409 com o duplicado, para a interface perguntar o que fazer), a falha ao ler o link (400 com o
+// prefixo e o texto legível do Rust) ou outro erro (400).
+func addReply(item Item, err error) (int, any) {
+	if err == nil {
+		return http.StatusOK, item
+	}
 	var duplicate *DuplicateError
 	if errors.As(err, &duplicate) {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": duplicate.Error(), "duplicate": duplicate.Existing})
-		return
+		return http.StatusConflict, map[string]any{"error": duplicate.Error(), "duplicate": duplicate.Existing}
 	}
 	message := err.Error()
 	var info *InfoError
 	if errors.As(err, &info) {
 		message = "Falha ao obter informações do arquivo: " + prettifyDownloadError(message)
 	}
-	writeJSON(w, http.StatusBadRequest, map[string]string{"error": message})
+	return http.StatusBadRequest, map[string]string{"error": message}
+}
+
+// AddPayload adiciona um download a partir do corpo JSON de POST /downloads e devolve o status e o
+// corpo da resposta. O Click'n'Load usa isto para os links entrarem pela mesma porta do app.
+func (s *Service) AddPayload(ctx context.Context, payload []byte) (int, []byte) {
+	var req AddRequest
+	if err := json.Unmarshal(payload, &req); err != nil {
+		return http.StatusBadRequest, []byte(`{"error":"JSON inválido"}`)
+	}
+	status, body := addReply(s.Add(ctx, req))
+	encoded, _ := json.Marshal(body)
+	return status, encoded
 }

@@ -248,3 +248,10 @@ func randomSecret() string {
 	}
 	return hex.EncodeToString(buf)
 }
+
+// GlobalTor diz se o modo "tudo via Tor" está ligado.
+func (s *Service) GlobalTor() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.globalTor
+}

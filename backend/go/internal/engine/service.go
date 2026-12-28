@@ -36,8 +36,6 @@ type Service struct {
 	// globalBps é o teto total de banda, em bytes/s. 0 não limita.
 	// O valor é dividido entre os downloads ativos.
 	globalBps uint64
-	// owned são os providers que este motor assume (ver SetProviders).
-	owned map[string]bool
 	// stalled marca as tentativas que o vigia cancelou por falta de progresso; stallRetries conta
 	// quantas vezes cada download travou (só em memória).
 	stalled      map[string]bool

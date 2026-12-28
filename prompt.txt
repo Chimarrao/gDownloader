@@ -333,25 +333,25 @@ front_e2e.py como verificação obrigatória. O que foi corrigido:
 
 PLACAR AUTOMÁTICO (reescrito por `python3 tools/update_progress.py`; não edite à mão):
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-27, HEAD 9e31122; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-27, HEAD 4458897; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
-  linhas de Rust: 11055 (início 26512; já saiu 58%)
+  linhas de Rust: 0 (início 26512; já saiu 100%)
   arquivos de site (host) no Rust: 0 (início 22; já saiu 100%)
-  rotas HTTP no Rust: 34 (início 61; já saiu 44%)
+  rotas HTTP no Rust: 0 (início 61; já saiu 100%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 41 violações (meta: 0)
+PLACAR DE LEGIBILIDADE: TOTAL 44 violações (meta: 0)
   R1: 1
   R3: 3
-  R4: 9
-  R5: 7
-  R9: 1
+  R4: 10
+  R5: 8
+  R9: 2
   R10: 20
 
 Pacotes com violações (do pior para o melhor):
     15  internal/providers/sites  (R1=1, R4=4, R5=3, R9=1, R10=6)
     12  internal/providers  (R4=2, R5=1, R10=9)
-     8  internal/engine  (R4=2, R5=2, R10=4)
+    11  internal/engine  (R4=3, R5=3, R9=1, R10=4)
      3  internal/providers/sites/transferitfake  (R3=3)
      3  .  (R4=1, R5=1, R10=1)
 
@@ -361,35 +361,23 @@ Pacotes JÁ padronizados, com zero violações (29):
 PRÓXIMO PASSO: o primeiro item da lista PENDENTE da §0 (fase e item), ou o site da fila da Fase 3.
 <!-- /AUTO:PLACAR -->
 
-O QUE AINDA EXISTE NO RUST (tudo isto precisa sair; a contagem viva está no placar):
-  - NENHUM site: todos os providers de site saíram do Rust (2026-12-23). Restam em
-    backend/rust/src/providers/ só mod.rs (descritores, capacidades, GenericHttp) e a pasta de testes.
-  - A fila e o agendador: routes/downloads.rs (5.934 linhas) + ws.rs, stats.rs, integrity.rs,
-    hash_verify.rs. Só dá para apagar quando TODOS os sites migrarem (eles são o que a fila baixa).
-  - Dados: db.rs (1.463), models.rs (685), migrations.rs (612). (proxy_intercept.rs já foi apagado:
-    o proxy da porta 9667 e as rotas /intercept* são do Go.)
-  - Rotas HTTP que só existem no Rust: /config/downloads, /captcha/submit e o resto de
-    /downloads*. (Click'n'Load, /config/test-proxy, /file-info/cache* já migraram; as rotas mortas
-    /providers, /detect e GET /captcha saíram do Rust na Fase 2e, e o detect_compare passou a usar o
-    golden congelado tools/e2e/detect_golden.json.)
+O QUE EXISTE NO RUST: NADA. backend/rust foi apagado em 2026-12-27 (as tags rust-final e rust-last
+guardam o código). O backend é só Go: internal/index.go liga a fila, main.go registra as rotas.
 
 PENDENTE, nesta ordem:
-  ➊ FASE 1 — CONCLUÍDA: `cmd/contract` passa 16/16 e está ligado ao e2e (§5).
-  ➋ FASE 2 — CONCLUÍDA (Click'n'Load, test-proxy real, cache de file-info, proxy duplicado, rotas mortas).
-  ➌ FASE 3 — Os 21 sites, um por commit (§5). Cada site sai do Rust E o arquivo dele em
-     providers/sites sai com zero violações de legibilidade.
-  ➍ FASE 4 — Apagar a fila, o banco e todo o Rust (§5).
+  ➊ FASE 1, ➋ FASE 2, ➌ FASE 3 e ➍ FASE 4 — CONCLUÍDAS (2026-12-27). Antes de apagar o Rust a fila Go ganhou
+     tudo o que só o Rust fazia (ver o item "FASE 4" da seção 5): Tor global, kill switch, stats_tick,
+     duplicados/known-urls, política de falhas e mensagens, Add completo (destino, nome, colisão,
+     duplicate_action 409), vigia de travamento, reconexão do roteador, troca de circuito Tor,
+     circuito por arquivo de pasta. Esquema do banco comparado (PRAGMA table_info) e banco real aberto
+     por cópia: sem diferença além da tabela torrents, que só o Go tem.
+  ➎ O QUE RESTA: (a) provar ao vivo os sites sem link do dono (Send.now, AkiraBox, MoonDL, Transfer.it,
+     Katfile download, BRUpload com captcha) e a janela do app só com o Go (suba e encerre `npm run dev` 5
+     vezes e confira se não sobra processo); (b) placar de legibilidade em zero
+     (`cd backend/go && go run ./cmd/readability`); (c) e2e dos sites novos por origens falsas
+     (GDL_<SITE>_API); (d) o vigia de travamento ignora YouTube/AkiraBox/Katfile de propósito.
 
-PRÓXIMO PASSO EXATO: Fase 3 CONCLUÍDA (todos os sites no motor Go). Próximo: Fase 4 (apagar a fila,
-o banco e o resto do Rust, ver §5) e, antes, fechar a prova ao vivo dos sites listados em "NÃO
-PROVADO AO VIVO" acima. [Texto antigo, do tempo do AkiraBox, mantido abaixo só como histórico:
-Próximo: AkiraBox (o Go já tem
-o cliente do helper; a fila ainda não conduz o job; o desenho do TeraBox mostra um caminho:
-o helper devolve o endereço + cabeçalhos e o motor baixa, com acquire/release; se o AkiraBox
-só entrega o arquivo pelo navegador, aí sim é preciso um "conductor" de job), depois os outros
-pela tabela de dificuldade. Padrão a seguir: o do Mega e o do TeraBox (teste local com servidor
-falso + e2e + teste AO VIVO com links do dono, guardados fora do git; teste pelo app só no disco
-INTERNO e nunca deixe cópia na conta do usuário).] Comando do contrato: veja a §3.
+PRÓXIMO PASSO EXATO: o item ➎ acima. Comando do contrato: veja a §3.
 
 
 --------------------------------------------------------------------------------

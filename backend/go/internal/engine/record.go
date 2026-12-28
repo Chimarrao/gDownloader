@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 // encodeJSON guarda um valor no texto que o Rust também grava.
@@ -46,21 +45,13 @@ const downloadSelectColumns = `
 	thumbnail_url, thumbnail_data, channel_name, channel_thumbnail_url,
 	COALESCE(auto_tor_on_limit, 0), COALESCE(tor_required, 0)`
 
-// loadItems lê do banco os downloads dos providers pedidos.
-// Quem estava baixando quando o processo morreu volta pendente, para o
-// agendador retomar do arquivo parcial.
-func loadItems(ctx context.Context, database *sql.DB, providerNames []string) ([]Item, error) {
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(providerNames)), ",")
-	args := make([]any, len(providerNames))
-	for index, name := range providerNames {
-		args[index] = name
-	}
+// loadItems lê do SQLite todos os downloads da fila (a restauração da partida).
+func loadItems(ctx context.Context, database *sql.DB) ([]Item, error) {
 	rows, err := database.QueryContext(ctx, `
 		SELECT `+downloadSelectColumns+`
-		FROM downloads
-		WHERE provider IN (`+placeholders+`)`, args...)
+		FROM downloads`)
 	if err != nil {
-		return nil, fmt.Errorf("ler downloads do motor: %w", err)
+		return nil, fmt.Errorf("ler downloads da fila: %w", err)
 	}
 	defer rows.Close()
 	return collectItems(rows, true)

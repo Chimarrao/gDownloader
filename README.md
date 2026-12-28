@@ -3,17 +3,16 @@
 ![Electron](https://img.shields.io/badge/Electron-39-47848F?logo=electron&logoColor=white)
 ![Vue 3](https://img.shields.io/badge/Vue-3-4FC08D?logo=vue.js&logoColor=white)
 ![Go](https://img.shields.io/badge/Go-backend-00ADD8?logo=go&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-legado-CE422B?logo=rust&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 
-Gerenciador de downloads desktop com Electron + Vue no frontend e backend local em Go (porta de entrada e motor de download), com fila persistente em SQLite. Um backend Rust legado ainda atende os sites que não foram migrados e está sendo substituído (veja `prompt.txt` e `docs/migracao-go.md`).
+Gerenciador de downloads desktop com Electron + Vue no frontend e backend local em Go (API REST + WebSocket e motor de download), com fila persistente em SQLite. O backend Rust antigo foi totalmente substituído pelo Go (a história está nas tags `rust-final` e `rust-last`; veja `docs/migracao-go.md`).
 
 ## Visão Geral
 
 - UI desktop em Electron/Vue.
 - `preload` faz a ponte segura entre renderer e Electron/main.
 - `main` cuida de janelas auxiliares, captcha, auth por navegador integrado e bootstrap do backend.
-- backend Go expõe REST + WebSocket (é a única porta que a interface usa) e baixa direto os hosts que já migraram (links diretos, PixelDrain, Gofile); o Rust legado cuida da fila dos demais até sair.
+- backend Go expõe REST + WebSocket (é a única porta que a interface usa), mantém a fila e baixa todos os sites listados abaixo.
 - SQLite local persiste fila, settings públicas, segredos locais, histórico e cache de metadados.
 
 ## Onde os dados ficam
@@ -21,12 +20,10 @@ Gerenciador de downloads desktop com Electron + Vue no frontend e backend local 
 Desenvolvimento:
 
 - banco SQLite: `backend/database/gdownloader.db`
-- logs do backend: `backend/logs/`
 
 App empacotado:
 
 - banco SQLite: `app.getPath('userData')/backend/database/gdownloader.db`
-- logs do backend: `app.getPath('userData')/backend/logs/`
 
 O `settings.json` legado só é lido para migração. O app atual usa SQLite como fonte única.
 
@@ -168,44 +165,41 @@ Nas configurações, a seção `Integrações` tem a opção `Monitorar área de
 ```text
 Renderer (Vue)
   -> Preload (IPC + fetch REST + WS)
-    -> Electron Main
-      -> Backend Rust (Axum)
-        -> Providers / Scheduler / SQLite
+    -> Electron Main (janelas, captcha, helpers de navegador, Tor)
+      -> Backend Go (REST + WebSocket)
+        -> Motor de downloads / Providers / SQLite
 ```
 
 Fluxos especiais:
 
-- auth/browser helper: `TeraBox`, `BRupload`, `AkiraBox`, `Katfile`
-- mirrors: SSE do backend Rust
+- auth/browser helper: `TeraBox`, `AkiraBox`, `Katfile`, `Send.now` (o motor Go conduz o helper do Electron)
 - progresso da fila: WebSocket
 
 ## Requisitos
 
 - Node.js 20+
 - npm 10+
-- Rust stable
-- Go 1.22+ (para os 6 módulos migrados: `migrations`, `models`, `config`, `captcha`, `health`, `history`)
+- Go 1.24+
 
 ## Desenvolvimento
 
 ```bash
 npm install
-# Rust + Go são buildados juntos (Go compartilha o mesmo SQLite em WAL)
-npm run dev              # concurrently: cargo watch (Rust) + go run (Go sidecar) + electron-vite
+npm run dev              # watcher do Go (recompila o backend) + electron-vite; o Electron sobe e encerra o backend
 # ou separado:
-# npm run dev:backend:rust  # só Rust
-# npm run dev:backend:go    # só Go (go run . ../database/gdownloader.db, a partir de backend/go)
+# npm run dev:backend:go   # só o watcher do backend Go
 ```
 
-Go sidecar (`backend/go/`) porta `migrations.go:1` (22 migrações idempotentes), `models.go`, `config`, `captcha`, `health`, `history` — mesmo `app_kv` e `download_history` do Rust (`backend/rust/`). `src/preload/index.ts:15` tenta Go primeiro para `/health /config/* /captcha* /history*` e cai para Rust se Go não estiver pronto.
+O backend fica em `backend/go/` (porta de entrada em `internal/index.go`, fila em `internal/engine`, sites em
+`internal/providers/sites`). O Electron compila para `out/gdownloader-go` e o sobe com o caminho do banco SQLite.
 
 ## Verificações úteis
 
 ```bash
 npm run typecheck:web
 npm run typecheck:node
-cd backend/rust && cargo check
-cd backend/rust && cargo test
+cd backend/go && go vet ./... && go test -race ./...
+python3 tools/e2e/front_e2e.py      # backend real, banco temporário
 npx electron-vite build
 ```
 

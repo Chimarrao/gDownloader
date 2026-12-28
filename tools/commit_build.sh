@@ -7,7 +7,6 @@ cd "$root"
 
 npm run typecheck
 npm test
-(cd backend/rust && cargo test -q)
 (cd backend/go && go test ./...)
 
 if [ -n "${GDOWNLOADER_SKIP_RELEASE_BUILD:-}" ]; then

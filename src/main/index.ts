@@ -39,13 +39,12 @@ import {
   type PersistedHistoryItem,
 } from "./app-storage";
 import { createAkiraboxService } from "./akirabox-service";
-import { createBackendRuntime, createGoRuntime } from "./backend-runtime";
+import { createBackendRuntime } from "./backend-runtime";
 import { HOSTER_BROWSER_USER_AGENT } from "./browser-helper-common";
 import { createSendNowService } from "./sendnow-service";
 import { createCaptchaWindowService } from "./captcha-window-service";
 import { logMain } from "./debug-log";
 import { createKatfileService } from "./katfile-service";
-import { engineProvidersEnv } from "./engine-providers";
 import {
   createRemoteAccessServer,
   generateRemoteAccessCredentials,
@@ -104,7 +103,7 @@ const legacyHistoryPaths = [
 
 let previousCpuSample: { idle: number; total: number } | null = null;
 
-// Uso de CPU/RAM do PRÓPRIO gDownloader (Electron + backend Rust + sidecar
+// Uso de CPU/RAM do PRÓPRIO gDownloader (Electron + backend
 // Go), não do sistema inteiro — complementa systemMetricsSnapshot() na barra
 // de status. Electron expõe seus próprios processos (main/renderer/GPU/
 // utility) via app.getAppMetrics(); Rust e Go são processos externos
@@ -150,9 +149,8 @@ async function appMetricsSnapshot(): Promise<{
   }
 
   const backendPid = backendRuntime.getPid();
-  const goPid = goRuntime.getPid();
   const results = await Promise.all(
-    [backendPid, goPid]
+    [backendPid]
       .filter((pid): pid is number => pid !== null)
       .map((pid) => psRssCpuForPid(pid)),
   );
@@ -378,59 +376,30 @@ async function fetchBackendConfig<T>(
   init?: RequestInit,
 ): Promise<T> {
   if (isHistoryPath(path)) return fetchGoBackend<T>(path, init);
-  if (!rustPort) {
-    throw new Error("Backend Rust ainda não está disponível");
+  if (!backendPort) {
+    throw new Error("Backend ainda não está disponível");
   }
 
-  const response = await fetch(`http://127.0.0.1:${rustPort}${path}`, init);
+  const response = await fetch(`http://127.0.0.1:${backendPort}${path}`, init);
   if (!response.ok) {
     throw new Error(`Falha ao acessar ${path}: ${response.status}`);
   }
   return response.json() as Promise<T>;
 }
 
-/** Avisa o Go da porta nova do Rust. Sem isso ele repassaria ao processo antigo. */
-async function notifyGoOfLegacyPort(port: number | null): Promise<void> {
-  if (!goPort) return;
-  await fetch(`http://127.0.0.1:${goPort}/internal/legacy-port`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Helper-Token": helperProxyToken,
-    },
-    body: JSON.stringify({ port: port ?? 0 }),
-  }).catch((error) => {
-    logMain("go", "Falha ao avisar a porta do Rust ao Go", error);
-  });
-}
-
-/**
- * Sobe o Rust (backend interno) e depois o Go (porta de entrada). Se o Go não
- * subir, a interface fica falando direto com o Rust, como antes da migração.
- */
+/** Sobe o backend (Go) e guarda a porta que a interface usa. */
 async function startBackendStack(): Promise<void> {
-  legacyPort = await backendRuntime.start();
-  rustPort = legacyPort;
-  try {
-    goPort = await goRuntime.start();
-    rustPort = goPort;
-    logMain("go", "Go sidecar pronto (porta de entrada)", {
-      goPort,
-      legacyPort,
-    });
-  } catch (err) {
-    goPort = null;
-    logMain("go", "Go sidecar falhou, Rust continua como fallback", err);
-  }
+  backendPort = await backendRuntime.start();
+  logMain("backend", "Backend pronto", { backendPort });
 }
 
 async function postBackend(path: string, payload?: unknown): Promise<void> {
   if (isHistoryPath(path)) return postGoBackendStrict(path, payload);
-  if (!rustPort) {
-    throw new Error("Backend Rust ainda não está disponível");
+  if (!backendPort) {
+    throw new Error("Backend ainda não está disponível");
   }
 
-  const response = await fetch(`http://127.0.0.1:${rustPort}${path}`, {
+  const response = await fetch(`http://127.0.0.1:${backendPort}${path}`, {
     method: "POST",
     headers:
       payload === undefined
@@ -452,10 +421,10 @@ async function postBackend(path: string, payload?: unknown): Promise<void> {
 // O engine de torrents mora só no sidecar Go, então alguns eventos (estado do Tor)
 // precisam ser replicados pra lá além do Rust.
 async function fetchGoBackend<T>(path: string, init?: RequestInit): Promise<T> {
-  if (!goPort) {
+  if (!backendPort) {
     throw new Error("Backend Go ainda não está disponível");
   }
-  const response = await fetch(`http://127.0.0.1:${goPort}${path}`, init);
+  const response = await fetch(`http://127.0.0.1:${backendPort}${path}`, init);
   if (!response.ok) {
     throw new Error(`Falha ao acessar ${path}: ${response.status}`);
   }
@@ -467,10 +436,10 @@ async function postGoBackendStrict(
   path: string,
   payload?: unknown,
 ): Promise<void> {
-  if (!goPort) {
+  if (!backendPort) {
     throw new Error("Backend Go ainda não está disponível");
   }
-  const response = await fetch(`http://127.0.0.1:${goPort}${path}`, {
+  const response = await fetch(`http://127.0.0.1:${backendPort}${path}`, {
     method: "POST",
     headers:
       payload === undefined
@@ -489,8 +458,8 @@ async function postGoBackendStrict(
 }
 
 async function postGoBackend(path: string, payload?: unknown): Promise<void> {
-  if (!goPort) return;
-  await fetch(`http://127.0.0.1:${goPort}${path}`, {
+  if (!backendPort) return;
+  await fetch(`http://127.0.0.1:${backendPort}${path}`, {
     method: "POST",
     headers:
       payload === undefined
@@ -501,10 +470,10 @@ async function postGoBackend(path: string, payload?: unknown): Promise<void> {
 }
 
 async function deleteGoBackend(path: string): Promise<void> {
-  if (!goPort) {
+  if (!backendPort) {
     throw new Error("Backend Go ainda não está disponível");
   }
-  const response = await fetch(`http://127.0.0.1:${goPort}${path}`, {
+  const response = await fetch(`http://127.0.0.1:${backendPort}${path}`, {
     method: "DELETE",
   });
   if (!response.ok && response.status !== 204) {
@@ -519,11 +488,11 @@ async function deleteGoBackend(path: string): Promise<void> {
 
 async function deleteBackend(path: string): Promise<void> {
   if (isHistoryPath(path)) return deleteGoBackend(path);
-  if (!rustPort) {
-    throw new Error("Backend Rust ainda não está disponível");
+  if (!backendPort) {
+    throw new Error("Backend ainda não está disponível");
   }
 
-  const response = await fetch(`http://127.0.0.1:${rustPort}${path}`, {
+  const response = await fetch(`http://127.0.0.1:${backendPort}${path}`, {
     method: "DELETE",
   });
   if (!response.ok) {
@@ -547,7 +516,7 @@ const storage = createAppStorage({
 // Ponte de API (porta fixa + token) para agentes externos como o Claude.
 const apiBridge = createApiBridge({
   dataDir: dirname(getDatabasePath()),
-  getBackendPort: () => rustPort,
+  getBackendPort: () => backendPort,
   onIdsChanged: (ids) => {
     for (const win of BrowserWindow.getAllWindows()) {
       win.webContents.send("api:ids-changed", ids);
@@ -556,8 +525,7 @@ const apiBridge = createApiBridge({
 });
 
 const remoteAccessServer = createRemoteAccessServer({
-  getRustPort: () => rustPort,
-  getGoPort: () => goPort,
+  getBackendPort: () => backendPort,
   getSettings: () => storage.getPublicSettings(),
   persistSettings: async (settings) => {
     await storage.persistPublicSettings(settings);
@@ -568,7 +536,7 @@ const remoteAccessServer = createRemoteAccessServer({
 });
 
 async function loadSecureSettings(): Promise<void> {
-  if (!rustPort) {
+  if (!backendPort) {
     return;
   }
 
@@ -584,7 +552,7 @@ async function loadSecureSettings(): Promise<void> {
 }
 
 async function loadPublicSettings(): Promise<void> {
-  if (!rustPort) {
+  if (!backendPort) {
     return;
   }
 
@@ -602,7 +570,7 @@ async function loadPublicSettings(): Promise<void> {
 async function loadHistoryFromBackend(
   filters?: HistorySearchFilters,
 ): Promise<PersistedHistoryItem[]> {
-  if (!rustPort) {
+  if (!backendPort) {
     return [];
   }
 
@@ -622,7 +590,7 @@ async function appendHistoryItemToBackend(
 }
 
 async function loadHistoryHostsFromBackend(): Promise<string[]> {
-  if (!rustPort) {
+  if (!backendPort) {
     return [];
   }
   return storage.loadHistoryHostsFromBackend().catch(() => []);
@@ -637,7 +605,7 @@ async function clearHistoryInBackend(): Promise<void> {
 }
 
 async function migrateLegacySettings(): Promise<void> {
-  if (!rustPort) {
+  if (!backendPort) {
     return;
   }
 
@@ -732,14 +700,8 @@ async function solveCaptchaWithNopecha(params: {
   }
 }
 
-// Porta que a interface usa para falar com o backend. Aponta para o Go, que é a
-// porta de entrada: ele atende o que já migrou e repassa o resto ao Rust. O nome
-// ficou `rustPort` porque dezenas de chamadas já o usam; se o Go não subir, ela
-// aponta direto para o Rust e o app segue como antes da migração.
-let rustPort: number | null = null;
-let goPort: number | null = null;
-// Porta interna do Rust, escondido atrás do Go. Só o Go (e este arquivo) a usam.
-let legacyPort: number | null = null;
+// Porta do backend (Go) que a interface usa. Null enquanto ele não subiu ou se ele caiu.
+let backendPort: number | null = null;
 let ytdlpService: ReturnType<typeof createYtdlpService> | null = null;
 let ffmpegService: ReturnType<typeof createFfmpegService> | null = null;
 let turnstileService: ReturnType<typeof createTurnstileService> | null = null;
@@ -764,30 +726,23 @@ const backendRuntime = createBackendRuntime({
     const ffmpegBin = ffmpegService?.effectiveBinPath() ?? "";
     return {
       ...process.env,
+      GDOWNLOADER_DB_PATH: dbPath,
+      GDOWNLOADER_YTDLP_BIN: ytdlpBin,
+      GDOWNLOADER_FFMPEG_BIN: ffmpegBin,
       TERABOX_PROXY_PORT: String(teraboxProxyPort),
       AKIRABOX_PROXY_PORT: String(teraboxProxyPort),
       KATFILE_PROXY_PORT: String(teraboxProxyPort),
       SENDNOW_PROXY_PORT: String(teraboxProxyPort),
       GDOWNLOADER_HELPER_TOKEN: helperProxyToken,
-      GDOWNLOADER_DB_PATH: dbPath,
-      GDOWNLOADER_YTDLP_BIN: ytdlpBin,
-      // Vazio quando nenhum ffmpeg foi resolvido: o backend só passa
-      // --ffmpeg-location ao yt-dlp quando esta env não está vazia.
-      GDOWNLOADER_FFMPEG_BIN: ffmpegBin,
-      // O Go é a porta de entrada: é ele que grava o api-port com a porta pública.
-      GDL_LEGACY_MODE: "1",
-      // Hosts que o motor Go assumiu: o Rust não restaura nem agenda esses.
-      GDL_ENGINE_PROVIDERS: engineProvidersEnv(),
     };
   },
   onStdErr: (message) => {
     void message;
   },
   onRestarted: async (port) => {
-    legacyPort = port;
-    rustPort = goPort ?? port;
-    await notifyGoOfLegacyPort(port);
-    logMain("rust", "Backend reiniciado", { port, front: rustPort });
+    backendPort = port;
+    logMain("backend", "Backend reiniciado", { port });
+    // O processo novo começa com as configurações padrão: reaplica as do usuário.
     await loadPublicSettings();
     await loadSecureSettings();
     await syncBackendConfig(storage.getPublicSettings().maxConcurrentDownloads);
@@ -796,43 +751,10 @@ const backendRuntime = createBackendRuntime({
     );
     await remoteAccessServer.configure(storage.getPublicSettings());
   },
-});
-
-const goRuntime = createGoRuntime({
-  dbPath: getDatabasePath(),
-  createEnv: (dbPath) => {
-    // Sempre as cópias do app (ver managed-tools.ts); as do sistema são ignoradas.
-    const ytdlpBin = ytdlpService?.effectiveBinPath() ?? "";
-    const ffmpegBin = ffmpegService?.effectiveBinPath() ?? "";
-    return {
-      ...process.env,
-      GDOWNLOADER_DB_PATH: dbPath,
-      GDOWNLOADER_YTDLP_BIN: ytdlpBin,
-      GDOWNLOADER_FFMPEG_BIN: ffmpegBin,
-      TERABOX_PROXY_PORT: String(teraboxProxyPort),
-      AKIRABOX_PROXY_PORT: String(teraboxProxyPort),
-      KATFILE_PROXY_PORT: String(teraboxProxyPort),
-      SENDNOW_PROXY_PORT: String(teraboxProxyPort),
-      GDOWNLOADER_HELPER_TOKEN: helperProxyToken,
-      // Para onde o Go repassa o que ainda não atende (o Rust, em porta interna).
-      GDL_LEGACY_PORT: String(legacyPort ?? 0),
-      // Hosts que o motor Go assume; sem nenhum, o motor nem é criado.
-      GDL_ENGINE_PROVIDERS: engineProvidersEnv(),
-    };
-  },
-  onStdErr: (message) => {
-    void message;
-  },
-  onRestarted: async (port) => {
-    goPort = port;
-    rustPort = port;
-    logMain("go", "Go sidecar reiniciado", { port });
-  },
-  // O Go caiu: enquanto ele não volta, a interface fala direto com o Rust.
+  // O backend caiu: a interface espera ele voltar (o runtime o reinicia sozinho).
   onExited: () => {
-    goPort = null;
-    rustPort = legacyPort;
-    logMain("go", "Go caiu; a interface usa o Rust direto até ele voltar");
+    backendPort = null;
+    logMain("backend", "Backend caiu; reiniciando");
   },
 });
 
@@ -1396,7 +1318,7 @@ async function persistTorProxy(
     startTor: enabled,
   };
   await storage.persistPublicSettings(next);
-  if (rustPort) {
+  if (backendPort) {
     await postBackend("/config/public", next).catch((error) => {
       logMain("tor", "Falha ao aplicar proxy Tor no backend", error);
     });
@@ -1497,8 +1419,8 @@ async function testTorConnection(): Promise<{
   if (settings.proxyMode !== "tor" || !settings.startTor) {
     throw new Error("Tor não está ativo no gDownloader.");
   }
-  if (!rustPort) {
-    throw new Error("Backend Rust ainda não está disponível.");
+  if (!backendPort) {
+    throw new Error("Backend ainda não está disponível.");
   }
   const result = await fetchBackendConfig<{ ip: string; isTor?: boolean }>(
     "/config/test-proxy",
@@ -1584,7 +1506,7 @@ async function signalTorNewIdentity(): Promise<void> {
 }
 
 async function pauseActiveDownloadsForNetworkSwitch(): Promise<string[]> {
-  if (!rustPort) return [];
+  if (!backendPort) return [];
   const downloads = await fetchBackendConfig<
     Array<{ id: string; status: string }>
   >("/downloads").catch(() => []);
@@ -1649,10 +1571,10 @@ async function detectClipboardUrl(
   if (/^magnet:\?xt=urn:btih:/i.test(url)) {
     return { id: "torrent", name: "Torrent" };
   }
-  if (!rustPort) return null;
+  if (!backendPort) return null;
   try {
     const response = await fetch(
-      `http://127.0.0.1:${rustPort}/detect?url=${encodeURIComponent(url)}`,
+      `http://127.0.0.1:${backendPort}/detect?url=${encodeURIComponent(url)}`,
     );
     if (!response.ok) return null;
     return response.json() as Promise<{ id?: string; name?: string } | null>;
@@ -2032,13 +1954,13 @@ app.whenReady().then(async () => {
   });
 
   // IPC: porta do backend Rust
-  ipcMain.handle("backend:getPort", () => rustPort);
+  ipcMain.handle("backend:getPort", () => backendPort);
   ipcMain.handle("api:getIds", () => apiBridge.getIds());
   ipcMain.handle("api:getInfo", () => {
     const i = apiBridge.getInfo();
     return i ? { host: i.host, port: i.port } : null;
   });
-  ipcMain.handle("backend:getGoPort", () => goPort);
+  ipcMain.handle("backend:getGoPort", () => backendPort);
   ipcMain.handle("terabox:getProxyPort", () => teraboxProxyPort);
 
   // IPC: shell (paths validados — evita open/show arbitrário via XSS no renderer)
@@ -2408,9 +2330,9 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle("config:test-proxy", async () => {
-    if (!rustPort) throw new Error("Backend not available");
+    if (!backendPort) throw new Error("Backend not available");
     const response = await fetch(
-      `http://127.0.0.1:${rustPort}/config/test-proxy`,
+      `http://127.0.0.1:${backendPort}/config/test-proxy`,
     );
     if (!response.ok) {
       const body = await response
@@ -2771,7 +2693,7 @@ app.whenReady().then(async () => {
     });
   });
 
-  // Inicia o backend Rust antes de abrir a janela
+  // Inicia o backend antes de abrir a janela
   try {
     await startBackendStack();
     // Inicia download/atualização do yt-dlp em background (não bloqueia)
@@ -2835,7 +2757,7 @@ app.whenReady().then(async () => {
 
   app.on("activate", () => {
     // macOS: recria a janela ao clicar no ícone do dock se não houver janelas abertas
-    if (!rustPort) {
+    if (!backendPort) {
       void (async () => {
         try {
           await startBackendStack();
@@ -2861,28 +2783,20 @@ app.whenReady().then(async () => {
   });
 });
 
-// Para o backend Rust quando todas as janelas são fechadas
+// Para o backend quando todas as janelas são fechadas
 function stopSidecars(): void {
   backendRuntime.markQuitting();
-  goRuntime.markQuitting();
   backendRuntime.stop();
-  goRuntime.stop();
-  rustPort = null;
-  goPort = null;
-  legacyPort = null;
+  backendPort = null;
 }
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     stopSidecars();
   } else {
-    // No macOS fechar a janela não encerra o app, mas o sidecar Go também
-    // precisa morrer junto com o Rust — antes só o Rust era parado.
+    // No macOS fechar a janela não encerra o app, mas o sidecar também precisa morrer junto.
     backendRuntime.stop();
-    goRuntime.stop();
-    rustPort = null;
-    goPort = null;
-    legacyPort = null;
+    backendPort = null;
   }
   void remoteAccessServer.stop();
   apiBridge.stop();

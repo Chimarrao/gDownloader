@@ -2,12 +2,13 @@ package engine
 
 import (
 	"context"
+	"os"
 	"testing"
 )
 
-// Só os providers que o motor assumiu voltam do banco, e um download que
-// estava baixando na hora em que o app fechou volta como pendente.
-func TestRestoreCarregaSoOsProvidersDoMotor(t *testing.T) {
+// Toda a fila volta do banco, qualquer que seja o provider, e um download que estava baixando na
+// hora em que o app fechou volta como pendente, com os bytes.
+func TestRestoreCarregaTodaAFila(t *testing.T) {
 	database := openEngineDB(t)
 	ctx := context.Background()
 	rows := []Item{
@@ -26,16 +27,12 @@ func TestRestoreCarregaSoOsProvidersDoMotor(t *testing.T) {
 
 	service := New(database, 1)
 	service.pausedAll = true // não deixa o agendador tentar baixar de verdade
-	service.SetProviders([]string{"PixelDrain"})
 	if err := service.Restore(ctx); err != nil {
 		t.Fatalf("restaurar: %v", err)
 	}
 
-	if !service.Has("px-1") || !service.Has("px-2") {
-		t.Fatalf("downloads do PixelDrain deviam voltar")
-	}
-	if service.Has("mg-1") {
-		t.Fatalf("download do Mega pertence ao Rust e não podia voltar")
+	if !service.Has("px-1") || !service.Has("px-2") || !service.Has("mg-1") {
+		t.Fatalf("a fila inteira devia voltar")
 	}
 	interrupted := itemByID(t, service, "px-1")
 	if interrupted.Status != "pending" || interrupted.BytesDownloaded != 10 {
@@ -46,42 +43,39 @@ func TestRestoreCarregaSoOsProvidersDoMotor(t *testing.T) {
 	}
 }
 
-// Direct HTTP só vale para http/https: um texto solto ou ftp:// não é do motor
-// e precisa continuar indo ao Rust, que responde 400 como sempre fez.
-func TestOwnsURLDirectHTTPApenasHTTPouHTTPS(t *testing.T) {
-	service := New(openEngineDB(t), 1)
-	service.SetProviders([]string{"Direct HTTP"})
-	tests := []struct {
-		name string
-		url  string
-		want bool
-	}{
-		{name: "http direto é do motor", url: "https://exemplo.com/a.zip", want: true},
-		{name: "http sem tls é do motor", url: "http://exemplo.com/a.zip", want: true},
-		{name: "ftp não é do motor", url: "ftp://exemplo.com/a.zip", want: false},
-		{name: "texto solto não é do motor", url: "não é url", want: false},
-		{name: "host do Rust não é do motor", url: "https://mega.nz/file/AbCdEfGh#key", want: false},
+// A espera de um limite que já passou é desfeita; a que ainda vale mostra o tempo que falta; quem
+// terminou em falha perde os temporários órfãos.
+func TestRestoreAcertaEsperasETemporarios(t *testing.T) {
+	database := openEngineDB(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	past, future := nowUnix()-60, nowUnix()+600
+	failedDest := dir + "/falhou.bin"
+	if err := os.WriteFile(failedDest+".part0", []byte("lixo"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := service.OwnsURL(tc.url); got != tc.want {
-				t.Errorf("OwnsURL(%q) = %v, quer %v", tc.url, got, tc.want)
-			}
-		})
+	for _, row := range []Item{
+		{ID: "vencido", Provider: "Rapidgator", Status: "rate_limited", RetryAt: &past, CreatedAt: 1, DestPath: dir + "/v.bin"},
+		{ID: "esperando", Provider: "Rapidgator", Status: "rate_limited", RetryAt: &future, CreatedAt: 2, DestPath: dir + "/e.bin"},
+		{ID: "falhou", Provider: "Direct HTTP", Status: "error", CreatedAt: 3, DestPath: failedDest},
+	} {
+		if err := Save(ctx, database, row); err != nil {
+			t.Fatal(err)
+		}
 	}
-}
-
-func TestOwnsURLSoParaProviderHabilitado(t *testing.T) {
-	service := New(openEngineDB(t), 1)
-	if service.OwnsURL("https://pixeldrain.com/u/abc") {
-		t.Fatal("com a lista vazia o motor não assume nada")
+	service := New(database, 1)
+	service.pausedAll = true
+	if err := service.Restore(ctx); err != nil {
+		t.Fatal(err)
 	}
-	service.SetProviders([]string{"PixelDrain"})
-	if !service.OwnsURL("https://pixeldrain.com/u/abc") {
-		t.Fatal("PixelDrain habilitado devia ser do motor")
+	if got := itemByID(t, service, "vencido"); got.Status != "pending" || got.RetryAt != nil {
+		t.Fatalf("limite vencido deveria voltar pendente: %+v", got)
 	}
-	if service.OwnsURL("https://mega.nz/file/abc#key") {
-		t.Fatal("Mega não está habilitado")
+	if got := itemByID(t, service, "esperando"); got.Status != "rate_limited" || got.EtaSecs == 0 || got.EtaSecs > 600 {
+		t.Fatalf("limite vigente deveria mostrar o tempo que falta: %+v", got)
+	}
+	if _, err := os.Stat(failedDest + ".part0"); !os.IsNotExist(err) {
+		t.Fatalf("o temporário do download que falhou deveria ter sido apagado: %v", err)
 	}
 }
 
