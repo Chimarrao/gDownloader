@@ -734,6 +734,8 @@ const backendRuntime = createBackendRuntime({
       KATFILE_PROXY_PORT: String(teraboxProxyPort),
       SENDNOW_PROXY_PORT: String(teraboxProxyPort),
       GDOWNLOADER_HELPER_TOKEN: helperProxyToken,
+      // O backend encerra sozinho se o Electron morrer sem avisar (sem processo órfão).
+      GDL_EXIT_WITH_PARENT: "1",
     };
   },
   onStdErr: (message) => {

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"gdownloader-go/internal/db/migrations"
 	"gdownloader-go/internal/engine/packages"
 	"gdownloader-go/internal/engine/stats"
+	"gdownloader-go/internal/helpers/applog"
 	"gdownloader-go/internal/helpers/hashverify"
 	"gdownloader-go/internal/helpers/health"
 	"gdownloader-go/internal/models"
@@ -55,6 +57,11 @@ func main() {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		log.Fatalf("criar a pasta do banco: %v", err)
 	}
+
+	exitWithParent()
+
+	// O log vai também para logs/app.log.AAAA-MM-DD (a tela de diagnóstico do app lê esses arquivos).
+	defer applog.Setup(dbPath)()
 
 	database, err := db.Open(dbPath)
 	if err != nil {
@@ -425,3 +432,23 @@ func main() {
 // Pequeno helper para manter compatibilidade com db.Open que já faz _journal_mode=WAL
 var _ = json.Marshal
 var _ = sql.ErrNoRows
+
+// exitWithParent encerra o backend quando o processo que o subiu (o Electron) morre sem avisar, por
+// exemplo num Ctrl+C no terminal de desenvolvimento ou num travamento do app. Sem isso o backend
+// ficaria órfão, segurando a porta e o banco. Só vale quando o Electron pede (GDL_EXIT_WITH_PARENT=1):
+// quem sobe o backend à mão num terminal não quer que ele morra junto com o shell. No Windows o pai
+// não muda quando morre, então lá o Electron mata a árvore de processos.
+func exitWithParent() {
+	if os.Getenv("GDL_EXIT_WITH_PARENT") != "1" || runtime.GOOS == "windows" {
+		return
+	}
+	parent := os.Getppid()
+	go func() {
+		for range time.Tick(2 * time.Second) {
+			if os.Getppid() != parent {
+				log.Printf("o processo que me iniciou terminou; encerrando")
+				os.Exit(0)
+			}
+		}
+	}()
+}
