@@ -83,6 +83,14 @@ func providerIDFromName(name string) string {
 	}
 }
 
+// FreeCooldownSecs é o cooldown provável da cota grátis do host, em segundos (0 quando não há).
+func FreeCooldownSecs(provider string) uint64 {
+	if cooldown := capabilitiesForProviderName(provider).FreeCooldownSecs; cooldown != nil {
+		return *cooldown
+	}
+	return 0
+}
+
 // capabilitiesForProviderName devolve as capacidades do host pelo nome exibido; o padrão
 // libera partes paralelas e mantém pasta, captcha e helper desligados.
 func capabilitiesForProviderName(name string) ProviderCapabilities {

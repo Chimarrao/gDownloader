@@ -67,8 +67,11 @@ func bandwidthDecision(attempt uint32) failureDecision {
 	if delay > 30*time.Minute {
 		delay = 30 * time.Minute
 	}
-	return rateLimitDecision(fmt.Sprintf(
+	decision := rateLimitDecision(fmt.Sprintf(
 		"RATE_LIMIT:%d:Mega respondeu HTTP 509 (cota de tráfego deste IP). O servidor não informou quando libera a cota; o arquivo parcial será preservado e revalidado automaticamente",
 		int(delay.Seconds()),
 	))
+	// A cadência é só nossa: o servidor não informou prazo, então a tela não mostra relógio.
+	decision.kind = "rate_limit"
+	return decision
 }

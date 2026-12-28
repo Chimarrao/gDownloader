@@ -118,6 +118,7 @@ func finishStatus(current *Item, ctx context.Context, err error) (*Event, bool, 
 	current.EtaSecs = 0
 	current.Error = nil
 	current.ErrorKind = nil
+	current.NetworkRetries = 0
 	event := newComplete(current.ID, current.DestPath)
 	return &event, true, 0
 }

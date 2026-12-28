@@ -11,7 +11,7 @@ import (
 
 func TestDecideFalha(t *testing.T) {
 	rate := decideFailure("RATE_LIMIT:2:aguarde o host", 0, 3)
-	if rate.status != "rate_limited" || rate.kind != "rate_limit" || rate.retryAfter != 2*time.Second {
+	if rate.status != "rate_limited" || rate.kind != "rate_limit_server" || rate.retryAfter != 2*time.Second {
 		t.Fatalf("rate: %+v", rate)
 	}
 	permanent := decideFailure("REMOVED:arquivo removido", 0, 3)
