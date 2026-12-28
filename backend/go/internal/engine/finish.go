@@ -50,6 +50,21 @@ func (s *Service) finish(id string, done uint64, ctx context.Context, err error)
 		return
 	}
 	current.BytesDownloaded = done
+	if s.stalled[id] && err != nil {
+		// O vigia cancelou a tentativa por falta de progresso: não é pausa, é travamento.
+		delete(s.stalled, id)
+		event, retryAfter := s.applyStallLocked(current)
+		snapshot := *current
+		s.mu.Unlock()
+		_ = Save(context.Background(), s.db, snapshot)
+		s.publish(event)
+		if retryAfter > 0 {
+			time.AfterFunc(retryAfter, func() { s.schedule() })
+		}
+		s.schedule()
+		return
+	}
+	delete(s.stalled, id)
 	if err == nil && current.Status != "paused" && current.Status != "cancelled" && !current.IsFolder {
 		path, size, hash := current.DestPath, current.Size, current.ExpectedHash
 		s.mu.Unlock()
@@ -67,6 +82,15 @@ func (s *Service) finish(id string, done uint64, ctx context.Context, err error)
 		current.BytesDownloaded = done
 	}
 	event, schedule, retryAfter := finishStatus(current, ctx, err)
+	if err != nil && ctx.Err() == nil {
+		if torEvent, torWait, handled := s.torRetryLocked(current); handled {
+			event, retryAfter = &torEvent, torWait
+		}
+	}
+	if current.Status == "complete" {
+		delete(s.stallRetries, id)
+	}
+	rateLimited := current.Status == "rate_limited" && err != nil && ctx.Err() == nil
 	snapshot := *current
 	s.mu.Unlock()
 	_ = Save(context.Background(), s.db, snapshot)
@@ -75,6 +99,9 @@ func (s *Service) finish(id string, done uint64, ctx context.Context, err error)
 	}
 	if retryAfter > 0 {
 		time.AfterFunc(retryAfter, func() { s.schedule() })
+	}
+	if rateLimited {
+		go s.maybeReconnect()
 	}
 	if schedule {
 		s.schedule()

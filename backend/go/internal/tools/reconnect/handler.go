@@ -79,3 +79,9 @@ func liveRuntime() Runtime {
 		Now: time.Now,
 	}
 }
+
+// AttemptLive roda o comando de reconexão de verdade (processo externo e ping), para quem não passa
+// pelo HTTP: a fila do motor chama isto quando um host limita por IP.
+func AttemptLive(ctx context.Context, cfg Config) (bool, error) {
+	return Attempt(ctx, cfg, liveRuntime())
+}

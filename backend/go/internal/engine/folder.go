@@ -188,8 +188,8 @@ func (s *Service) transferFolder(ctx context.Context, client *http.Client, id, d
 	started := time.Now()
 	pacer := s.newPacer(id, started, base)
 	var downloaded uint64
-	for _, file := range planned.files {
-		next, err := s.transferChild(ctx, client, id, dir, file, downloaded, planned.size, started, base, pacer)
+	for index, file := range planned.files {
+		next, err := s.transferChild(ctx, s.clientForChild(id, client, index), id, dir, file, downloaded, planned.size, started, base, pacer)
 		downloaded = next
 		if err != nil {
 			return downloaded, err

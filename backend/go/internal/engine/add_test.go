@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gorilla/mux"
 )
@@ -202,4 +204,97 @@ func asDuplicate(err error, target **DuplicateError) bool {
 		*target = duplicate
 	}
 	return ok
+}
+
+// Conexão que aceita, manda um pouco e para de responder sem cair: o vigia dá o download como travado,
+// devolve à fila e tenta de novo; passando de 3 vezes vira erro.
+func TestDownloadTravadoVoltaParaAFilaEDepoisViraErro(t *testing.T) {
+	service := New(openEngineDB(t), 1)
+	service.seed(Item{ID: "t1", Provider: "Direct HTTP", Status: "downloading", MaxRetries: 3})
+	service.mu.Lock()
+	for tries := 1; tries <= stallMaxRetries; tries++ {
+		service.items["t1"].Status = "downloading"
+		event, wait := service.applyStallLocked(service.items["t1"])
+		_ = event
+		if service.items["t1"].Status != "pending" || wait != 3*time.Second || !strings.Contains(*service.items["t1"].Error, "tentando novamente") {
+			service.mu.Unlock()
+			t.Fatalf("tentativa %d: status=%s erro=%v", tries, service.items["t1"].Status, *service.items["t1"].Error)
+		}
+	}
+	service.items["t1"].Status = "downloading"
+	service.applyStallLocked(service.items["t1"])
+	got := *service.items["t1"]
+	service.mu.Unlock()
+	if got.Status != "error" || *got.Error != "Download travou repetidamente sem progresso" {
+		t.Fatalf("depois de 3 travamentos: status=%s erro=%v", got.Status, *got.Error)
+	}
+}
+
+// O prazo conta a partir do último byte; antes do primeiro progresso vale o prazo longo (esperas de
+// contagem regressiva não são travamento) e YouTube/helpers ficam de fora.
+func TestVigiaDeTravamentoRespeitaOsPrazos(t *testing.T) {
+	service := New(openEngineDB(t), 1)
+	started := time.Now().Add(-2 * time.Minute)
+	service.seed(Item{ID: "a", Provider: "Direct HTTP", Status: "downloading"})
+	if service.stalledSince("a", started, time.Now()) {
+		t.Fatal("2 min sem nenhum progresso ainda é preparo, não travamento")
+	}
+	service.mu.Lock()
+	stamp := uint64(time.Now().Add(-100 * time.Second).Unix())
+	service.items["a"].LastProgressAt = &stamp
+	service.mu.Unlock()
+	if !service.stalledSince("a", started, time.Now()) {
+		t.Fatal("100 s sem byte no meio da transferência é travamento")
+	}
+	service.seed(Item{ID: "y", Provider: "YouTube", Status: "downloading", LastProgressAt: &stamp})
+	if service.stalledSince("y", started, time.Now()) {
+		t.Fatal("YouTube não passa pelo vigia")
+	}
+}
+
+// De ponta a ponta: o servidor manda um byte e some sem fechar a conexão. Com os prazos curtos, o
+// vigia cancela, o item volta à fila com o aviso de travamento e a segunda tentativa é feita.
+func TestVigiaCancelaConexaoQueParouDeResponder(t *testing.T) {
+	oldTimeout, oldStart, oldCheck := stallTimeout, stallStartTimeout, stallCheckEvery
+	stallTimeout, stallStartTimeout, stallCheckEvery = 300*time.Millisecond, 300*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { stallTimeout, stallStartTimeout, stallCheckEvery = oldTimeout, oldStart, oldCheck })
+	var hits atomic.Int32
+	server := idleServerCounting(t, &hits)
+	service := New(openEngineDB(t), 1)
+	item, err := service.Add(context.Background(), AddRequest{URL: server.URL + "/preso.bin", DestDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawStall := false
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) && (hits.Load() < 2 || !sawStall) {
+		if got := mustItem(t, service, item.ID); got.Error != nil && strings.Contains(*got.Error, "travou") {
+			sawStall = true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if hits.Load() < 2 || !sawStall {
+		t.Fatalf("o download travado não foi retomado (pedidos=%d, aviso visto=%v)", hits.Load(), sawStall)
+	}
+}
+
+// idleServerCounting é como idleServer, mas conta os pedidos GET (as tentativas).
+func idleServerCounting(t *testing.T, hits *atomic.Int32) *httptest.Server {
+	t.Helper()
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000000")
+		if r.Method == http.MethodHead {
+			return
+		}
+		hits.Add(1)
+		_, _ = w.Write([]byte("x"))
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { close(release); server.Close() })
+	return server
 }

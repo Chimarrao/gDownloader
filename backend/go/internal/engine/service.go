@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"sort"
 	"sync"
+	"time"
 
 	"gdownloader-go/internal/providers/sites"
+	"gdownloader-go/internal/tools/reconnect"
 )
 
 // Service guarda a fila na memória e no SQLite.
@@ -36,6 +38,13 @@ type Service struct {
 	globalBps uint64
 	// owned são os providers que este motor assume (ver SetProviders).
 	owned map[string]bool
+	// stalled marca as tentativas que o vigia cancelou por falta de progresso; stallRetries conta
+	// quantas vezes cada download travou (só em memória).
+	stalled      map[string]bool
+	stallRetries map[string]uint32
+	// reconnecting garante uma reconexão do roteador por vez; reconnectFunc troca o comando real nos testes.
+	reconnecting  sync.Mutex
+	reconnectFunc func(context.Context, reconnect.Config) (bool, error)
 }
 
 // New cria a fila. maxActive 0 vira 3, o mesmo padrão do Rust.
@@ -51,6 +60,9 @@ func New(database *sql.DB, maxActive int) *Service {
 		maxActive: maxActive,
 		bypass:    map[string]bool{},
 		running:   map[string]bool{},
+		stalled:   map[string]bool{},
+
+		stallRetries: map[string]uint32{},
 	}
 }
 
@@ -146,6 +158,7 @@ func (s *Service) run(id string) {
 	s.mu.Unlock()
 	_ = Save(context.Background(), s.db, snapshot)
 	s.publish(newStatus(id, "downloading"))
+	go s.watchStall(ctx, id, cancel, time.Now())
 
 	client, routeErr := s.prepareClient(&snapshot)
 	if routeErr != nil {

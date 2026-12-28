@@ -42,7 +42,9 @@ type Item struct {
 	ThumbnailURL     *string           `json:"thumbnail_url"`
 	ThumbnailData    *string           `json:"thumbnail_data"`
 	// NetworkRetries conta as quedas de conexão seguidas desta execução (só em memória).
-	NetworkRetries      uint32  `json:"-"`
+	NetworkRetries uint32 `json:"-"`
+	// TorLimitRetries conta as trocas de circuito Tor por limite do host (só em memória).
+	TorLimitRetries     uint32  `json:"-"`
 	ChannelName         *string `json:"channel_name"`
 	ChannelThumbnailURL *string `json:"channel_thumbnail_url"`
 	Error               *string `json:"error"`
