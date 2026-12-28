@@ -8,7 +8,6 @@ import (
 
 	"gdownloader-go/internal/providers/sites"
 	"gdownloader-go/internal/providers/sites/engines/onedriveengine"
-	"gdownloader-go/internal/providers/sites/engines/pcloudengine"
 )
 
 // downloadPlan é o que a fila precisa antes de gravar o item.
@@ -90,84 +89,6 @@ type acquiredFile struct {
 
 // fileAcquirer prepara um arquivo para baixar. Quem o chama deve usar `release` ao terminar.
 type fileAcquirer func(ctx context.Context, client *http.Client) (acquiredFile, error)
-
-// plan escolhe o primeiro provider cujo Matches aceita a URL e delega a
-// resolução; links sem provider conhecido viram Direct HTTP usando a própria
-// URL como fetchURL e identidade "direct_http".
-func (s *Service) plan(ctx context.Context, rawURL string) (downloadPlan, error) {
-	pixel := sites.PixelDrainProvider{}
-	if pixel.Matches(rawURL) {
-		return s.planPixelDrain(ctx, pixel, rawURL)
-	}
-	mediafire := sites.MediaFireProvider{}
-	if mediafire.Matches(rawURL) {
-		return s.planMediaFire(ctx, mediafire, rawURL)
-	}
-	drive := sites.GDriveProvider{}
-	if drive.Matches(rawURL) {
-		return s.planGoogleDrive(ctx, drive, rawURL)
-	}
-	onedrive := sites.SharePointProvider{}
-	if onedrive.Matches(rawURL) {
-		return s.planOneDrive(ctx, onedrive, rawURL)
-	}
-	if pcloudengine.Matches(rawURL) {
-		return s.planPCloud(ctx, rawURL)
-	}
-	gofile := sites.GofileProvider{}
-	if gofile.Matches(rawURL) {
-		return s.planGofile(ctx, gofile, rawURL)
-	}
-	mega := sites.MegaProvider{}
-	if mega.Matches(rawURL) {
-		return s.planMega(ctx, mega, rawURL)
-	}
-	terabox := sites.TeraboxProvider{}
-	if terabox.Matches(rawURL) {
-		return s.planTerabox(ctx, terabox, rawURL)
-	}
-	if (sites.YouTubeProvider{}).Matches(rawURL) {
-		return s.planYouTube(rawURL)
-	}
-	if akirabox := (sites.AkiraboxProvider{}); akirabox.Matches(rawURL) {
-		return s.planAkirabox(ctx, akirabox, rawURL)
-	}
-	if katfile := (sites.KatfileProvider{}); katfile.Matches(rawURL) {
-		return s.planKatfile(ctx, katfile, rawURL)
-	}
-	if sendnow := (sites.SendNowProvider{}); sendnow.Matches(rawURL) {
-		return s.planSendNow(ctx, sendnow, rawURL)
-	}
-	if fichier := (sites.FichierProvider{}); fichier.Matches(rawURL) {
-		return s.planFichier(ctx, fichier, rawURL)
-	}
-	if rapidgator := (sites.RapidgatorProvider{}); rapidgator.Matches(rawURL) {
-		return s.planRapidgator(ctx, rapidgator, rawURL)
-	}
-	if transferit := (sites.TransferItProvider{}); transferit.Matches(rawURL) {
-		return s.planTransferIt(ctx, transferit, rawURL)
-	}
-	if brfiles := (sites.BrfilesProvider{}); brfiles.Matches(rawURL) {
-		return s.planBrfiles(ctx, brfiles, rawURL)
-	}
-	if brupload := (sites.BruploadProvider{}); brupload.Matches(rawURL) {
-		return s.planBrupload(ctx, brupload, rawURL)
-	}
-	if moondl := (sites.MoonDLProvider{}); moondl.Matches(rawURL) {
-		return s.planMoonDL(ctx, moondl, rawURL)
-	}
-	if drime := (sites.DrimeProvider{}); drime.Matches(rawURL) {
-		return s.planDrime(ctx, drime, rawURL)
-	}
-	if archive := (sites.ArchiveProvider{}); archive.Matches(rawURL) {
-		return s.planArchive(ctx, archive, rawURL)
-	}
-	return downloadPlan{
-		provider: "Direct HTTP",
-		identity: identityKey("Direct HTTP", rawURL),
-		fetchURL: rawURL,
-	}, nil
-}
 
 // planPixelDrain resolve um link do PixelDrain. /l/<id> vira pasta (a lista
 // baixa arquivo por arquivo). /u/<id> continua um arquivo só, pela API.

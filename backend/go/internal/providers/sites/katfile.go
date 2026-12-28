@@ -34,7 +34,7 @@ func (p KatfileProvider) Matches(rawURL string) bool {
 // FileInfo lê a página do arquivo (HTTP simples, sem navegador): nome no campo fname e tamanho no
 // #fsize. A página mostra um tamanho arredondado; o exato só o navegador conhece, ao baixar.
 func (p KatfileProvider) FileInfo(ctx context.Context, client *http.Client, rawURL, apiBase string) (models.FileInfo, error) {
-	html, err := getPage(ctx, flowClient(client), rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_KATFILE_API", "")), "")
+	html, err := fetchPage(ctx, flowClient(client), rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_KATFILE_API", "")), "")
 	if err != nil {
 		return models.FileInfo{}, err
 	}

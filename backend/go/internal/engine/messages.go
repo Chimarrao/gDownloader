@@ -110,3 +110,9 @@ func isHostRateLimit(provider, message string) bool {
 		strings.Contains(lower, "servidor respondeu 429") ||
 		(strings.EqualFold(provider, "send.now") && strings.Contains(lower, "send.now não retornou o link temporário"))
 }
+
+// PrettifyError é prettifyDownloadError para quem está fora do motor (as rotas de /file-info mostram o
+// mesmo texto legível que a fila).
+func PrettifyError(message string) string {
+	return prettifyDownloadError(message)
+}

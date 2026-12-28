@@ -56,7 +56,7 @@ func (j HelperJob) Start(ctx context.Context, sourceURL, destPath string) (strin
 	return started.JobID, nil
 }
 
-// Status consulta o job.
+// Status pergunta ao helper como vai o job: progresso, fase do captcha ou o erro que o encerrou.
 func (j HelperJob) Status(ctx context.Context, jobID string) (HelperJobStatus, error) {
 	reply, err := helperAction(ctx, j.Label, j.PortEnv, map[string]any{"action": j.StatusAction, "jobId": jobID}, helperJobTimeout)
 	if err != nil {

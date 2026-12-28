@@ -61,6 +61,7 @@ func (s *Server) SourceURL(index int) string {
 
 func nodeHandle(index int) string { return fmt.Sprintf("NODE%04d", index) }
 
+// serve atende o protocolo do Mega (cs): xi (título e tamanho), f (lista de nós), g (endereço de um nó); /dl/<nó> entrega o conteúdo cifrado.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/dl/") {
 		s.download(w, r)
@@ -85,6 +86,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode([]any{result})
 }
 
+// nodes monta a lista de nós da transferência: a pasta raiz e um nó por arquivo, com nome e chave cifrados.
 func (s *Server) nodes() []map[string]any {
 	nodes := []map[string]any{{"t": 1, "h": "ROOT0001", "a": "x", "k": "x"}} // a pasta raiz: o provider a ignora
 	for index, file := range s.files {
@@ -97,6 +99,7 @@ func (s *Server) nodes() []map[string]any {
 	return nodes
 }
 
+// fileReply responde ao pedido "g" de um nó: o endereço de download (/dl/<nó>) e o tamanho, ou -9 se o nó não existe.
 func (s *Server) fileReply(handle string) any {
 	for index, file := range s.files {
 		if nodeHandle(index) == handle {

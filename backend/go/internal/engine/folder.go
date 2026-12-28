@@ -10,56 +10,32 @@ import (
 	"time"
 )
 
-// applySelection ajusta o plano quando o pedido traz arquivos marcados.
-// Gofile tem regra própria (um arquivo marcado ainda vai para uma pasta).
-// Pasta do MediaFire filtra pelo source_url. Pasta do PixelDrain passa pelo
-// filtro e ganha identidade ::folder::. Arquivo solto só muda a identidade
-// se houver seleção, para bater com download_identity_key do Rust.
+// shapes diz, por site, como aplicar os arquivos marcados ao plano. Gofile e YouTube se aplicam
+// também a link de arquivo único; os demais só a pasta.
+var shapes = map[string]func(downloadPlan, AddRequest) (downloadPlan, error){
+	"Gofile":           shapeGofile,
+	"YouTube":          shapeYouTube,
+	"MediaFire":        shapeMediaFire,
+	"Google Drive":     shapeGoogleDrive,
+	"OneDrive":         shapeOneDrive,
+	"pCloud":           shapePCloud,
+	"Mega":             shapeMega,
+	"Terabox":          shapeTerabox,
+	"Send.now":         shapeSendNow,
+	"1Fichier":         shapeFichier,
+	"Transfer.it":      shapeTransferIt,
+	"BRFiles":          shapeBrfiles,
+	"BRUpload":         shapeBrupload,
+	"Drime":            shapeDrime,
+	"Internet Archive": shapeArchive,
+}
+
+// applySelection ajusta o plano quando o pedido traz arquivos marcados. Cada site tem a sua regra
+// (shapes); o resto é o PixelDrain e as pastas genéricas. Arquivo solto só muda a identidade se
+// houver seleção, para bater com download_identity_key do Rust.
 func applySelection(planned downloadPlan, req AddRequest) (downloadPlan, error) {
-	if planned.provider == "Gofile" {
-		return shapeGofile(planned, req)
-	}
-	if planned.provider == "MediaFire" && planned.folder {
-		return shapeMediaFire(planned, req)
-	}
-	if planned.provider == "Google Drive" && planned.folder {
-		return shapeGoogleDrive(planned, req)
-	}
-	if planned.provider == "OneDrive" && planned.folder {
-		return shapeOneDrive(planned, req)
-	}
-	if planned.provider == "pCloud" && planned.folder {
-		return shapePCloud(planned, req)
-	}
-	if planned.provider == "Mega" && planned.folder {
-		return shapeMega(planned, req)
-	}
-	if planned.provider == "Terabox" && planned.folder {
-		return shapeTerabox(planned, req)
-	}
-	if planned.provider == "YouTube" {
-		return shapeYouTube(planned, req)
-	}
-	if planned.provider == "Send.now" && planned.folder {
-		return shapeSendNow(planned, req)
-	}
-	if planned.provider == "1Fichier" && planned.folder {
-		return shapeFichier(planned, req)
-	}
-	if planned.provider == "Transfer.it" && planned.folder {
-		return shapeTransferIt(planned, req)
-	}
-	if planned.provider == "BRFiles" && planned.folder {
-		return shapeBrfiles(planned, req)
-	}
-	if planned.provider == "BRUpload" && planned.folder {
-		return shapeBrupload(planned, req)
-	}
-	if planned.provider == "Drime" && planned.folder {
-		return shapeDrime(planned, req)
-	}
-	if planned.provider == "Internet Archive" && planned.folder {
-		return shapeArchive(planned, req)
+	if shape, found := shapes[planned.provider]; found && (planned.folder || planned.provider == "Gofile" || planned.provider == "YouTube") {
+		return shape(planned, req)
 	}
 	if !planned.folder {
 		if len(req.SelectedChildren) > 0 {

@@ -99,7 +99,7 @@ func bruploadPage(rawURL, apiBase string) string {
 func (p BruploadProvider) Folder(ctx context.Context, client *http.Client, rawURL, apiBase string) (BruploadFolder, error) {
 	client = flowClient(client)
 	page := bruploadPage(rawURL, apiBase)
-	html, err := getPage(ctx, client, page, "")
+	html, err := fetchPage(ctx, client, page, "")
 	if err != nil {
 		return BruploadFolder{}, err
 	}
@@ -156,7 +156,7 @@ func bruploadFillDetails(ctx context.Context, client *http.Client, files []Brupl
 // bruploadDetails lê nome e tamanho de um arquivo. A página inicial nem sempre traz o tamanho; o
 // passo download1 (o mesmo clique do modo grátis) o revela, e só é pedido quando o tamanho veio zero.
 func bruploadDetails(ctx context.Context, client *http.Client, page, fallbackName string) (string, uint64, error) {
-	html, err := getPage(ctx, client, page, "")
+	html, err := fetchPage(ctx, client, page, "")
 	if err != nil {
 		return "", 0, err
 	}

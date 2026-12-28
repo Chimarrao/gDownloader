@@ -48,7 +48,7 @@ func sendnowFileID(rawURL string) string {
 	return trimmed[strings.LastIndex(trimmed, "/")+1:]
 }
 
-// shapeSendNow aplica selected_children (o link de cada arquivo) à pasta.
+// shapeSendNow aplica os arquivos marcados à pasta do Send.now (cada um é identificado pelo link dele).
 func shapeSendNow(planned downloadPlan, req AddRequest) (downloadPlan, error) {
 	return shapeByChildLink(planned, req, errSendNowEmpty)
 }

@@ -54,30 +54,19 @@ apontar direto para o Rust até o Go reiniciar sozinho (backoff 1s a 15s).
 **Placar de legibilidade (gerado por `python3 tools/update_progress.py`):**
 
 <!-- AUTO:PLACAR -->
-(gerado por tools/update_progress.py em 2026-12-27, HEAD 4458897; NÃO edite à mão)
+(gerado por tools/update_progress.py em 2026-12-27, HEAD 76db5f3; NÃO edite à mão)
 
 PLACAR DA MIGRAÇÃO (meta: tudo em 0 e backend/rust apagado):
   linhas de Rust: 0 (início 26512; já saiu 100%)
   arquivos de site (host) no Rust: 0 (início 22; já saiu 100%)
   rotas HTTP no Rust: 0 (início 61; já saiu 100%)
 
-PLACAR DE LEGIBILIDADE: TOTAL 44 violações (meta: 0)
-  R1: 1
-  R3: 3
-  R4: 10
-  R5: 8
-  R9: 2
-  R10: 20
+PLACAR DE LEGIBILIDADE: TOTAL 0 violações (meta: 0)
 
 Pacotes com violações (do pior para o melhor):
-    15  internal/providers/sites  (R1=1, R4=4, R5=3, R9=1, R10=6)
-    12  internal/providers  (R4=2, R5=1, R10=9)
-    11  internal/engine  (R4=3, R5=3, R9=1, R10=4)
-     3  internal/providers/sites/transferitfake  (R3=3)
-     3  .  (R4=1, R5=1, R10=1)
 
-Pacotes JÁ padronizados, com zero violações (29):
-  cmd/contract, cmd/megafake, cmd/readability, internal, internal/archive/passwords, internal/captcha, internal/db, internal/db/history, internal/db/migrations, internal/engine/packages, internal/engine/stats, internal/helpers/hashverify, internal/helpers/health, internal/models, internal/providers/sites/engines/onedriveengine, internal/providers/sites/engines/pcloudengine, internal/providers/sites/megafake, internal/providers/sites/teraboxfake, internal/providers/torrent/torrentapi, internal/providers/torrent/torrentengine, internal/tools/capturestate, internal/tools/clicknload, internal/tools/config, internal/tools/integrity, internal/tools/links, internal/tools/proxyintercept, internal/tools/reconnect, internal/tools/system, internal/tools/ws
+Pacotes JÁ padronizados, com zero violações (35):
+  ., cmd/contract, cmd/megafake, cmd/readability, internal, internal/archive/passwords, internal/captcha, internal/db, internal/db/history, internal/db/migrations, internal/engine, internal/engine/packages, internal/engine/stats, internal/helpers/applog, internal/helpers/hashverify, internal/helpers/health, internal/models, internal/providers, internal/providers/sites, internal/providers/sites/engines/onedriveengine, internal/providers/sites/engines/pcloudengine, internal/providers/sites/megafake, internal/providers/sites/teraboxfake, internal/providers/sites/transferitfake, internal/providers/torrent/torrentapi, internal/providers/torrent/torrentengine, internal/tools/capturestate, internal/tools/clicknload, internal/tools/config, internal/tools/integrity, internal/tools/links, internal/tools/proxyintercept, internal/tools/reconnect, internal/tools/system, internal/tools/ws
 
 PRÓXIMO PASSO: o primeiro item da lista PENDENTE da §0 (fase e item), ou o site da fila da Fase 3.
 <!-- /AUTO:PLACAR -->

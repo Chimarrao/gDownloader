@@ -67,7 +67,7 @@ func (p MoonDLProvider) FileCode(rawURL string) string {
 
 // FileInfo lê a página do arquivo: nome e tamanho. Arquivo apagado é falha definitiva.
 func (p MoonDLProvider) FileInfo(ctx context.Context, client *http.Client, rawURL, apiBase string) (models.FileInfo, error) {
-	html, err := getPage(ctx, flowClient(client), rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_MOONDL_API", "")), "")
+	html, err := fetchPage(ctx, flowClient(client), rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_MOONDL_API", "")), "")
 	if err != nil {
 		return models.FileInfo{}, err
 	}
@@ -149,7 +149,7 @@ func (p MoonDLProvider) Resolve(ctx context.Context, base *http.Client, rawURL, 
 	page := rebase(strings.SplitN(rawURL, "#", 2)[0], baseURL(apiBase, "GDL_MOONDL_API", ""))
 	token := captchaTokenFromURL(rawURL)
 	client := flowClient(base)
-	initial, err := getPage(ctx, client, page, "")
+	initial, err := fetchPage(ctx, client, page, "")
 	if err != nil {
 		return Resolved{}, err
 	}

@@ -53,8 +53,8 @@ func pageText(response *http.Response) string {
 	return string(body)
 }
 
-// getPage busca uma página. Status de erro (4xx/5xx) vira erro.
-func getPage(ctx context.Context, client *http.Client, pageURL, referer string) (string, error) {
+// fetchPage busca uma página. Status de erro (4xx/5xx) vira erro.
+func fetchPage(ctx context.Context, client *http.Client, pageURL, referer string) (string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
 	if err != nil {
 		return "", err

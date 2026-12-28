@@ -89,7 +89,7 @@ func (p BruploadProvider) Resolve(ctx context.Context, base *http.Client, rawURL
 	token := captchaTokenFromURL(rawURL)
 	page := bruploadPage(rawURL, apiBase)
 	client := flowClient(base)
-	initial, err := getPage(ctx, client, page, "")
+	initial, err := fetchPage(ctx, client, page, "")
 	if err != nil {
 		return Resolved{}, err
 	}

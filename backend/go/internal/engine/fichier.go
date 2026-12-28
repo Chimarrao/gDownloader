@@ -41,7 +41,7 @@ func (s *Service) planFichier(ctx context.Context, fichier sites.FichierProvider
 	return planned, nil
 }
 
-// shapeFichier aplica selected_children (o link de cada arquivo) à pasta.
+// shapeFichier aplica os arquivos marcados à pasta do 1Fichier (cada um é identificado pelo link dele).
 func shapeFichier(planned downloadPlan, req AddRequest) (downloadPlan, error) {
 	return shapeByChildLink(planned, req, errFichierEmpty)
 }

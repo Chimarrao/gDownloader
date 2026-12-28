@@ -1,12 +1,15 @@
+// Package sites tem um arquivo (ou poucos) por site de download: reconhece o link (Matches), lê nome,
+// tamanho e pasta (FileInfo) e descobre o endereço real do arquivo (Resolve), com os erros que o motor
+// da fila entende (RATE_LIMIT, CAPTCHA_REQUIRED, PREMIUM_REQUIRED, REMOVED). detection.go decide a qual
+// site um link pertence; flow.go, helper.go e helperjob.go são a caixa de ferramentas comum.
 package sites
 
 import "strings"
 
-// detection.go concentra os `matches()` copiados de backend/rust/src/providers/*.rs
-// que ainda não tinham equivalente em Go (Mega, Terabox, Katfile, pCloud e o
-// OneDrive de empresa). A regra de ouro é a mesma do Rust: validar o HOST e o
-// FORMATO do caminho, não só o host. Um link com host certo e formato errado
-// (ex.: katfile.com/login) NÃO é daquele provider.
+// Este arquivo reúne o reconhecimento dos sites pequenos (Mega, Terabox, Katfile, pCloud, OneDrive de
+// empresa) e a lista que decide a qual site um link pertence. A regra de ouro: validar o HOST e o
+// FORMATO do caminho, não só o host. Um link com host certo e formato errado (ex.: katfile.com/login)
+// NÃO é daquele site.
 
 // megaMatches reconhece links do Mega pelos hosts exatos (megafile.rs matches).
 func megaMatches(rawURL string) bool {
@@ -99,78 +102,44 @@ func pCloudMatches(rawURL string) bool {
 	return false
 }
 
-// detectProviderName devolve o nome do provider que reconhece a URL, seguindo
-// EXATAMENTE a ordem de detect_provider em backend/rust/src/providers/mod.rs.
-// Cada provider valida host E formato do caminho (a mesma lógica de matches()
-// do Rust); o primeiro que casar vence. Por último, qualquer URL http/https
-// vira "Direct HTTP" (a regra que o Go precisa manter depois de tirar o Rust).
+// detectors é a lista de providers na ordem em que o link é testado; o primeiro que reconhece vence.
+// A ordem é a de detect_provider do antigo Rust (o golden tools/e2e/detect_golden.json a prova): o
+// OneDrive de empresa vem antes do SharePoint genérico, e o link solto (Direct HTTP) é o último.
+// Cada provider valida host E formato do caminho.
+var detectors = []struct {
+	name    string
+	matches func(rawURL string) bool
+}{
+	{"Mega", megaMatches},
+	{"MediaFire", MediaFireProvider{}.Matches},
+	{"Drime", DrimeProvider{}.Matches},
+	{"1Fichier", FichierProvider{}.Matches},
+	{"Terabox", teraboxMatches},
+	{"Transfer.it", TransferItProvider{}.Matches},
+	{"Send.now", SendNowProvider{}.Matches},
+	{"Internet Archive", ArchiveProvider{}.Matches},
+	{"YouTube", YouTubeProvider{}.Matches},
+	{"OneDrive", oneDriveBusinessMatches},
+	{"OneDrive", SharePointProvider{}.Matches},
+	{"pCloud", pCloudMatches},
+	{"Google Drive", GDriveProvider{}.Matches},
+	{"Gofile", GofileProvider{}.Matches},
+	{"PixelDrain", PixelDrainProvider{}.Matches},
+	{"Rapidgator", RapidgatorProvider{}.Matches},
+	{"BRUpload", BruploadProvider{}.Matches},
+	{"BRFiles", BrfilesProvider{}.Matches},
+	{"MoonDL", MoonDLProvider{}.Matches},
+	{"AkiraBox", AkiraboxProvider{}.Matches},
+	{"Katfile", katfileMatches},
+	{"Direct HTTP", DirectHTTPProvider{}.Matches},
+}
+
+// detectProviderName devolve o nome do provider que reconhece a URL, ou "" quando nenhum reconhece.
 func detectProviderName(rawURL string) string {
-	if megaMatches(rawURL) {
-		return "Mega"
-	}
-	if (MediaFireProvider{}).Matches(rawURL) {
-		return "MediaFire"
-	}
-	if (DrimeProvider{}).Matches(rawURL) {
-		return "Drime"
-	}
-	if (FichierProvider{}).Matches(rawURL) {
-		return "1Fichier"
-	}
-	if teraboxMatches(rawURL) {
-		return "Terabox"
-	}
-	if (TransferItProvider{}).Matches(rawURL) {
-		return "Transfer.it"
-	}
-	if (SendNowProvider{}).Matches(rawURL) {
-		return "Send.now"
-	}
-	if (ArchiveProvider{}).Matches(rawURL) {
-		return "Internet Archive"
-	}
-	if (YouTubeProvider{}).Matches(rawURL) {
-		return "YouTube"
-	}
-	// O OneDrive de empresa vem antes do SharePoint genérico (como no Rust).
-	if oneDriveBusinessMatches(rawURL) {
-		return "OneDrive"
-	}
-	if (SharePointProvider{}).Matches(rawURL) {
-		return "OneDrive"
-	}
-	if pCloudMatches(rawURL) {
-		return "pCloud"
-	}
-	if (GDriveProvider{}).Matches(rawURL) {
-		return "Google Drive"
-	}
-	if (GofileProvider{}).Matches(rawURL) {
-		return "Gofile"
-	}
-	if (PixelDrainProvider{}).Matches(rawURL) {
-		return "PixelDrain"
-	}
-	if (RapidgatorProvider{}).Matches(rawURL) {
-		return "Rapidgator"
-	}
-	if (BruploadProvider{}).Matches(rawURL) {
-		return "BRUpload"
-	}
-	if (BrfilesProvider{}).Matches(rawURL) {
-		return "BRFiles"
-	}
-	if (MoonDLProvider{}).Matches(rawURL) {
-		return "MoonDL"
-	}
-	if (AkiraboxProvider{}).Matches(rawURL) {
-		return "AkiraBox"
-	}
-	if katfileMatches(rawURL) {
-		return "Katfile"
-	}
-	if (DirectHTTPProvider{}).Matches(rawURL) {
-		return "Direct HTTP"
+	for _, detector := range detectors {
+		if detector.matches(rawURL) {
+			return detector.name
+		}
 	}
 	return ""
 }

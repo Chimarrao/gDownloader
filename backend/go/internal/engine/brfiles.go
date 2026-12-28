@@ -45,7 +45,7 @@ func (s *Service) planBrfiles(ctx context.Context, brfiles sites.BrfilesProvider
 	return planned, nil
 }
 
-// shapeBrfiles aplica selected_children (o link de cada arquivo) à pasta.
+// shapeBrfiles aplica os arquivos marcados à pasta do BRFiles (cada um é identificado pelo link da página dele).
 func shapeBrfiles(planned downloadPlan, req AddRequest) (downloadPlan, error) {
 	return shapeByChildLink(planned, req, errBrfilesEmpty)
 }

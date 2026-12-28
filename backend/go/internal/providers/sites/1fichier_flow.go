@@ -24,7 +24,7 @@ const (
 
 // fichierPage lê a página do 1Fichier (arquivo ou pasta) pelo cliente dado.
 func fichierPage(ctx context.Context, client *http.Client, pageURL, apiBase string) (string, error) {
-	return getPage(ctx, client, rebase(pageURL, baseURL(apiBase, "GDL_FICHIER_API", "")), "")
+	return fetchPage(ctx, client, rebase(pageURL, baseURL(apiBase, "GDL_FICHIER_API", "")), "")
 }
 
 // fichierRestricted é o erro de quem o 1Fichier bloqueou (VPN, proxy, Tor, servidor).
@@ -128,7 +128,7 @@ func fichierUsable(ctx context.Context, client *http.Client, direct, referer str
 
 // freeFlow percorre o modo gratuito e devolve o link do botão "Click here to download".
 func (p FichierProvider) freeFlow(ctx context.Context, client *http.Client, page string) (string, error) {
-	landing, err := getPage(ctx, client, page, "")
+	landing, err := fetchPage(ctx, client, page, "")
 	if err != nil {
 		return "", err
 	}

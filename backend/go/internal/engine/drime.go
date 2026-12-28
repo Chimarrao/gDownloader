@@ -36,7 +36,7 @@ func (s *Service) planDrime(ctx context.Context, drime sites.DrimeProvider, rawU
 	return planned, nil
 }
 
-// shapeDrime aplica selected_children (o link de cada arquivo) à pasta.
+// shapeDrime aplica os arquivos marcados ao compartilhamento do Drime (cada um é identificado pelo link da API).
 func shapeDrime(planned downloadPlan, req AddRequest) (downloadPlan, error) {
 	return shapeByChildLink(planned, req, errDrimeEmpty)
 }

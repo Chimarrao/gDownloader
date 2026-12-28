@@ -45,7 +45,7 @@ func (s *Service) planBrupload(ctx context.Context, brupload sites.BruploadProvi
 	return planned, nil
 }
 
-// shapeBrupload deixa na pasta só os arquivos marcados, que o Capturador identifica pelo link.
+// shapeBrupload deixa na pasta do BRUpload só os arquivos marcados, que o Capturador identifica pelo link.
 func shapeBrupload(planned downloadPlan, req AddRequest) (downloadPlan, error) {
 	return shapeByChildLink(planned, req, errBruploadEmpty)
 }

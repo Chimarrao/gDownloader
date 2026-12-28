@@ -23,7 +23,7 @@ func (s *Service) refreshTorExit(id string, route NetworkRoute) {
 		IP    string `json:"IP"`
 		IsTor bool   `json:"IsTor"`
 	}
-	if getJSON(ctx, client, "https://check.torproject.org/api/ip", &check) != nil || !check.IsTor || check.IP == "" {
+	if fetchJSON(ctx, client, "https://check.torproject.org/api/ip", &check) != nil || !check.IsTor || check.IP == "" {
 		return
 	}
 	var geo struct {
@@ -31,7 +31,7 @@ func (s *Service) refreshTorExit(id string, route NetworkRoute) {
 	}
 	geoCtx, geoCancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer geoCancel()
-	_ = getJSON(geoCtx, &http.Client{Timeout: 6 * time.Second}, "https://ipapi.co/"+check.IP+"/json/", &geo)
+	_ = fetchJSON(geoCtx, &http.Client{Timeout: 6 * time.Second}, "https://ipapi.co/"+check.IP+"/json/", &geo)
 
 	s.mu.Lock()
 	item := s.items[id]
@@ -51,8 +51,8 @@ func (s *Service) refreshTorExit(id string, route NetworkRoute) {
 	s.record(id, "network", fmt.Sprintf("Saída Tor validada: %s", ip))
 }
 
-// getJSON lê uma resposta JSON pequena.
-func getJSON(ctx context.Context, client *http.Client, url string, into any) error {
+// fetchJSON lê uma resposta JSON pequena.
+func fetchJSON(ctx context.Context, client *http.Client, url string, into any) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err

@@ -35,10 +35,9 @@ func (s *Service) report(id string, got, total uint64, started time.Time, base u
 	s.publish(newProgress(id, got, total, speed, eta, "downloading", packageID))
 }
 
-// finish encerra a tentativa limpando cancels/running, valida o arquivo com
-// checkCompleted quando a transferência terminou sem erro e chama finishStatus
-// para decidir o estado; persiste o snapshot, publica o evento e agenda retry
-// e/ou o scheduler conforme a decisão.
+// finish encerra a tentativa: limpa cancels/running, trata o travamento, valida o arquivo com
+// checkCompleted quando a transferência terminou sem erro e chama finishStatus para decidir o
+// estado; persiste o snapshot, publica o evento e agenda retry e/ou o scheduler conforme a decisão.
 func (s *Service) finish(id string, done uint64, ctx context.Context, err error) {
 	s.mu.Lock()
 	delete(s.cancels, id)
@@ -54,35 +53,20 @@ func (s *Service) finish(id string, done uint64, ctx context.Context, err error)
 		// O vigia cancelou a tentativa por falta de progresso: não é pausa, é travamento.
 		delete(s.stalled, id)
 		event, retryAfter := s.applyStallLocked(current)
-		snapshot := *current
-		s.mu.Unlock()
-		_ = Save(context.Background(), s.db, snapshot)
-		s.publish(event)
-		if retryAfter > 0 {
-			time.AfterFunc(retryAfter, func() { s.schedule() })
-		}
-		s.schedule()
+		s.settle(id, current, &event, true, retryAfter, false)
 		return
 	}
 	delete(s.stalled, id)
 	if err == nil && current.Status != "paused" && current.Status != "cancelled" && !current.IsFolder {
-		path, size, hash := current.DestPath, current.Size, current.ExpectedHash
-		s.mu.Unlock()
-		if hash != nil {
-			s.publish(newStatus(id, "verifying"))
-		}
-		err = checkCompleted(path, size, hash)
-		s.mu.Lock()
-		current = s.items[id]
-		if current == nil {
-			s.mu.Unlock()
-			s.schedule()
+		var found bool
+		if err, found = s.verifyDownloaded(id, done, current); !found {
 			return
 		}
-		current.BytesDownloaded = done
+		current = s.items[id]
 	}
 	event, schedule, retryAfter := finishStatus(current, ctx, err)
-	if err != nil && ctx.Err() == nil {
+	failed := err != nil && ctx.Err() == nil
+	if failed {
 		if torEvent, torWait, handled := s.torRetryLocked(current); handled {
 			event, retryAfter = &torEvent, torWait
 		}
@@ -90,7 +74,33 @@ func (s *Service) finish(id string, done uint64, ctx context.Context, err error)
 	if current.Status == "complete" {
 		delete(s.stallRetries, id)
 	}
-	rateLimited := current.Status == "rate_limited" && err != nil && ctx.Err() == nil
+	s.settle(id, current, event, schedule, retryAfter, failed && current.Status == "rate_limited")
+}
+
+// verifyDownloaded confere o arquivo pronto (tamanho, hash esperado, assinatura) sem segurar o mutex da
+// fila, que o chamador (finish) tem preso ao entrar e que esta função devolve preso. found é false se o
+// download sumiu da fila durante a conferência.
+func (s *Service) verifyDownloaded(id string, done uint64, current *Item) (err error, found bool) {
+	path, size, hash := current.DestPath, current.Size, current.ExpectedHash
+	s.mu.Unlock()
+	if hash != nil {
+		s.publish(newStatus(id, "verifying"))
+	}
+	err = checkCompleted(path, size, hash)
+	s.mu.Lock()
+	refreshed := s.items[id]
+	if refreshed == nil {
+		s.mu.Unlock()
+		s.schedule()
+		return err, false
+	}
+	refreshed.BytesDownloaded = done
+	return err, true
+}
+
+// settle fecha o finish: com o mutex preso (herdado de finish), tira a cópia do item, solta o mutex,
+// grava, publica o evento, agenda a próxima tentativa e, se foi limite do host, tenta a reconexão.
+func (s *Service) settle(id string, current *Item, event *Event, schedule bool, retryAfter time.Duration, reconnect bool) {
 	snapshot := *current
 	s.mu.Unlock()
 	_ = Save(context.Background(), s.db, snapshot)
@@ -100,7 +110,7 @@ func (s *Service) finish(id string, done uint64, ctx context.Context, err error)
 	if retryAfter > 0 {
 		time.AfterFunc(retryAfter, func() { s.schedule() })
 	}
-	if rateLimited {
+	if reconnect {
 		go s.maybeReconnect()
 	}
 	if schedule {
