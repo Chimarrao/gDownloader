@@ -7695,12 +7695,14 @@ button.meta-path {
 
 .confirm-modal {
   width: min(420px, calc(100vw - 32px));
-  background: var(--surface, #111827);
-  border: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+  /* --surface não existe nos temas: o fundo caía sempre no azul-escuro de reserva, e no tema claro o
+     título (cor escura do tema) ficava invisível sobre ele. Usa as variáveis do tema. */
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
   border-radius: 12px;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
   padding: 16px;
-  color: var(--text, #e5e7eb);
+  color: var(--text-primary);
 }
 
 .confirm-modal-header {
@@ -7717,7 +7719,7 @@ button.meta-path {
 
 .confirm-modal-body {
   margin: 0 0 16px;
-  color: var(--text-muted, #94a3b8);
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.45;
   word-break: break-word;
@@ -7730,9 +7732,10 @@ button.meta-path {
 }
 
 .confirm-modal-actions .confirm-danger {
-  background: rgba(239, 68, 68, 0.18);
-  color: #fca5a5;
-  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.14);
+  /* vermelho que se mistura com a cor do texto do tema: escuro no tema claro, claro nos temas escuros */
+  color: color-mix(in srgb, #ef4444 72%, var(--text-primary));
+  border-color: rgba(239, 68, 68, 0.4);
 }
 
 .api-indicator {
