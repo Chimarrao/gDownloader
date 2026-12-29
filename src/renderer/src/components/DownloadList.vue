@@ -1,5 +1,5 @@
 <template>
-  <div class="download-list" :class="[`density-${uiDensity}`, { 'queue-panel-collapsed': queuePanelCollapsed }]">
+  <div class="download-list" :class="[`density-${uiDensity}`, { 'queue-panel-collapsed': queuePanelCollapsed, 'calm-animations': statActiveCount > 3 }]">
     <!-- Cartões de resumo (dashboard) -->
     <div class="stat-cards">
       <div class="stat-card">
@@ -5810,6 +5810,24 @@ async function maybeResolveCaptchaById(id: string): Promise<void> {
 .progress-shimmer {
   background-size: 200% 100% !important;
   animation: shimmer 1.8s ease-in-out infinite;
+}
+
+/* Com vários downloads ativos, as animações infinitas (brilho das barras, pulsos e o gráfico de velocidade)
+   repintam dezenas de elementos a cada quadro e pesam a interface. Elas pausam; o progresso, a
+   velocidade e as cores continuam normais. */
+.calm-animations .progress-shimmer {
+  animation: none;
+  background-size: 100% 100% !important;
+}
+
+.calm-animations [class*="dot-"],
+.calm-animations .speed-card-area,
+.calm-animations .speed-card-line-front {
+  animation: none !important;
+}
+
+.calm-animations .speed-card-line-front {
+  stroke-dashoffset: 0;
 }
 
 /* Barra dividida do download em partes: cada segmento é uma conexão. */
