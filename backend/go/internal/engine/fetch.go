@@ -61,6 +61,14 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, onProg
 	if client == nil {
 		client = &http.Client{Timeout: 0}
 	}
+	if chunk := fetchChunkOf(ctx); chunk > 0 {
+		return fetchChunked(ctx, client, rawURL, dest, chunk, onProgress, headers, pace)
+	}
+	return fetchStream(ctx, client, rawURL, dest, onProgress, headers, pace)
+}
+
+// fetchStream baixa o arquivo num pedido só (a partir do que já está no disco).
+func fetchStream(ctx context.Context, client *http.Client, rawURL, dest string, onProgress ProgressFunc, headers http.Header, pace func(uint64)) (uint64, error) {
 	var already uint64
 	if info, err := os.Stat(dest); err == nil {
 		already = uint64(info.Size())

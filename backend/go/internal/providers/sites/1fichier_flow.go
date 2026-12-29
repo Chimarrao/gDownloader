@@ -32,6 +32,19 @@ func fichierRestricted() error {
 	return fmt.Errorf("1Fichier bloqueou este IP para download gratuito (VPN, proxy, Tor ou infraestrutura de servidor detectada). Desative o proxy/Tor e use uma conexão residencial, ou utilize uma conta premium.")
 }
 
+// fichierDailyLimit é o limite diário do modo gratuito: o 1Fichier só deixa cada IP baixar umas 10
+// arquivos grátis por dia. A cota volta à meia-noite (horário de Paris, onde fica o site); sem os
+// fusos instalados, tenta de novo em 1 hora.
+func fichierDailyLimit(now time.Time) error {
+	wait := uint64(3600)
+	if paris, err := time.LoadLocation("Europe/Paris"); err == nil {
+		local := now.In(paris)
+		midnight := time.Date(local.Year(), local.Month(), local.Day()+1, 0, 5, 0, 0, paris)
+		wait = uint64(midnight.Sub(local).Seconds())
+	}
+	return errRateLimit(wait, "1Fichier: este IP já baixou o limite de arquivos grátis de hoje (cerca de 10 por dia). O app tenta de novo quando a cota voltar; com o botão Tor o IP muda e libera mais downloads")
+}
+
 // fichierNoSlot é a espera quando os slots gratuitos estão todos ocupados.
 func fichierNoSlot() error {
 	return errRateLimit(fichierCooldownSecs, "1Fichier está sem slot gratuito disponível no momento. O host exige aguardar ou entrar com conta.")
@@ -56,8 +69,14 @@ func (p FichierProvider) FileInfo(ctx context.Context, client *http.Client, rawU
 	if p.IsFolderPage(*page, html) {
 		return p.folderInfo(html), nil
 	}
-	name, size := p.ExtractFilenameAndSize(html, "arquivo_1fichier")
-	return models.FileInfo{Filename: safeDiskName(name, "arquivo_1fichier"), Size: size}, nil
+	// Com o limite diário esgotado, a página não traz nome nem tamanho: o item entra na fila com o código
+	// do link como nome e espera a cota voltar.
+	fallback := "arquivo_1fichier"
+	if code := fichierCode(*page); code != "" {
+		fallback = "1fichier_" + code
+	}
+	name, size := p.ExtractFilenameAndSize(html, fallback)
+	return models.FileInfo{Filename: safeDiskName(name, fallback), Size: size}, nil
 }
 
 // folderInfo monta a pasta com os arquivos listados na página.
@@ -160,6 +179,9 @@ func (p FichierProvider) landingVerdict(ctx context.Context, html string) error 
 	if p.HasRestrictedAccessError(html) {
 		return fichierRestricted()
 	}
+	if p.HasDailyLimit(html) {
+		return fichierDailyLimit(time.Now())
+	}
 	if p.HasFreeSlotError(html) {
 		return fichierNoSlot()
 	}
@@ -181,6 +203,9 @@ func (p FichierProvider) afterForm(html string) (string, error) {
 	if p.HasRestrictedAccessError(html) {
 		return "", fichierRestricted()
 	}
+	if p.HasDailyLimit(html) {
+		return "", fichierDailyLimit(time.Now())
+	}
 	if p.HasFreeSlotError(html) {
 		return "", fichierNoSlot()
 	}
@@ -191,4 +216,15 @@ func (p FichierProvider) afterForm(html string) (string, error) {
 		return *direct, nil
 	}
 	return "", errRateLimit(fichierCooldownSecs, "1Fichier ainda não disponibilizou o link temporário. O parcial foi preservado e a fila vai tentar novamente após o cooldown.")
+}
+
+// fichierCode devolve o código do link ("m652ewossk88kjbeyomw" em https://1fichier.com/?m652...), ou "".
+func fichierCode(page string) string {
+	_, query, found := strings.Cut(page, "?")
+	if !found {
+		return ""
+	}
+	query, _, _ = strings.Cut(query, "&")
+	query, _, _ = strings.Cut(query, "#")
+	return strings.TrimSpace(query)
 }

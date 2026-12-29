@@ -31,6 +31,7 @@ func (s *Service) planMega(ctx context.Context, mega sites.MegaProvider, rawURL 
 		size:     plan.Size,
 		fetchURL: plan.FetchURL,
 		decrypt:  sites.MegaDecryptReader(plan.Key),
+		chunk:    megaChunkBytes,
 		failure:  plan.Quota,
 	}, nil
 }
@@ -55,6 +56,10 @@ func (s *Service) planMegaFolder(ctx context.Context, mega sites.MegaProvider, t
 	return planned, nil
 }
 
+// megaChunkBytes é o tamanho de cada pedido ao Mega. Pedidos curtos deixam baixar até o fim da cota de
+// tráfego do IP, em vez de levar 509 na hora num arquivo maior que a cota restante (ver fetch_chunked.go).
+const megaChunkBytes = 8 << 20
+
 // megaPlannedFile guarda o handle e a chave do arquivo, não o endereço: open pede o endereço
 // novo na hora do Fetch, e decrypt abre o conteúdo com a chave do arquivo.
 func megaPlannedFile(mega sites.MegaProvider, folderHandle string, file sites.MegaFile, apiBase string) plannedFile {
@@ -65,6 +70,7 @@ func megaPlannedFile(mega sites.MegaProvider, folderHandle string, file sites.Me
 			return mega.ChildDownload(ctx, client, folderHandle, handle, apiBase)
 		},
 		decrypt: sites.MegaDecryptReader(file.Key),
+		chunk:   megaChunkBytes,
 	}
 }
 

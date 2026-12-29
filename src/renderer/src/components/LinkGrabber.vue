@@ -990,8 +990,13 @@ function groupDuplicateRows(inputRows: CapturedRow[]): CapturedRow[] {
 
   for (const row of inputRows) {
     const info = row.info
+    // Pastas com o mesmo nome e tamanho mas ARQUIVOS diferentes (ex.: as partes de um download no
+    // Mega, todas chamadas "um") não são duplicadas: o conteúdo entra na chave.
+    const content = info?.children?.length
+      ? info.children.map((child) => child.sourceUrl ?? `${child.path ?? child.filename}:${child.size}`).sort().join('|')
+      : ''
     const key = info
-      ? `${(info.name ?? row.displayName).toLowerCase()}::${info.size}::${info.isFolder ? 'folder' : 'file'}`
+      ? `${(info.name ?? row.displayName).toLowerCase()}::${info.size}::${info.isFolder ? 'folder' : 'file'}::${content}`
       : `url::${row.url}`
 
     const existing = grouped.get(key)
@@ -1363,10 +1368,10 @@ function truncateUrl(url: string): string {
 
 <style scoped>
 .link-grabber {
-  padding: 24px 28px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 12px;
   max-width: none;
   width: 100%;
   min-width: 0;

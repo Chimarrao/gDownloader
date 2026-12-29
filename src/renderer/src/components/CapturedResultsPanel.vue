@@ -132,6 +132,46 @@
               <span class="capture-group-count">{{ entry.group.rows.length }} arquivos</span>
             </div>
             <div
+              v-else-if="entry.kind === 'child' && entry.node"
+              class="captured-row child-entry"
+              :class="{ selected: selectedUrl === entry.row.url }"
+              @click="selectRow(entry.row)"
+            >
+              <label class="row-check" @click.stop>
+                <input
+                  v-if="!entry.node.isFolder && entry.node.original?.sourceUrl"
+                  type="checkbox"
+                  :checked="entry.node.original.selected !== false"
+                  @change="onToggleChild(entry.row, entry.node.original, $event)"
+                />
+                <input
+                  v-else-if="entry.node.isFolder && folderNodeSelectableCount(entry.node) > 0"
+                  type="checkbox"
+                  :checked="isFolderNodeChecked(entry.node)"
+                  :indeterminate.prop="isFolderNodeIndeterminate(entry.node)"
+                  @change="onToggleFolderNode(entry.row, entry.node, $event)"
+                />
+              </label>
+              <span
+                v-if="childAppIcon(entry.node.name)"
+                class="row-icon row-app-icon"
+                role="img"
+                v-html="childAppIcon(entry.node.name)?.svg"
+              ></span>
+              <span
+                v-else
+                class="row-icon"
+                :class="getFileIcon(entry.node.name, entry.node.mimeType, entry.node.isFolder).className"
+                role="img"
+              ></span>
+              <div class="cell-name" :style="{ paddingInlineStart: `${entry.node.depth * 16 + 8}px` }">
+                <span class="row-title child-entry-title" :title="entry.node.name">{{ entry.node.name }}</span>
+              </div>
+              <span class="cell-host"></span>
+              <span class="cell-size col-right">{{ fmtBytes(entry.node.size) }}</span>
+              <span></span>
+            </div>
+            <div
               v-else
               class="captured-row"
               :class="{
@@ -182,6 +222,16 @@
                 role="img"
               ></span>
               <div class="cell-name">
+                <button
+                  v-if="canExpandRow(entry.row)"
+                  class="row-expand"
+                  type="button"
+                  :title="isRowExpanded(entry.row) ? 'Recolher' : 'Expandir'"
+                  :aria-expanded="isRowExpanded(entry.row)"
+                  @click.stop="toggleRowExpanded(entry.row)"
+                >
+                  <i class="pi" :class="isRowExpanded(entry.row) ? 'pi-chevron-down' : 'pi-chevron-right'"></i>
+                </button>
                 <span class="row-title" :title="effectiveName(entry.row)">{{ effectiveName(entry.row) }}</span>
                 <span
                   v-if="entry.row.alreadyKnown"
@@ -484,7 +534,7 @@
       <VirtualRows
         :items="childNodes(row)"
         key-field="key"
-        :item-height="36"
+        :item-height="48"
         max-height="420px"
       >
         <template #default="{ item: node }">
@@ -532,7 +582,7 @@
                 :aria-label="getFileIcon(node.name, node.mimeType, node.isFolder).alt"
                 role="img"
               ></span>
-              <span>{{ node.name }}</span>
+              <span class="child-name-text" :title="node.name">{{ node.name }}</span>
               <span v-if="node.isFolder" class="child-folder-badge">{{ node.fileCount }} {{ t('itemsCount') }}</span>
             </div>
             <div class="child-side">
@@ -776,7 +826,7 @@ function cancelRename(): void {
 
 async function copyName(row: CapturedRow): Promise<void> {
   try {
-    await navigator.clipboard.writeText(effectiveName(row))
+    await window.api.clipboard.writeText(effectiveName(row))
     copiedUrl.value = row.url
     window.setTimeout(() => {
       if (copiedUrl.value === row.url) copiedUrl.value = null
@@ -848,9 +898,40 @@ const filteredRows = computed(() => {
 // mesmo que a busca/filtro os tenha deixado não-adjacentes originalmente.
 interface RenderEntry {
   key: string
-  kind: 'header' | 'row'
+  kind: 'header' | 'row' | 'child'
   group?: PreviewGroup
   row?: CapturedRow
+  node?: DerivedChildNode<SelectableChild>
+}
+
+// Pastas (Mega, Gofile...) abrem na própria lista, mostrando os arquivos logo abaixo; o painel da
+// direita continua mostrando a mesma árvore. A chave é o link da linha.
+const expandedRows = ref<Set<string>>(new Set())
+
+function canExpandRow(row: CapturedRow): boolean {
+  return props.supportsChildSelection(row) && !!row.info?.children?.length
+}
+
+function isRowExpanded(row: CapturedRow): boolean {
+  return expandedRows.value.has(row.url)
+}
+
+function toggleRowExpanded(row: CapturedRow): void {
+  const next = new Set(expandedRows.value)
+  if (next.has(row.url)) next.delete(row.url)
+  else next.add(row.url)
+  expandedRows.value = next
+}
+
+// A linha e, se estiver aberta, um item por arquivo (e subpasta) dela.
+function rowEntries(row: CapturedRow): RenderEntry[] {
+  const entries: RenderEntry[] = [{ key: row.url, kind: 'row', row }]
+  if (canExpandRow(row) && isRowExpanded(row)) {
+    for (const node of props.childNodes(row)) {
+      entries.push({ key: `${row.url}::${node.key}`, kind: 'child', row, node })
+    }
+  }
+  return entries
 }
 const renderEntries = computed<RenderEntry[]>(() => {
   // Um passe só. A versão anterior, para cada grupo, varria a lista inteira
@@ -862,7 +943,7 @@ const renderEntries = computed<RenderEntry[]>(() => {
   for (const row of list) {
     const group = props.rowPreviewGroup(row)
     if (!group) {
-      out.push({ key: row.url, kind: 'row', row })
+      out.push(...rowEntries(row))
       continue
     }
     let members = membersByGroup.get(group.key)
@@ -871,7 +952,7 @@ const renderEntries = computed<RenderEntry[]>(() => {
       membersByGroup.set(group.key, members)
       out.push({ key: `header:${group.key}`, kind: 'header', group })
     }
-    members.push({ key: row.url, kind: 'row', row })
+    members.push(...rowEntries(row))
   }
   if (membersByGroup.size === 0) return out
   const flat: RenderEntry[] = []
@@ -1784,6 +1865,8 @@ function suffixFps(source: string, label: string): string {
 
 .child-row {
   min-height: 30px;
+  height: 100%;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1808,6 +1891,16 @@ function suffixFps(source: string, label: string): string {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* O nome do arquivo quebra em até 2 linhas (o painel é estreito); o nome inteiro aparece ao passar o mouse. */
+.child-name .child-name-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.25;
 }
 
 .child-check {
@@ -2199,6 +2292,39 @@ function suffixFps(source: string, label: string): string {
 
 .cell-name .row-title {
   flex: 0 1 auto;
+}
+
+.row-expand {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.row-expand:hover {
+  background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+  color: var(--text-primary);
+}
+
+.row-expand .pi {
+  font-size: 11px;
+}
+
+/* Arquivos de uma pasta aberta na lista: mais discretos e recuados, com o nome inteiro à mostra. */
+.captured-row.child-entry {
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
+}
+
+.captured-row.child-entry .child-entry-title {
+  font-weight: 500;
+  font-size: 12.5px;
 }
 
 .cell-host,

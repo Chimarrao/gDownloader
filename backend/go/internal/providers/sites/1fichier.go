@@ -55,6 +55,9 @@ func (p FichierProvider) ExtractFolderName(html string) *string {
 
 // ExtractFilenameAndSize escolhe o nome do arquivo pela ordem: span em negrito, tag title sem o sufixo " - 1fichier.com" e, por último, o fallback recebido; o tamanho vem do span em itálico convertido por fichierParseHumanSize.
 func (p FichierProvider) ExtractFilenameAndSize(html, fallbackName string) (string, uint64) {
+	if name, size, ok := fichierTierNameAndSize(html); ok {
+		return name, size
+	}
 	var filename string
 	if v := fichierExtractBetween(html, `<span style="font-weight:bold">`, `</span>`); v != nil {
 		decoded := fichierDecodeBasicHTMLEntities(*v)
@@ -66,7 +69,9 @@ func (p FichierProvider) ExtractFilenameAndSize(html, fallbackName string) (stri
 		if v := fichierExtractBetween(html, "<title>", "</title>"); v != nil {
 			cleaned := strings.ReplaceAll(*v, " - 1fichier.com", "")
 			cleaned = strings.TrimSpace(cleaned)
-			if cleaned != "" {
+			// "1fichier.com: Cloud Storage" é o título do site inteiro (a página do limite diário e a
+			// de erro o usam), não o nome do arquivo.
+			if cleaned != "" && !strings.Contains(cleaned, "Cloud Storage") {
 				filename = cleaned
 			}
 		}
@@ -80,6 +85,30 @@ func (p FichierProvider) ExtractFilenameAndSize(html, fallbackName string) (stri
 	}
 	size := fichierParseHumanSize(humanSize)
 	return filename, size
+}
+
+// fichierTier lê o layout atual da página do arquivo: o nome em <span class="tier-name"> e o tamanho em
+// <span class="tier-feat"> (o 1Fichier redesenhou a página; o layout antigo continua aceito abaixo).
+var (
+	fichierTierName = regexp.MustCompile(`(?is)<span\b[^>]*\bclass\s*=\s*["']tier-name["'][^>]*>(.*?)</span>`)
+	fichierTierSize = regexp.MustCompile(`(?is)<span\b[^>]*\bclass\s*=\s*["']tier-feat["'][^>]*>(.*?)</span>`)
+)
+
+// fichierTierNameAndSize devolve nome e tamanho do layout atual; ok é false se a página não é dele.
+func fichierTierNameAndSize(html string) (string, uint64, bool) {
+	name, found := firstMatch(html, fichierTierName)
+	if !found || strings.TrimSpace(plainText(name)) == "" {
+		return "", 0, false
+	}
+	size, _ := firstMatch(html, fichierTierSize)
+	return plainText(name), fichierParseHumanSize(plainText(size)), true
+}
+
+// HasDailyLimit detecta o aviso de que este IP já baixou o máximo de arquivos grátis do dia
+// ("You already downloaded for free more than 10 files today").
+func (p FichierProvider) HasDailyLimit(html string) bool {
+	return strings.Contains(html, "already downloaded for free more than") ||
+		strings.Contains(html, "files today")
 }
 
 // ExtractWaitSeconds tenta primeiro o contador numérico do script "var ct = ", depois a frase textual "wait N unit" e, se ambos falharem, delega ao extrator genérico ExtractWaitSecondsFromText.

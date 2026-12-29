@@ -68,7 +68,15 @@ func fetchPage(ctx context.Context, client *http.Client, pageURL, referer string
 		response.Body.Close()
 		return "", fmt.Errorf("HTTP %d em %s", response.StatusCode, pageURL)
 	}
-	return pageText(response), nil
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxPageBytes))
+	if err != nil {
+		// A conexão caiu no meio da página (visto no 1Fichier: a primeira resposta vinha cortada). Sem
+		// este erro o app trabalhava com meia página e dava nome e tamanho errados; com ele o motor
+		// trata como queda de rede e tenta de novo.
+		return "", fmt.Errorf("página cortada no meio (%s): %w", pageURL, err)
+	}
+	return string(body), nil
 }
 
 // postForm envia um formulário e devolve a resposta sem ler o corpo (quem chama decide: seguir o

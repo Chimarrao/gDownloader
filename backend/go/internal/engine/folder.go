@@ -144,7 +144,7 @@ func (s *Service) transferOne(ctx context.Context, client *http.Client, snapshot
 	started := time.Now()
 	base := bytesOnDisk(snapshot.DestPath)
 	pacer := s.newPacer(snapshot.ID, started, base)
-	ctx = withBodyDecrypter(ctx, planned.decrypt)
+	ctx = withFetchChunk(withBodyDecrypter(ctx, planned.decrypt), planned.chunk)
 	return transfer(ctx, s.db, client, planned.fetchURL, snapshot.DestPath, effectiveParts(snapshot.DestPath, snapshot.ParallelParts), planned.header, func(got, total uint64) {
 		s.report(snapshot.ID, got, total, started, base)
 	}, pacer.wait, func() func() {
@@ -204,7 +204,7 @@ func (s *Service) transferChild(ctx context.Context, client *http.Client, id, di
 		return before, fmt.Errorf("criar a pasta do download: %w", err)
 	}
 	childStarted := time.Now()
-	got, err := Fetch(withBodyDecrypter(ctx, file.decrypt), client, fetchURL, path, func(childGot, childTotal uint64) {
+	got, err := Fetch(withFetchChunk(withBodyDecrypter(ctx, file.decrypt), file.chunk), client, fetchURL, path, func(childGot, childTotal uint64) {
 		if childTotal == 0 {
 			childTotal = file.size
 		}

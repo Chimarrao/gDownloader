@@ -1986,6 +1986,8 @@ app.whenReady().then(async () => {
     if (typeof text !== "string") return false;
     // Cap defensivo: evita dump enorme de memória via IPC
     clipboard.writeText(text.slice(0, 2_000_000));
+    // O que o PRÓPRIO app copiou não é "link copiado pelo usuário": o monitor ignora este texto.
+    lastClipboardText = text.slice(0, 2_000_000).trim();
     return true;
   });
   ipcMain.handle("logs:tail", (_e, maxLines?: number) => {

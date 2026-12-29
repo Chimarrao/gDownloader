@@ -27,6 +27,8 @@ type downloadPlan struct {
 	// decrypt, quando preenchido, decifra o corpo baixado (Mega): recebe o corpo e a posição do
 	// primeiro byte dentro do arquivo, e devolve o corpo em claro.
 	decrypt bodyDecrypter
+	// chunk, quando maior que zero, baixa o arquivo em pedidos de chunk bytes (ver fetch_chunked.go).
+	chunk uint64
 	// youtube guarda o que o Add leu de um vídeo, playlist ou canal do YouTube.
 	youtube *youtubePlan
 	// children, quando preenchido, são os filhos que a lista mostra (no YouTube vêm do file-info,
@@ -74,6 +76,8 @@ type plannedFile struct {
 	resetHTML bool
 	// decrypt decifra o corpo deste arquivo (ver downloadPlan.decrypt).
 	decrypt bodyDecrypter
+	// chunk é o tamanho dos pedidos deste arquivo (ver downloadPlan.chunk).
+	chunk uint64
 	// acquire prepara o arquivo na hora de gravar e devolve URL e cabeçalhos (ver downloadPlan.acquire).
 	acquire fileAcquirer
 }

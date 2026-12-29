@@ -1397,7 +1397,7 @@ async function flushPendingHistory(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 12px 18px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--border-color);
   background: var(--bg-secondary);
 }
@@ -2428,7 +2428,7 @@ async function flushPendingHistory(): Promise<void> {
   min-height: 0;
   display: flex;
   overflow: hidden;
-  padding: 18px;
+  padding: 10px;
 }
 
 .panel {
@@ -2467,7 +2467,7 @@ async function flushPendingHistory(): Promise<void> {
   }
 
   .app-main {
-    padding: 14px;
+    padding: 10px;
   }
 
   .topbar {

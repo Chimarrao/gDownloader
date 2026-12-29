@@ -3800,7 +3800,8 @@ async function showContextUrl(): Promise<void> {
   closeContextMenu()
   if (!url) return
   try {
-    await navigator.clipboard.writeText(url)
+    // Pelo processo principal: o monitor de clipboard ignora o que o próprio app copia.
+    if (!(await window.api.clipboard.writeText(url))) throw new Error('clipboard')
   } catch {
     // Fallback: dialog acessível com a URL (sem window.alert).
     await askConfirm({
